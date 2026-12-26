@@ -26,6 +26,16 @@ class TestFiles(util.FolderCase):
         self.assertEqual([f['name'] for f in result['files']], ['mine'])
         self.assertEqual(files.open('mine')['scene']['title'], 'Mine')
 
+    def test_folder(self):
+        """Test using another folder for scenes."""
+
+        folder = self.folder / 'other'
+        folder.mkdir()
+        files = Files(folder='other')
+        self.assertEqual(Path(files.save({}, 'mine')['path']), folder / 'mine.json')
+        self.assertEqual([f['name'] for f in files.list()], ['mine'])
+        self.assertFalse(Path('scenes').exists())
+
     def test_overwrite(self):
         """Test that another scene is only replaced if that is what is wanted."""
 

@@ -15,6 +15,7 @@ import threading
 import time
 import webbrowser
 from pathlib import Path
+import coloraide
 from .__meta__ import __version__
 from .scene import SceneError, normalize, plot, set_defaults
 from .server import SCENES, Server
@@ -107,18 +108,30 @@ def load(source, settings=()):
         raise SceneError(f'{source}: {e}') from e
 
 
+def get_folder(args):
+    """Get the folder for scenes."""
+
+    if args.folder and not os.path.isdir(args.folder):
+        # Only the usual one is created when needed, as this is more likely to be a typing mistake
+        raise SceneError(f'{args.folder} is not a folder')
+    return Path(args.folder or SCENES)
+
+
 def explore(args):
     """Open the window."""
 
+    folder = get_folder(args)
     path = Path(args.scene) if args.scene else None
     if path and path.exists():
         load(path)
     elif path and path.suffix != '.json':
         raise SceneError(f'{path} should end with .json')
     try:
-        server = Server(args.port, path)
+        server = Server(args.port, path, folder=folder)
     except OSError as e:
         raise SceneError(f'Port {args.port} is not available, use --port to pick another') from e
+    # There can be more than one, and which it is depends on how this is run
+    print(f'Using ColorAide {coloraide.__version__} from {Path(coloraide.__file__).parent}')
     print(f'Exploring at {server.url} (Ctrl+C to stop)', flush=True)
     if not args.no_open:
         webbrowser.open(server.url)
@@ -151,7 +164,8 @@ def outputs(args, sources):
 def render(args):
     """Draw scenes without opening a window."""
 
-    sources = [*args.scenes, *(sorted(SCENES.glob('*.json')) if args.all else [])]
+    folder = get_folder(args)
+    sources = [*args.scenes, *(sorted(folder.glob('*.json')) if args.all else [])]
     if not sources:
         raise SceneError('There is nothing to render, give a scene or use --all')
     paths = outputs(args, sources)
@@ -222,7 +236,7 @@ def main(argv=None):
 
     image = commands.add_parser('render', help='Draw scenes to images without opening a window.')
     image.add_argument('scenes', nargs='*', help="Scenes to draw, '-' to read one from standard input.")
-    image.add_argument('--all', '-a', action='store_true', help='Draw all the scenes in the folder `scenes`.')
+    image.add_argument('--all', '-a', action='store_true', help='Draw all the scenes in the folder for scenes.')
     image.add_argument('--output', '-o', help='Image to create, or a folder to put images in.')
     image.add_argument(
         '--set', '-s', action='append', default=[], metavar='NAME=VALUE',
@@ -233,6 +247,12 @@ def main(argv=None):
     )
     image.add_argument('--timeout', '-t', type=float, default=120, help='Seconds to wait on an image.')
     image.set_defaults(run=render)
+
+    for command in (window, image):
+        command.add_argument(
+            '--scenes', '-f', dest='folder', metavar='FOLDER',
+            help='Folder for scenes, `scenes` in the current folder being the default.'
+        )
 
     args = parser.parse_args(argv)
     try:

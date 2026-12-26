@@ -24,7 +24,7 @@ pip install coloraide-explorer
 coloraide-explorer explore                       # Open the window
 coloraide-explorer explore mine.json             # Open a scene, creating it when saved
 coloraide-explorer render mine.json -o mine.png  # Draw a scene without a window
-coloraide-explorer render --all -o folder        # Draw all the scenes in the folder `scenes`
+coloraide-explorer render --all -o folder        # Draw all the scenes in `scenes`
 ```
 
 "Upscale" draws lines and text larger, which otherwise get lost on a large screen. It normally follows the size of the
@@ -34,7 +34,19 @@ Scenes work like files in an editor. Whatever is opened, from the command line o
 "Save scene as" creates another file, and from then on, that is the one being worked on. A new scene has no file until it
 is saved. Names without a folder go next to the current scene, or in `scenes` if it is new.
 
-`scenes` is a folder where the command is run from. The list has every scene that is in it.
+`scenes` is a folder where the command is run from, and the list has every scene that is in it. Use `--scenes` for another
+folder, which also works for `render --all`:
+
+```
+coloraide-explorer explore --scenes path/to/folder
+```
+
+`explore` says which ColorAide it is using. The command always uses the one that is installed. To use the one in the
+current folder, such as a checkout of ColorAide, run it as a module instead. Restart it after changing ColorAide.
+
+```
+python3 -m coloraide_explorer explore
+```
 
 `render` reads from standard input when given `-`, and can change parts of a scene as it draws:
 

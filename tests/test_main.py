@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
+import coloraide
 from coloraide_explorer import __main__ as main
 from coloraide_explorer import __version__, scene
 from . import util
@@ -116,6 +117,34 @@ class TestMain(util.FolderCase):
         layers = [{'type': 'gamut'}, {'type': 'colors', 'colors': ['nope']}]
         self.refuses('Layer 2 (colors)', 'render', self.write('a.json', {'layers': layers}))
         self.refuses('should end with .json', 'explore', 'a.txt')
+
+    def test_folder(self):
+        """Test using another folder for scenes."""
+
+        Path('other').mkdir()
+        self.refuses('nothing to render', 'render', '--all', '--scenes', 'other')
+        self.write('other/a.json', {'space': 'nope'})
+        self.refuses('a.json', 'render', '--all', '--scenes', 'other')
+        self.refuses('nothing to render', 'render', '--all')
+        for command in ('render', 'explore'):
+            self.refuses('missing is not a folder', command, '--scenes', 'missing')
+
+    def test_explore(self):
+        """Test that it says which ColorAide is used, and that it uses the folder it was given."""
+
+        Path('other').mkdir()
+        self.write('other/a.json', {})
+        found = []
+
+        def serve(server):
+            found.extend(server.files.list())
+            raise KeyboardInterrupt
+
+        with mock.patch.object(main.Server, 'serve_forever', serve):
+            code, out, _ = self.run_main('explore', '--no-open', '--port', '0', '--scenes', 'other')
+        self.assertEqual(code, 0)
+        self.assertIn(f'ColorAide {coloraide.__version__} from {Path(coloraide.__file__).parent}\n', out)
+        self.assertEqual([f['name'] for f in found], ['a'])
 
     def test_browser(self):
         """Test a browser that isn't there."""

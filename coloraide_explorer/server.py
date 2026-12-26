@@ -12,7 +12,7 @@ from . import chromaticity, filters
 from . import scene as scenes
 
 HERE = Path(__file__).parent
-# Belongs to whoever is using this, so it is wherever they are working
+# Belongs to whoever is using this, so unless they say otherwise, it is wherever they are working
 SCENES = Path('scenes')
 PAGE = {
     '/': ('index.html', 'text/html'),
@@ -30,9 +30,10 @@ LIMIT = 512 * 1024 * 1024
 class Files:
     """The scenes that can be opened: those in the folder for scenes, and any others that were used."""
 
-    def __init__(self, first=None):
-        """Initialize with the scene to start with."""
+    def __init__(self, first=None, folder=None):
+        """Initialize with the scene to start with, and the folder for scenes."""
 
+        self.folder = Path(folder or SCENES).resolve()
         self.first = str(Path(first).resolve()) if first else ''
         self.others = [self.first] if first else []
         self.lock = threading.Lock()
@@ -40,14 +41,14 @@ class Files:
     def list(self):
         """List all the scenes."""
 
-        own = [str(p) for p in sorted(SCENES.resolve().glob('*.json'))]
+        own = [str(p) for p in sorted(self.folder.glob('*.json'))]
         others = [p for p in self.others if p not in own]
         return [{'path': p, 'name': Path(p).stem if p in own else Path(p).name} for p in [*others, *own]]
 
     def locate(self, name, beside=''):
         """Get the path for a name that someone typed. It is next to the given scene unless it says otherwise."""
 
-        folder = Path(beside).parent if beside else SCENES.resolve()
+        folder = Path(beside).parent if beside else self.folder
         path = (folder / Path(name).expanduser()).resolve()
         return path if path.suffix.lower() == '.json' else path.with_name(f'{path.name}.json')
 
@@ -95,7 +96,7 @@ class Files:
                 # Whatever it was, it is no longer of any use
                 pass
         try:
-            if path.parent == SCENES.resolve():
+            if path.parent == self.folder:
                 # There is none until something is saved
                 path.parent.mkdir(exist_ok=True)
             path.write_text(json.dumps(scene, indent=2, ensure_ascii=False) + '\n', 'utf-8')
@@ -217,7 +218,7 @@ class Handler(BaseHTTPRequestHandler):
         elif path == '/info':
             files = self.server.files
             self.respond({
-                **scenes.info(), 'files': files.list(), 'first': files.first, 'folder': str(SCENES.resolve())
+                **scenes.info(), 'files': files.list(), 'first': files.first, 'folder': str(files.folder)
             })
         else:
             self.respond({'error': 'Not found'}, status=404)
@@ -288,12 +289,12 @@ class Server(ThreadingHTTPServer):
 
     daemon_threads = True
 
-    def __init__(self, port=0, first=None, jobs=None):
-        """Initialize with the file of the scene to start with, or with scenes to draw."""
+    def __init__(self, port=0, first=None, jobs=None, folder=None):
+        """Initialize with the file of the scene to start with and the folder for scenes, or with scenes to draw."""
 
         super().__init__(('127.0.0.1', port), Handler)
         self.models = Models()
-        self.files = Files(first)
+        self.files = Files(first, folder)
         self.jobs = Jobs(jobs) if jobs else None
         self.url = f'http://127.0.0.1:{self.server_address[1]}/'
 
