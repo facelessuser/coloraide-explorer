@@ -1,0 +1,566 @@
+"""Test describing scenes, and turning them into geometry."""
+import json
+import math
+from coloraide.everything import ColorAll as Color
+from coloraide_explorer import scene
+from . import util
+
+
+class TestNormalize(util.Case):
+    """Test checking scenes."""
+
+    def test_defaults(self):
+        """Test that everything is filled in."""
+
+        result = scene.normalize({})
+        self.assertEqual(result['view'], '3d')
+        self.assertEqual(result['space'], 'oklch')
+        self.assertEqual(result['theme'], 'dark')
+        self.assertFalse(result['casing'])
+        self.assertEqual(result['layers'], [])
+        self.assertEqual(set(result), {*scene.SCENE, 'camera', 'cut', 'plane', 'diagram', 'filter', 'layers'})
+
+    def test_layer_defaults(self):
+        """Test that layers are filled in."""
+
+        layer = scene.normalize({'layers': [{'type': 'gamut'}]})['layers'][0]
+        self.assertEqual(set(layer), {'type', 'visible', *scene.LAYERS['gamut']})
+        self.assertTrue(layer['visible'])
+
+    def test_stable(self):
+        """Test that a complete scene stays as it is."""
+
+        for name in scene.LAYERS:
+            with self.subTest(layer=name):
+                once = scene.normalize({'layers': [{'type': name}]})
+                self.assertEqual(scene.normalize(once), once)
+
+    def test_given_is_untouched(self):
+        """Test that what was given is not changed."""
+
+        given = {'view': '2d', 'cut': {}, 'layers': [{'type': 'gamut'}]}
+        before = json.dumps(given)
+        scene.normalize(given)
+        self.assertEqual(json.dumps(given), before)
+
+    def test_2d_cut(self):
+        """Test that there is always a slice in 2D."""
+
+        self.assertEqual(scene.normalize({'view': '2d'})['cut']['channel'], 'l')
+        self.assertEqual(scene.normalize({})['cut']['channel'], '')
+
+    def test_errors(self):
+        """Test that whatever makes no sense is refused."""
+
+        self.fails('should be an object', [])
+        self.fails("does not have 'nope'", {'nope': 1})
+        self.fails("'space' cannot be 'nope'", {'space': 'nope'})
+        self.fails("'scale' should be more than 0", {'scale': 0})
+        self.fails("'scale' should be a number", {'scale': True})
+        self.fails("'size' should be", {'size': [0, 10]})
+        self.fails('not a recognized color', {'background': 'nope'})
+        self.fails("'distance' should be at least 0.3", {'camera': {'distance': 0.1}})
+        self.fails('not a recognized color', {'camera': {'focus': 'nope'}})
+        self.fails('Cut: oklch cannot be cut along', {'cut': {'channel': 'a'}})
+        self.fails('not a recognized color', {'cut': {'through': 'nope'}})
+        self.fails("'layers' should be a list", {'layers': {}})
+        self.fails("Layer 1: 'type' cannot be 'nope'", {'layers': [{'type': 'nope'}]})
+        self.fails("Layer 1: 'type' cannot be None", {'layers': [1]})
+        layers = [{'type': 'gamut'}, {'type': 'gamut', 'gamut': ''}]
+        self.fails("Layer 2 (gamut): 'gamut' cannot be", {'layers': layers})
+        self.fails("'methods' should be a list", {'layers': [{'type': 'gamut-map', 'methods': 'clip'}]})
+        self.fails('Filter: ', {'filter': {'name': 'deutan', 'options': {'method': 'nope'}}})
+
+    def test_tube(self):
+        """Test that chroma can only be sliced when it is laid flat."""
+
+        self.fails('cannot be cut along', {'cut': {'channel': 'c'}})
+        self.assertEqual(scene.normalize({'view': '2d', 'cut': {'channel': 'c'}})['cut']['channel'], 'c')
+
+
+class TestTrim(util.Case):
+    """Test leaving out what was left out before."""
+
+    def test_nothing_changed(self):
+        """Test a scene that is saved as it was opened."""
+
+        for base in (
+            {},
+            {'space': 'oklab', 'camera': {'azimuth': 10}, 'layers': [{'type': 'gamut'}]},
+            {'filter': {}, 'layers': [{'type': 'colors', 'colors': ['red'], 'visible': False}]}
+        ):
+            with self.subTest(base=base):
+                self.assertEqual(scene.trim(scene.normalize(base), base), {'layers': [], **base})
+
+    def test_changes(self):
+        """Test that only changes are added."""
+
+        base = {'layers': [{'type': 'gamut'}]}
+        changed = scene.normalize(base)
+        changed['space'] = 'oklab'
+        changed['cut']['flip'] = True
+        changed['layers'][0]['gamut'] = 'rec2020'
+        self.assertEqual(
+            scene.trim(changed, base),
+            {'space': 'oklab', 'cut': {'flip': True}, 'layers': [{'type': 'gamut', 'gamut': 'rec2020'}]}
+        )
+
+    def test_other_layers(self):
+        """Test that layers that were not there before are complete."""
+
+        changed = scene.normalize({'layers': [{'type': 'colors'}, {'type': 'gamut'}]})
+        self.assertEqual(scene.trim(changed, {'layers': [{'type': 'gamut'}]})['layers'], changed['layers'])
+
+
+class TestSetDefaults(util.Case):
+    """Test changing the defaults."""
+
+    def setUp(self):
+        """Put everything back once done."""
+
+        before = dict(scene.SCENE)
+        self.addCleanup(lambda: scene.SCENE.update(before))
+
+    def test_defaults(self):
+        """Test that scenes use them, unless they have something else."""
+
+        scene.set_defaults({'theme': 'light', 'thickness': 2})
+        self.assertEqual(scene.normalize({})['theme'], 'light')
+        self.assertEqual(scene.normalize({})['thickness'], 2)
+        self.assertEqual(scene.normalize({'theme': 'dark'})['theme'], 'dark')
+        self.assertEqual(scene.info()['fields']['theme']['default'], 'light')
+
+    def test_errors(self):
+        """Test defaults that make no sense."""
+
+        for given in ({'theme': 'nope'}, {'camera': {}}, {'scale': 100}, []):
+            with self.subTest(given=given), self.assertRaises(scene.SceneError):
+                scene.set_defaults(given)
+
+
+class TestSpaces(util.Case):
+    """Test how color spaces are arranged."""
+
+    def test_layout(self):
+        """Test which channels go where."""
+
+        self.assertEqual(scene.SPACES['oklch']['names'], ['h', 'c', 'l'])
+        self.assertEqual(scene.SPACES['hsl']['names'], ['h', 's', 'l'])
+        self.assertEqual(scene.SPACES['oklab']['names'], ['a', 'b', 'l'])
+        self.assertEqual(scene.SPACES['srgb']['names'], ['r', 'g', 'b'])
+        self.assertEqual([scene.SPACES[n]['kind'] for n in ('oklch', 'oklab', 'srgb')], ['polar', 'lab', 'rect'])
+        self.assertTrue(scene.SPACES['hwb']['shell'])
+
+    def test_place(self):
+        """Test that hue goes around."""
+
+        self.assertClose(scene.place(Color('oklch', [0.5, 0.2, 90]), 'oklch'), [0, 0.2, 0.5])
+        self.assertClose(scene.place(Color('oklab', [0.5, 0.1, -0.2]), 'oklab'), [0.1, -0.2, 0.5])
+        self.assertClose(scene.place(Color('srgb', [0.1, 0.2, 0.3]), 'srgb'), [0.1, 0.2, 0.3])
+
+    def test_round_trip(self):
+        """Test getting the color that is at the position of another, in every space."""
+
+        color = Color('color(srgb 0.2 0.5 0.7)')
+        for space in scene.SPACES:
+            with self.subTest(space=space):
+                back = scene.unplace(scene.place(color, space), space)
+                self.assertClose(back.convert('srgb').coords(), color.coords(), 1e-4)
+
+    def test_probe(self):
+        """Test describing a color."""
+
+        self.assertEqual(
+            scene.probe('oklch', scene.place(Color('red'), 'oklch')), 'oklch(0.628 0.2577 29.23)\n#ff0000'
+        )
+        self.assertIn('outside srgb', scene.probe('oklch', [0.4, 0, 0.7]))
+
+
+class TestShow(util.Case):
+    """Test how colors are shown."""
+
+    def test_fit(self):
+        """Test that colors are brought into the display as asked."""
+
+        color = Color('color(display-p3 0 1 0)')
+        for method in ('clip', 'raytrace', 'oklch-chroma'):
+            given = scene.normalize({'fit': method})
+            self.assertClose(scene.show(color, given), color.convert('srgb').fit(method=method).coords(), 1e-9)
+        self.assertClose(scene.show(color, scene.normalize({'display': 'display-p3'})), [0, 1, 0], 1e-9)
+
+    def test_filter(self):
+        """Test that what is shown is filtered, but not what tells things apart."""
+
+        given = scene.normalize({'filter': {'name': 'grayscale'}})
+        r, g, b = scene.show(Color('red'), given)
+        self.assertTrue(r == g == b)
+        self.assertClose(scene.tell(Color('red'), given), [1, 0, 0])
+
+    def test_filter_keeps_places(self):
+        """Test that a filter does not move anything, nor change what is reported."""
+
+        layer = {'type': 'colors'}
+        plain, seen = (self.plot(layer, filter=f)['plots'][0] for f in ({}, {'name': 'deutan'}))
+        for a, b in zip(plain['marks'], seen['marks']):
+            self.assertEqual(a['point'][:3], b['point'][:3])
+            self.assertNotEqual(a['point'][3:], b['point'][3:])
+        self.assertEqual([r['text'] for r in plain['report']], [r['text'] for r in seen['report']])
+
+
+class TestSample(util.Case):
+    """Test sampling solids."""
+
+    def sample(self, start=0, stop=1, **options):
+        """Get the positions and colors, as numbers."""
+
+        given = {'space': 'srgb', 'gamut': 'srgb', 'display': 'srgb', 'fit': 'clip', 'detail': 'draft', 'full': False}
+        return [
+            memoryview(part).cast('f').tolist()
+            for part in scene.sample({**given, 'filter': None, **options}, start, stop)
+        ]
+
+    def test_size(self):
+        """Test that there is a point for every place in the lattice, also when it is done in parts."""
+
+        _, radii, lights = scene.DETAIL['draft']
+        positions, colors = self.sample(0, 2)
+        self.assertEqual(len(positions), 2 * (radii + 1) * (lights + 1) * 3)
+        self.assertEqual(len(colors), len(positions))
+        first, second = self.sample(0, 1)[1], self.sample(1, 2)[1]
+        self.assertEqual(str(colors), str([*first, *second]))
+
+    def test_own_space(self):
+        """Test that colors are where they should be, the surface of sRGB in sRGB being the surface of a cube."""
+
+        for place, color in zip(*self.sample()):
+            self.assertEqual(math.isnan(place), math.isnan(color))
+            if not math.isnan(place):
+                self.assertAlmostEqual(place, color, 5)
+
+    def test_full(self):
+        """Test that the inside is only there when asked for."""
+
+        self.assertTrue(any(map(math.isnan, self.sample()[0])))
+        self.assertFalse(any(map(math.isnan, self.sample(full=True)[0])))
+
+    def test_gamuts(self):
+        """Test that every gamut has something to show."""
+
+        for gamut in scene.CHOICES['gamuts']:
+            with self.subTest(gamut=gamut):
+                positions, _ = self.sample(gamut=gamut, space='oklab')
+                self.assertGreater(sum(map(math.isfinite, positions)), len(positions) / 10)
+
+
+class TestPlot(util.Case):
+    """Test plotting layers."""
+
+    def test_everywhere(self):
+        """Test every layer in every view. It is either drawn or it says where it can be found."""
+
+        for view in scene.CHOICES['views']:
+            for name in scene.LAYERS:
+                with self.subTest(view=view, layer=name):
+                    result = self.plot({'type': name}, view=view)
+                    # The page would not be able to read anything else
+                    json.dumps(result, allow_nan=False)
+                    p = result['plots'][0]
+                    curves = result['chart'] and result['chart']['curves']
+                    drawn = bool(p['marks'] or p['lines'] or p['regions'] or curves)
+                    if name == 'gamut' and view in ('3d', '2d'):
+                        # Solids are sampled separately
+                        self.assertEqual(p['report'], [])
+                    else:
+                        self.assertEqual(drawn, view in scene.VIEWS.get(name, [view]))
+                        self.assertTrue(drawn or p['report'])
+
+    def test_every_space(self):
+        """Test that things can be placed in every space."""
+
+        for space in scene.SPACES:
+            for view in ('3d', '2d'):
+                with self.subTest(space=space, view=view):
+                    p = self.plot({'type': 'colors', 'colors': ['orange']}, space=space, view=view)['plots'][0]
+                    self.assertEqual(len(p['marks']), 1)
+
+    def test_hidden(self):
+        """Test that a hidden layer has nothing."""
+
+        p = self.plot({'type': 'colors', 'visible': False})['plots'][0]
+        self.assertEqual((p['marks'], p['lines'], p['report']), ([], [], []))
+
+    def test_failure(self):
+        """Test that a layer that fails leaves the others alone."""
+
+        plots = scene.plot(scene.normalize({
+            'layers': [{'type': 'colors', 'colors': ['nope']}, {'type': 'colors', 'colors': ['red']}]
+        }))['plots']
+        self.assertIn('not a recognized color', plots[0]['error'])
+        self.assertNotIn('error', plots[1])
+        self.assertEqual(len(plots[1]['marks']), 1)
+
+    def test_colors(self):
+        """Test that colors are where they should be."""
+
+        marks = self.plot({'type': 'colors', 'colors': ['red']}, space='oklab')['plots'][0]['marks']
+        light, a, b = Color('red').convert('oklab').coords()
+        self.assertClose(marks[0]['point'], [a, b, light, 1, 0, 0])
+
+    def test_interpolate(self):
+        """Test that a path goes through what ColorAide has."""
+
+        layer = {'type': 'interpolate', 'colors': ['red', 'blue'], 'space': 'oklab', 'steps': 3}
+        p = self.plot(layer, space='oklab')['plots'][0]
+        middle = scene.place(Color('red').mix('blue', space='oklab'), 'oklab')
+        # The colors themselves, and the steps between them
+        self.assertEqual(len(p['marks']), 5)
+        self.assertTrue(any(math.dist(m['point'][:3], middle) < 1e-6 for m in p['marks']))
+        points = p['lines'][0]['points']
+        self.assertClose(points[0][:3], scene.place(Color('red'), 'oklab'))
+        self.assertClose(points[-1][:3], scene.place(Color('blue'), 'oklab'))
+
+    def test_average(self):
+        """Test that the average is the one of ColorAide."""
+
+        colors = ['red', 'yellow', 'blue']
+        p = self.plot({'type': 'average', 'colors': colors, 'space': 'oklab'}, space='oklab')['plots'][0]
+        expected = scene.place(Color.average(colors, space='oklab'), 'oklab')
+        self.assertTrue(any(math.dist(m['point'][:3], expected) < 1e-6 for m in p['marks']))
+
+    def test_mix(self):
+        """Test that a mix of more than two colors depends on the weights."""
+
+        layer = {'type': 'mix', 'colors': ['red', 'blue'], 'weights': [1, 0], 'space': 'oklab'}
+        p = self.plot(layer, space='oklab')['plots'][0]
+        self.assertTrue(p['report'][0]['text'].startswith(Color('red').convert('oklab').to_string(precision=4)))
+
+    def test_options(self):
+        """Test options that layers do not use by default."""
+
+        for name, options, views in (
+            ('interpolate', {'easing': 'ease-in', 'labels': True}, ('3d', '2d', 'cie', 'channels')),
+            ('interpolate', {'colors': ['red', 'blue', 'lime'], 'options': {'padding': 0.1}}, ('channels',)),
+            ('harmony', {'name': 'rectangle', 'spokes': True}, ('3d', '2d', 'cie')),
+            ('harmony', {'within': 'srgb', 'space': 'oklch'}, ('3d', '2d')),
+            ('mix', {'pairs': False, 'labels': True}, ('3d', 'cie')),
+            ('average', {'weights': [1, 2, 3]}, ('3d', 'cie')),
+            ('colors', {'connect': True, 'labels': True}, ('3d', '2d', 'cie')),
+            ('gamut-map', {'trace': True}, ('3d', '2d', 'cie')),
+            ('gamut-map', {'trace': True, 'options': {'pspace': 'lch-d65'}}, ('3d', '2d')),
+            ('gamut', {'lightness': [50], 'gamut': 'pointer-gamut'}, ('cie',)),
+            ('gamut', {'lightness': [20, 80], 'gamut': 'macadam-limits'}, ('cie',)),
+            ('gamut', {'gamut': 'hpluv'}, ('cie',)),
+            ('gamut', {'lightness': [50], 'gamut': 'hpluv'}, ('cie',)),
+            ('reflectance', {'colors': ['blue', 'yellow'], 'steps': 3}, ('reflectance',)),
+            ('reflectance', {'parts': True}, ('reflectance',)),
+            ('easing', {'easing': 'cubic-bezier(0.68, -0.6, 0.32, 1.6)', 'extrapolate': True}, ('easing',)),
+            ('temperature', {'temperatures': [], 'colors': ['white', 'orange']}, ('cie',)),
+            ('dominant-wavelength', {'wavelengths': [500, 600]}, ('cie',)),
+            ('delta-e', {'colors': ['red', 'blue'], 'method': '76'}, ('2d', 'cie')),
+        ):
+            for view in views:
+                with self.subTest(name=name, options=options, view=view):
+                    result = self.plot({'type': name, **options}, view=view)
+                    json.dumps(result, allow_nan=False)
+                    p = result['plots'][0]
+                    self.assertTrue(p['marks'] or p['lines'] or p['regions'] or result['chart']['curves'])
+
+    def test_trace(self):
+        """Test that the steps of ray tracing are only there when asked for."""
+
+        plain, traced = (
+            self.plot({'type': 'gamut-map', 'trace': on}, view='2d')['plots'][0] for on in (False, True)
+        )
+        self.assertGreater(len(traced['lines']), len(plain['lines']))
+        self.assertTrue(any('hit 1' in m['label'] for m in traced['marks']))
+
+    def test_dominant_wavelength(self):
+        """Test that wavelengths are those of ColorAide."""
+
+        p = self.plot({'type': 'dominant-wavelength', 'colors': ['red']}, view='cie')['plots'][0]
+        self.assertIn(f"dominant {Color('red').wavelength()[0]:.0f} nm", p['report'][0]['text'])
+
+    def test_compare(self):
+        """Test that layers that would look the same are told apart."""
+
+        layers = [{'type': 'interpolate', 'method': m} for m in ('linear', 'natural')]
+        labels = {c['label'] for c in self.plot(*layers, view='channels')['chart']['curves']}
+        self.assertEqual(len(labels), 2)
+        layers = [{'type': 'delta-e', 'method': m} for m in ('76', '2000')]
+        plots = self.plot(*layers, view='2d', space='lab-d65')['plots']
+        self.assertNotEqual(plots[0]['keys'][0]['color'], plots[1]['keys'][0]['color'])
+
+    def test_harmony(self):
+        """Test that a harmony is the one of ColorAide."""
+
+        p = self.plot({'type': 'harmony', 'color': 'orange', 'name': 'triad', 'space': 'oklch'})['plots'][0]
+        for m, color in zip(p['marks'], Color('orange').harmony('triad', space='oklch'), strict=True):
+            self.assertClose(m['point'][:3], scene.place(color, 'oklch'))
+
+    def test_gamut_map(self):
+        """Test that colors end up where ColorAide maps them to."""
+
+        color = 'color(display-p3 0 1 0)'
+        for method in ('clip', 'raytrace', 'minde-chroma'):
+            with self.subTest(method=method):
+                p = self.plot({'type': 'gamut-map', 'colors': [color], 'methods': [method]})['plots'][0]
+                expected = scene.place(Color(color).fit('srgb', method=method), 'oklch')
+                self.assertTrue(any(math.dist(m['point'][:3], expected) < 1e-6 for m in p['marks']))
+
+    def test_casing(self):
+        """Test that lines only have a border if they, or all of them, were asked to."""
+
+        for whole, own, expected in ((0, 0, 0), (0, 1, 1), (1, 0, 1), (1, 1, 1)):
+            layer = {'type': 'interpolate', 'casing': bool(own)}
+            p = self.plot(layer, casing=bool(whole), view='2d')['plots'][0]
+            self.assertEqual(p['casing'], bool(expected))
+
+    def test_thickness(self):
+        """Test that the thickness of a layer is on top of that of the scene."""
+
+        p = self.plot({'type': 'interpolate', 'thickness': 3}, thickness=2)['plots'][0]
+        self.assertEqual(p['thickness'], 6)
+
+    def test_locate(self):
+        """Test cutting through a color."""
+
+        at = self.plot(cut={'channel': 'h', 'through': 'red'})['at']
+        self.assertAlmostEqual(at, Color('red').convert('oklch')['hue'], 6)
+        at = self.plot(cut={'channel': 'l', 'through': 'red'})['at']
+        self.assertAlmostEqual(at, Color('red').convert('oklch')['lightness'], 6)
+        self.assertIsNone(self.plot()['at'])
+
+    def test_difference_locates(self):
+        """Test that the color that differences are from is what is looked at in 2D."""
+
+        at = self.plot({'type': 'delta-e', 'colors': ['#5080c0']}, view='2d', space='oklab')['at']
+        self.assertAlmostEqual(at, Color('#5080c0').convert('oklab')['lightness'], 6)
+
+    def test_black_body(self):
+        """Test that temperatures are where ColorAide has them."""
+
+        p = self.plot({'type': 'temperature', 'temperatures': [6500]}, view='cie')['plots'][0]
+        self.assertClose(p['marks'][0]['point'][:2], Color.blackbody('xyz-d65', 6500, scale=False).xy(), 1e-4)
+
+    def test_white_points(self):
+        """Test that white points are where they should be."""
+
+        p = self.plot({'type': 'white-points', 'whites': ['D65']}, view='cie')['plots'][0]
+        self.assertClose(p['marks'][0]['point'][:2], [0.3127, 0.329], 1e-6)
+
+
+class TestDifferences(util.Case):
+    """Test lines along which colors are as different."""
+
+    def check(self, method, distance, view='2d', **options):
+        """Check that every point is as far as it should be."""
+
+        layer = {'type': 'delta-e', 'colors': ['#5080c0'], 'method': method, 'distances': [distance]}
+        result = self.plot(layer, view=view, space='lab-d65', **options)
+        color = Color('#5080c0')
+        points = [p for line in result['plots'][0]['lines'] for p in line['points']]
+        self.assertGreater(len(points), 20)
+        for p in points[::5]:
+            other = scene.unplace(p[:3], 'lab-d65')
+            self.assertAlmostEqual(color.delta_e(other, method=method), distance, delta=distance * 1e-3)
+
+    def test_methods(self):
+        """Test several methods."""
+
+        for method, distance in (('76', 10), ('2000', 10), ('ok', 0.1), ('hyab', 10)):
+            with self.subTest(method=method):
+                self.check(method, distance)
+
+
+class TestCharts(util.Case):
+    """Test what is in charts."""
+
+    def curve(self, result, panel=0, label=None):
+        """Get a curve."""
+
+        return next(
+            c for c in result['chart']['curves'] if c['panel'] == panel and (label is None or c['label'] == label)
+        )
+
+    def test_channels(self):
+        """Test the values of channels along an interpolation."""
+
+        result = self.plot(
+            {'type': 'interpolate', 'colors': ['red', 'blue'], 'space': 'oklab'}, view='channels', space='oklab'
+        )
+        steps = Color.interpolate(['red', 'blue'], space='oklab')
+        for panel in range(3):
+            curve = self.curve(result, panel)
+            self.assertClose(curve['y'][::20], [steps(x).convert('oklab')[panel] for x in curve['x'][::20]])
+
+    def test_easing(self):
+        """Test the progress of an easing."""
+
+        curve = self.curve(self.plot({'type': 'easing', 'easing': 'linear'}, view='easing'))
+        self.assertClose(curve['x'], curve['y'], 1e-9)
+
+    def test_reflectance(self):
+        """Test that white reflects everything."""
+
+        curve = self.curve(self.plot({'type': 'reflectance', 'colors': ['white']}, view='reflectance'))
+        self.assertTrue(all(0.95 < v < 1.05 for v in curve['y']))
+
+    def sweep(self, **options):
+        """Get a gamut mapping chart."""
+
+        return self.plot({'type': 'gamut-sweep', 'methods': ['clip', 'raytrace'], **options}, view='mapping')
+
+    def test_mapping(self):
+        """Test that shifts are what ColorAide's gamut mapping causes."""
+
+        for method in ('clip', 'raytrace'):
+            result = self.sweep()
+            for i in range(0, scene.SWEEP, 40):
+                before = Color('oklch', [0.7, 0.25, 360 * i / scene.SWEEP])
+                after = before.clone().fit('srgb', method=method)
+                now = after.convert('oklch')
+                hue = (now['hue'] - before['hue'] + 180) % 360 - 180
+                expected = [
+                    now['lightness'] - 0.7, now['chroma'] - 0.25, hue, before.delta_e(after, method='2000')
+                ]
+                with self.subTest(method=method, i=i):
+                    self.assertClose([self.curve(result, n, method)['y'][i] for n in range(4)], expected)
+
+    def test_mapping_values(self):
+        """Test that hues stay next to the original instead of jumping to the other end."""
+
+        result = self.sweep(shift=False)
+        first, last = self.curve(result, 2, 'original'), self.curve(result, 2, 'clip')
+        self.assertLess(max(abs(a - b) for a, b in zip(first['y'], last['y'])), 90)
+
+    def test_mapping_blank(self):
+        """Test that the original is left blank where it can't be shown."""
+
+        strip = self.sweep()['chart']['strips'][0]
+        self.assertEqual([c is None for c in strip['colors']], [bool(v) for v in strip['outside']])
+        self.assertIn(True, strip['outside'])
+        self.assertIn(False, strip['outside'])
+
+    def test_mapping_mismatch(self):
+        """Test that rows have to be about the same."""
+
+        layers = [{'type': 'gamut-sweep'}, {'type': 'gamut-sweep', 'channel': 'c'}]
+        plots = scene.plot(scene.normalize({'view': 'mapping', 'layers': layers}))['plots']
+        self.assertNotIn('error', plots[0])
+        self.assertIn('Every row needs the same', plots[1]['error'])
+
+
+class TestInfo(util.Case):
+    """Test what the window is told."""
+
+    def test_info(self):
+        """Test that everything that can be chosen has choices, and can be sent."""
+
+        info = scene.info()
+        json.dumps(info, allow_nan=False)
+        self.assertEqual(set(info['layers']), set(scene.PLOTS) | {'gamut'})
+        for fields in (info['fields'], *info['layers'].values()):
+            for name, field in fields.items():
+                if field['choices']:
+                    with self.subTest(name=name):
+                        self.assertIn(field['choices'], info['choices'])

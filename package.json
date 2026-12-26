@@ -1,0 +1,26 @@
+{
+  "name": "coloraide-explorer",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Linting for the page of ColorAide Explorer",
+  "repository": "https://github.com/facelessuser/coloraide-explorer.git",
+  "author": "Isaac Muse <isaacmuse@gmail.com>",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "lint": "eslint . && stylelint \"coloraide_explorer/**/*.css\""
+  },
+  "engines": {
+    "node": ">= 22"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@stylistic/eslint-plugin": "^6.1.0",
+    "eslint": "^10.17.0",
+    "globals": "^17.15.0",
+    "stylelint": "^18.2.0",
+    "stylelint-config-recommended": "^19.1.0",
+    "stylelint-order": "^9.0.0",
+    "stylelint-scss": "^7.5.0"
+  }
+}

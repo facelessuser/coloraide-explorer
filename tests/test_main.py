@@ -1,0 +1,153 @@
+"""Test the command line, except for drawing."""
+import contextlib
+import io
+import json
+from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
+from coloraide_explorer import __main__ as main
+from coloraide_explorer import __version__, scene
+from . import util
+
+
+class TestChange(util.Case):
+    """Test changing part of a scene."""
+
+    def change(self, setting, **given):
+        """Get a scene after changing it."""
+
+        main.change(given, setting)
+        return given
+
+    def test_change(self):
+        """Test values that are JSON, and those that are text."""
+
+        self.assertEqual(self.change('space=oklab'), {'space': 'oklab'})
+        self.assertEqual(self.change('camera.azimuth=30'), {'camera': {'azimuth': 30}})
+        self.assertEqual(self.change('shading=false'), {'shading': False})
+        self.assertEqual(self.change('title=a=b'), {'title': 'a=b'})
+        self.assertEqual(self.change('layers.0.gamut=rec2020', layers=[{}]), {'layers': [{'gamut': 'rec2020'}]})
+
+    def test_errors(self):
+        """Test what can't be changed."""
+
+        for setting in ('space', 'layers.1.gamut=srgb', 'layers.a.gamut=srgb', 'title.a=1'):
+            with self.subTest(setting=setting), self.assertRaises(scene.SceneError):
+                self.change(setting, title='text', layers=[{}])
+
+
+class TestOutputs(util.FolderCase):
+    """Test where images go."""
+
+    def outputs(self, sources, output=None, everything=False):
+        """Get the paths of the images."""
+
+        return main.outputs(SimpleNamespace(output=output, all=everything), sources)
+
+    def test_outputs(self):
+        """Test one and several scenes."""
+
+        self.assertEqual(self.outputs(['x/a.json']), [Path('a.png')])
+        self.assertEqual(self.outputs(['a.json'], 'b.png'), [Path('b.png')])
+        self.assertEqual(self.outputs(['a.json', 'b.json'], 'out'), [Path('out/a.png'), Path('out/b.png')])
+        self.assertEqual(self.outputs(['a.json'], 'out', True), [Path('out/a.png')])
+        self.assertEqual(self.outputs(['a.json'], '.'), [Path('a.png')])
+        self.assertEqual(self.outputs(['-']), [Path('scene.png')])
+
+    def test_errors(self):
+        """Test outputs that can't be right."""
+
+        wrong = ((['a.json'], 'a.jpg'), (['a.json', 'b.json'], 'a.png'), (['x/a.json', 'y/a.json'], None))
+        for sources, output in wrong:
+            with self.subTest(sources=sources), self.assertRaises(scene.SceneError):
+                self.outputs(sources, output)
+
+
+class TestMain(util.FolderCase):
+    """Test running commands."""
+
+    def setUp(self):
+        """Put the defaults back once done."""
+
+        super().setUp()
+        before = dict(scene.SCENE)
+        self.addCleanup(lambda: scene.SCENE.update(before))
+
+    def run_main(self, *args):
+        """Run a command, returning its exit code and what it said."""
+
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            try:
+                code = main.main([*args])
+            except SystemExit as e:
+                code = e.code
+        return code, out.getvalue(), err.getvalue()
+
+    def write(self, name, content):
+        """Create a file."""
+
+        Path(name).write_text(content if isinstance(content, str) else json.dumps(content), 'utf-8')
+        return name
+
+    def refuses(self, text, *args):
+        """Check that a command fails with an explanation, and not with a traceback."""
+
+        code, _, err = self.run_main(*args)
+        self.assertEqual(code, 1)
+        self.assertTrue(err.startswith('Error: '))
+        self.assertIn(text, err)
+
+    def test_version(self):
+        """Test asking for the version."""
+
+        code, out, _ = self.run_main('--version')
+        self.assertEqual((code, out.strip()), (0, f'coloraide-explorer {__version__}'))
+
+    def test_errors(self):
+        """Test scenes that can't be drawn. This is found out before there is a need for a browser."""
+
+        self.refuses('nothing to render', 'render')
+        self.refuses('nothing to render', 'render', '--all')
+        self.refuses('missing.json', 'render', 'missing.json')
+        self.refuses('broken.json', 'render', self.write('broken.json', '{'))
+        self.refuses("'space' cannot be", 'render', self.write('a.json', {'space': 'nope'}))
+        self.refuses("does not have 'nope'", 'render', self.write('a.json', {}), '--set', 'nope=1')
+        layers = [{'type': 'gamut'}, {'type': 'colors', 'colors': ['nope']}]
+        self.refuses('Layer 2 (colors)', 'render', self.write('a.json', {'layers': layers}))
+        self.refuses('should end with .json', 'explore', 'a.txt')
+
+    def test_browser(self):
+        """Test a browser that isn't there."""
+
+        self.refuses('Could not start', 'render', self.write('a.json', {}), '--browser', 'no-such-browser')
+
+    def test_defaults(self):
+        """Test the defaults of the folder."""
+
+        self.write('defaults.json', {'theme': 'light'})
+        self.run_main('render')
+        self.assertEqual(scene.normalize({})['theme'], 'light')
+
+    def test_bad_defaults(self):
+        """Test that it says what is wrong with the defaults."""
+
+        self.write('defaults.json', '{')
+        self.refuses('defaults.json', 'render')
+        self.write('defaults.json', {'theme': 'nope'})
+        self.refuses("'theme' cannot be", 'render')
+
+    def test_standard_input(self):
+        """Test reading a scene from standard input."""
+
+        with mock.patch('sys.stdin', io.StringIO('{"space": "oklab"}')):
+            self.assertEqual(main.load('-', ['theme=light'])['space'], 'oklab')
+
+    def test_find_browser(self):
+        """Test that the one that was asked for is used."""
+
+        with mock.patch.dict('os.environ', {'EXPLORER_BROWSER': 'mine'}):
+            self.assertEqual(main.find_browser(), 'mine')
+        with mock.patch.dict('os.environ', {'EXPLORER_BROWSER': ''}), mock.patch.object(main, 'APPS', ()):
+            with mock.patch('shutil.which', return_value=None), self.assertRaises(scene.SceneError):
+                main.find_browser()

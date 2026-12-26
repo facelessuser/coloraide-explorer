@@ -1,0 +1,198 @@
+"""Test the server that the page talks to."""
+import http.client
+import json
+import threading
+from pathlib import Path
+from coloraide_explorer import scene
+from coloraide_explorer.server import PAGE, Files, Jobs, Server
+from . import util
+
+
+class TestFiles(util.FolderCase):
+    """Test opening and saving scenes."""
+
+    def test_empty(self):
+        """Test that there does not have to be a folder with scenes."""
+
+        self.assertEqual(Files().list(), [])
+        self.assertFalse(Path('scenes').exists())
+
+    def test_save(self):
+        """Test that a new scene goes in the folder for scenes, which is created if needed."""
+
+        files = Files()
+        result = files.save({'title': 'Mine'}, 'mine')
+        self.assertEqual(Path(result['path']), self.folder / 'scenes' / 'mine.json')
+        self.assertEqual([f['name'] for f in result['files']], ['mine'])
+        self.assertEqual(files.open('mine')['scene']['title'], 'Mine')
+
+    def test_overwrite(self):
+        """Test that another scene is only replaced if that is what is wanted."""
+
+        files = Files()
+        path = files.save({'title': 'First'}, 'mine')['path']
+        self.assertEqual(files.save({'title': 'Second'}, 'mine'), {'exists': path})
+        self.assertEqual(files.open('mine')['scene']['title'], 'First')
+        files.save({'title': 'Second'}, 'mine', overwrite=True)
+        self.assertEqual(files.open('mine')['scene']['title'], 'Second')
+
+    def test_stays_short(self):
+        """Test that what a scene left out is still left out after saving it."""
+
+        path = self.folder / 'short.json'
+        path.write_text('{"space": "oklab"}', 'utf-8')
+        files = Files(path)
+        given = files.open(str(path))['scene']
+        given['theme'] = 'light'
+        files.save(given, str(path), str(path), overwrite=True)
+        self.assertEqual(json.loads(path.read_text('utf-8')), {'space': 'oklab', 'theme': 'light', 'layers': []})
+
+    def test_beside(self):
+        """Test that names are next to the current scene."""
+
+        current = self.folder / 'other' / 'a.json'
+        self.assertEqual(Files().locate('b', str(current)), self.folder / 'other' / 'b.json')
+        self.assertEqual(Files().locate('b.JSON', str(current)).name, 'b.JSON')
+
+    def test_no_other_folders(self):
+        """Test that folders are not made up because of a typing mistake."""
+
+        with self.assertRaises(scene.SceneError):
+            Files().save({}, 'nope/mine')
+        self.assertFalse(Path('scenes').exists())
+
+    def test_errors(self):
+        """Test files that can't be used."""
+
+        files = Files()
+        with self.assertRaises(scene.SceneError):
+            files.open('missing')
+        path = self.folder / 'broken.json'
+        path.write_text('{', 'utf-8')
+        with self.assertRaises(scene.SceneError):
+            files.open(str(path))
+
+    def test_new(self):
+        """Test starting with a scene that doesn't exist yet."""
+
+        path = self.folder / 'new.json'
+        self.assertIsNone(Files(path).open(str(path))['scene'])
+
+
+class TestJobs(util.Case):
+    """Test handing out scenes to draw."""
+
+    def test_jobs(self):
+        """Test that every scene is handed out once, and that outcomes belong to the right one."""
+
+        jobs = Jobs(['a', 'b'])
+        expected = [{'id': 0, 'scene': 'a'}, {'id': 1, 'scene': 'b'}, {'done': True}]
+        self.assertEqual([jobs.take() for _ in range(3)], expected)
+        jobs.finish(1, error='failed')
+        jobs.finish(0, image=b'image')
+        self.assertEqual(jobs.wait(0, 1), (b'image', None))
+        self.assertEqual(jobs.wait(1, 1), (None, 'failed'))
+        self.assertIsNone(jobs.wait(1, 0.01))
+
+
+class TestServer(util.FolderCase):
+    """Test requests."""
+
+    def setUp(self):
+        """Start a server."""
+
+        super().setUp()
+        self.server = Server()
+        thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        thread.start()
+
+        def stop():
+            self.server.shutdown()
+            self.server.server_close()
+            thread.join()
+
+        self.addCleanup(stop)
+
+    def request(self, method, path, body=None, **headers):
+        """Get the status, type, and content of a response."""
+
+        connection = http.client.HTTPConnection('127.0.0.1', self.server.server_address[1], timeout=60)
+        try:
+            connection.request(method, path, body, headers)
+            response = connection.getresponse()
+            return response.status, response.getheader('Content-Type'), response.read()
+        finally:
+            connection.close()
+
+    def ask(self, path, data, status=200):
+        """Ask for something the way the page does."""
+
+        found, _, body = self.request('POST', path, json.dumps(data), **{'X-Explorer': '1'})
+        self.assertEqual(found, status, body[:200])
+        return json.loads(body)
+
+    def test_page(self):
+        """Test that all of the page is there."""
+
+        for path, (_, kind) in PAGE.items():
+            with self.subTest(path=path):
+                status, found, body = self.request('GET', path)
+                self.assertEqual(status, 200)
+                self.assertTrue(found.startswith(kind))
+                self.assertTrue(body)
+        self.assertEqual(self.request('GET', '/nope')[0], 404)
+        self.assertEqual(self.request('GET', '/../server.py')[0], 404)
+
+    def test_info(self):
+        """Test what the window starts with."""
+
+        info = json.loads(self.request('GET', '/info')[2])
+        self.assertEqual(info['files'], [])
+        self.assertEqual(Path(info['folder']), self.folder / 'scenes')
+
+    def test_strangers(self):
+        """Test that other sites are not answered."""
+
+        self.assertEqual(self.request('GET', '/info', Host='example.com')[0], 403)
+        self.assertEqual(self.request('POST', '/plot', '{}')[0], 403)
+        self.assertEqual(self.request('POST', '/plot', '{}', **{'X-Explorer': '1', 'Host': 'example.com'})[0], 403)
+
+    def test_plot(self):
+        """Test plotting."""
+
+        result = self.ask('/plot', {'layers': [{'type': 'colors', 'colors': ['red']}]})
+        self.assertEqual(len(result['plots'][0]['marks']), 1)
+        self.assertIn('nope', self.ask('/plot', {'space': 'nope'}, 400)['error'])
+        self.ask('/nope', {}, 404)
+        self.ask('/job', {}, 404)
+
+    def test_model(self):
+        """Test that a solid that is sampled in parts is the same as one that is not."""
+
+        given = scene.normalize({'detail': 'draft', 'layers': [{'type': 'gamut'}]})
+        status, kind, body = self.request(
+            'POST', '/model', json.dumps({'scene': given, 'layer': 0, 'full': False}), **{'X-Explorer': '1'}
+        )
+        self.assertEqual((status, kind), (200, 'application/octet-stream'))
+        options = {k: given[k] for k in ('space', 'display', 'fit', 'detail', 'filter')}
+        positions, colors = scene.sample({**options, 'gamut': 'srgb', 'full': False}, 0, scene.DETAIL['draft'][0])
+        self.assertTrue(body == positions + colors)
+
+    def test_probe(self):
+        """Test looking something up."""
+
+        found = self.ask('/probe', {'space': 'srgb', 'point': [1, 0, 0]})
+        self.assertIn('#ff0000', found['text'])
+        found = self.ask('/probe', {
+            'light': [2, 2, 2], 'white': 'D65', 'display': 'srgb', 'filter': {'name': '', 'amount': None, 'options': {}}
+        })
+        self.assertIn('0.3127', found['text'])
+        self.assertClose(found['rgb'], [1, 1, 1])
+
+    def test_files(self):
+        """Test saving a scene, and opening it again."""
+
+        saved = self.ask('/save', {'scene': {'title': 'Mine'}, 'name': 'mine', 'current': '', 'overwrite': False})
+        found = self.ask('/open', {'name': saved['path'], 'current': ''})
+        self.assertEqual(found['scene']['title'], 'Mine')
+        self.assertIn('does not exist', self.ask('/open', {'name': 'nope', 'current': ''}, 400)['error'])

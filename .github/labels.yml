@@ -1,0 +1,30 @@
+template: 'facelessuser:master-labels:labels.yml:master'
+
+# Wildcard labels
+
+brace_expansion: true
+extended_glob: true
+minus_negate: false
+
+rules:
+  - labels: ['C: infrastructure']
+    patterns: ['*|{dictionary,.github}/**|!*.md']
+
+  - labels: ['C: source']
+    patterns: ['coloraide_explorer/**|!coloraide_explorer/page/**']
+
+  - labels: ['C: page']
+    patterns: ['coloraide_explorer/page/**']
+
+  - labels: ['C: tests']
+    patterns: ['tests/**']
+
+  - labels: ['C: docs']
+    patterns: ['*.md']
+
+# Label management
+
+labels:
+- name: 'C: page'
+  color: subcategory
+  description: The page that draws scenes.

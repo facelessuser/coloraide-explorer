@@ -1,0 +1,1678 @@
+"""
+Scenes: what can be described, and how a description is turned into geometry.
+
+A scene is plain JSON. Everything it can contain is declared in `SCENE` and `LAYERS`. Descriptions are checked against
+these, and the window builds its controls from them, so a new kind of layer only needs an entry in `LAYERS` and a
+function in `PLOTS`.
+"""
+import json
+import math
+from array import array
+from functools import lru_cache
+from itertools import combinations, cycle, pairwise
+from typing import Any
+from coloraide.everything import ColorAll as Color
+from coloraide import algebra as alg
+from coloraide import harmonies, util
+from coloraide.cmfs import CIE_1931_2DEG
+from coloraide.gamut import pointer
+from coloraide.spaces import HSLish, HSVish, HWBish, Labish, LChish, Luminant, Prism, RGBish
+from coloraide.spectrum import wavelength_to_color
+from . import chromaticity, contours, curves, filters, trace
+
+# Hue and saturation are lost at the very ends of a solid, so stay a hair away from them
+EPS = 1e-7
+WHITE = Color.CS_MAP['xyz-d65'].WHITE
+# Number of cells around, outward, and upward. Hues are a multiple of 6 and lightness is even to land on RGB corners.
+DETAIL = {'draft': (72, 12, 40), 'normal': (144, 16, 80), 'fine': (240, 24, 120)}
+
+# Every field is a kind, a default, and, if it has them, the name of its choices.
+SCENE = {
+    'title': ('text', ''),
+    'view': ('choice', '3d', 'views'),
+    'space': ('choice', 'oklch', 'spaces'),
+    'theme': ('choice', 'dark', 'themes'),
+    'background': ('text', ''),
+    'display': ('choice', 'srgb', 'displays'),
+    'fit': ('choice', 'raytrace', 'methods'),
+    'detail': ('choice', 'normal', 'details'),
+    'projection': ('choice', 'perspective', 'projections'),
+    'proportions': ('choice', 'fit', 'proportions'),
+    'shading': ('bool', True),
+    'thickness': ('times', 1),
+    'casing': ('bool', False),
+    'size': ('size', [800, 800]),
+    'scale': ('number', 1),
+}
+CAMERA = {'azimuth': ('number', 35), 'elevation': ('number', 25), 'distance': ('number', 5.6), 'focus': ('text', '')}
+CUT = {'channel': ('text', ''), 'at': ('number?', None), 'through': ('text', ''), 'flip': ('bool', False)}
+# How the cut is laid out when it is all there is to see
+PLANE = {
+    'polar': ('bool', True),
+    'opposite': ('bool', False),
+    'even': ('bool', False),
+    'x': ('range', None),
+    'y': ('range', None)
+}
+# How a CIE diagram looks, `white` being what looks white in it
+DIAGRAM = {
+    'chromaticity': ('choice', 'xy-1931', 'chromaticities'),
+    'white': ('choice', 'D65', 'whites'),
+    'fill': ('bool', True),
+    'opacity': ('unit?', None),
+    'border': ('bool', True),
+    'wavelengths': ('bool', True),
+    'legend': ('bool', True)
+}
+# What everything is looked at through
+FILTER: dict[str, Any] = {'name': ('choice', '', 'filters'), 'amount': ('number?', None), 'options': ('options', {})}
+LAYERS: dict[str, dict[str, Any]] = {
+    'gamut': {
+        'gamut': ('choice', 'srgb', 'gamuts'),
+        'style': ('choice', 'solid', 'styles'),
+        'opacity': ('unit', 1),
+        'color': ('text', ''),
+        'lightness': ('numbers', []),
+    },
+    'colors': {
+        'colors': ('colors', ['red', 'lime', 'blue']),
+        'connect': ('bool', False),
+        'labels': ('bool', False),
+    },
+    'interpolate': {
+        'colors': ('colors', ['blue', 'yellow']),
+        'space': ('choice', 'oklab', 'spaces'),
+        'method': ('choice', 'linear', 'interpolations'),
+        'hue': ('choice', 'shorter', 'hues'),
+        'easing': ('easing', ''),
+        'steps': ('count', 0),
+        'options': ('options', {}),
+        'labels': ('bool', False),
+    },
+    'mix': {
+        'colors': ('colors', ['orange', 'purple', 'white']),
+        'weights': ('weights', [3, 2, 1]),
+        'space': ('choice', 'oklab', 'spaces'),
+        'method': ('choice', 'linear', 'interpolations'),
+        'hue': ('choice', 'shorter', 'hues'),
+        'pairs': ('bool', True),
+        'options': ('options', {}),
+        'labels': ('bool', False),
+    },
+    'average': {
+        'colors': ('colors', ['red', 'yellow', 'blue']),
+        'weights': ('weights', []),
+        'space': ('choice', 'oklab', 'spaces'),
+        'options': ('options', {}),
+        'labels': ('bool', False),
+    },
+    'harmony': {
+        'color': ('text', 'orange'),
+        'name': ('choice', 'triad', 'harmonies'),
+        'space': ('choice', 'oklch', 'spaces'),
+        'within': ('choice', '', 'limits'),
+        'spokes': ('bool', False),
+        'options': ('options', {}),
+        'labels': ('bool', False),
+    },
+    'gamut-map': {
+        'colors': ('colors', ['color(display-p3 0 1 0)']),
+        'gamut': ('choice', 'srgb', 'gamuts'),
+        'methods': ('choices', ['raytrace'], 'methods'),
+        'trace': ('bool', False),
+        'options': ('options', {}),
+        'labels': ('bool', True),
+    },
+    'gamut-sweep': {
+        'color': ('text', 'oklch(70% 0.25 0)'),
+        'space': ('choice', 'oklch', 'spaces'),
+        'channel': ('text', 'h'),
+        'range': ('range', None),
+        'gamut': ('choice', 'srgb', 'gamuts'),
+        'methods': ('choices', ['clip', 'minde-chroma', 'raytrace'], 'methods'),
+        'options': ('options', {}),
+        'shift': ('bool', True),
+        'difference': ('choice', '2000', 'differences'),
+    },
+    'delta-e': {
+        'colors': ('colors', ['#5080c0']),
+        'method': ('choice', '2000', 'differences'),
+        'distances': ('numbers', [5, 10, 20]),
+        'color': ('text', ''),
+        'options': ('options', {}),
+        'labels': ('bool', True),
+    },
+    'reflectance': {
+        'colors': ('colors', ['orange']),
+        'parts': ('bool', False),
+        'steps': ('count', 0),
+    },
+    'easing': {
+        'easing': ('easing', 'ease'),
+        'handles': ('bool', True),
+        'extrapolate': ('bool', False),
+    },
+    'spectral-locus': {},
+    'white-points': {
+        'whites': ('choices', ['D50', 'D65'], 'whites'),
+        'labels': ('bool', True),
+    },
+    'black-body': {
+        'isotherms': ('numbers', [1000, 1500, 2000, 3000, 4000, 6000, 10000]),
+        'duv': ('number', 0.03),
+        'method': ('choice', 'robertson-1968', 'temperatures'),
+        'labels': ('bool', True),
+    },
+    'temperature': {
+        'temperatures': ('numbers', [6500]),
+        'duv': ('numbers', []),
+        'colors': ('colors', []),
+        'method': ('choice', 'robertson-1968', 'temperatures'),
+        'labels': ('bool', True),
+    },
+    'dominant-wavelength': {
+        'colors': ('colors', ['cyan']),
+        'wavelengths': ('numbers', []),
+        'white': ('choice', '', 'own-white'),
+        'labels': ('bool', True),
+    },
+}
+# Everything that has lines can have thicker ones, with or without a border around them
+for _name, _fields in LAYERS.items():
+    if _name != 'white-points':
+        _fields['thickness'] = ('times', 1)
+        _fields['casing'] = ('bool', False)
+# What only makes sense in some views
+SOLID = ['3d', '2d', 'cie']
+VIEWS = {
+    **dict.fromkeys(('gamut', 'colors', 'mix', 'average', 'harmony', 'gamut-map'), SOLID),
+    'interpolate': [*SOLID, 'channels'],
+    'interpolate.labels': SOLID,
+    'delta-e': ['2d', 'cie'],
+    'gamut-sweep': ['mapping'],
+    'reflectance': ['reflectance'],
+    'easing': ['easing'],
+    'spectral-locus': ['3d', '2d'],
+    'white-points': ['cie'],
+    'black-body': ['cie'],
+    'temperature': ['cie'],
+    'dominant-wavelength': ['cie'],
+    'gamut.lightness': ['cie'],
+    # In 3D, and where lines have no color of their own, there is no need for a border
+    **{f'{name}.casing': ['2d', 'cie'] for name in LAYERS},
+    'gamut.casing': ['cie'],
+    'reflectance.casing': ['reflectance']
+}
+# What the views are called, and what those that are charts need
+TITLES = {
+    '3d': '3D', '2d': '2D', 'cie': 'a CIE diagram', 'channels': 'a channel chart', 'reflectance': 'a reflectance chart',
+    'easing': 'an easing chart', 'mapping': 'a gamut mapping chart'
+}
+CHARTS = {'channels': 'interpolate', 'reflectance': 'reflectance', 'easing': 'easing', 'mapping': 'gamut-sweep'}
+# How many colors there are in a row
+SWEEP = 240
+# What ray tracing does: the rays, and bringing what they hit back to where it should be
+RAYS = {'dark': {'ray': '#ff9a3c', 'fix': '#4cc9f0'}, 'light': {'ray': '#b8480f', 'fix': '#1b64be'}}
+# Tells gamuts apart when there are several, and none of them was given a color
+PALETTE = ['#56b4e9', '#e69f00', '#f0e442', '#cc79a7', '#009e73', '#d55e00', '#b7a5ff', '#ffffff', '#0072b2', '#999999']
+
+# What to show when there is nothing to open
+STARTER = {
+    'layers': [
+        {'type': 'gamut', 'gamut': 'srgb'},
+        {'type': 'gamut', 'gamut': 'display-p3', 'style': 'wire'}
+    ]
+}
+
+
+class SceneError(ValueError):
+    """Something in a scene does not make sense."""
+
+
+# ---- What color spaces look like ----
+
+
+def layout(name):
+    """Describe how a color space is arranged: which channels are x, y, and z, or hue, radius, and z."""
+
+    known = Color.CS_MAP[name]
+    cs: Any = known
+    if isinstance(known, LChish):
+        light, radius, hue = cs.indexes()
+        kind, order = 'polar', [hue, radius, light]
+    elif isinstance(known, (HSLish, HSVish, HWBish)):
+        kind, order = 'polar', cs.indexes()
+    elif cs.is_polar():
+        hue, radius = cs.hue_index(), cs.radial_index()
+        kind, order = 'polar', [hue, radius, 3 - hue - radius]
+    elif isinstance(known, Labish):
+        light, a, b = cs.indexes()
+        kind, order = 'lab', [a, b, light]
+    else:
+        kind, order = 'rect', [0, 1, 2]
+
+    names = [str(cs.channels[i]) for i in order]
+    turn = cs.channels[order[0]].high if kind == 'polar' else 360
+
+    # The ways that it can be cut open. A cut through hue (axis -1) stands upright and includes the opposite hue.
+    if kind == 'polar':
+        cuts = {names[2]: 2, names[0]: -1}
+    else:
+        cuts = {names[2]: 2, names[0]: 0, names[1]: 1}
+        if kind == 'lab':
+            cuts['hue'] = -1
+
+    # All colors that are as colorful form a tube, which can only be shown by unrolling it
+    slices = {**cuts, names[1]: 1} if kind == 'polar' else cuts
+
+    return {
+        'kind': kind,
+        'order': order,
+        'names': names,
+        'turn': turn,
+        'cuts': cuts,
+        'slices': slices,
+        # The achromatic colors of HWB are its shell, not its axis
+        'shell': isinstance(known, HWBish)
+    }
+
+
+SPACES = {name: layout(name) for name, cs in sorted(Color.CS_MAP.items()) if len(cs.CHANNELS) == 3}
+
+CHOICES = {
+    'views': [*TITLES],
+    'spaces': [*SPACES],
+    'gamuts': [
+        *(
+            name for name in SPACES
+            if name == 'hpluv' or
+            (isinstance(Color.CS_MAP[name], Prism) and not isinstance(Color.CS_MAP[name], Luminant))
+        ),
+        *sorted(Color.GAMUT_MAP)
+    ],
+    'methods': ['clip', *sorted(Color.FIT_MAP)],
+    'differences': sorted(Color.DE_MAP),
+    'interpolations': sorted(Color.INTERPOLATE_MAP),
+    'hues': ['shorter', 'longer', 'increasing', 'decreasing', 'specified'],
+    'harmonies': [*harmonies.SUPPORTED],
+    'themes': ['light', 'dark'],
+    'displays': ['srgb', 'display-p3'],
+    'details': [*DETAIL],
+    'projections': ['perspective', 'orthographic'],
+    'proportions': ['fit', 'true'],
+    'styles': ['solid', 'wire', 'cloud'],
+    'chromaticities': chromaticity.CHARTS,
+    'filters': ['', *filters.NAMES],
+    'whites': [*chromaticity.WHITES],
+    'own-white': ['', *chromaticity.WHITES],
+    'temperatures': [*Color.CCT_MAP],
+}
+
+
+CHOICES['easings'] = [*curves.EASINGS, 'cubic-bezier(0.68, -0.6, 0.32, 1.6)', 'hint(0.25)']
+CHOICES['limits'] = ['', *CHOICES['gamuts']]
+
+
+# ---- Checking descriptions ----
+
+
+def is_number(value):
+    """Check for a usable number."""
+
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
+KINDS = {
+    'text': (lambda v: isinstance(v, str), 'text'),
+    'easing': (lambda v: isinstance(v, str), 'the name of an easing'),
+    'bool': (lambda v: isinstance(v, bool), 'true or false'),
+    'number': (is_number, 'a number'),
+    'count': (lambda v: is_number(v) and v == int(v) and 0 <= v <= 100, 'a whole number from 0 to 100'),
+    'times': (lambda v: is_number(v) and 0.25 <= v <= 10, 'a number from 0.25 to 10'),
+    'number?': (lambda v: v is None or is_number(v), 'a number or null'),
+    'range': (
+        lambda v: v is None or (isinstance(v, list) and len(v) == 2 and all(is_number(n) for n in v) and v[0] < v[1]),
+        'null, or a list with the lowest and the highest value'
+    ),
+    'unit': (lambda v: is_number(v) and 0 <= v <= 1, 'a number from 0 to 1'),
+    'unit?': (lambda v: v is None or (is_number(v) and 0 <= v <= 1), 'a number from 0 to 1, or null'),
+    'weights': (
+        lambda v: isinstance(v, list) and all(is_number(n) and n >= 0 for n in v),
+        'a list of numbers that are 0 or more'
+    ),
+    'numbers': (lambda v: isinstance(v, list) and all(is_number(n) for n in v), 'a list of numbers'),
+    'colors': (lambda v: isinstance(v, list) and all(isinstance(c, str) for c in v), 'a list of colors'),
+    'options': (lambda v: isinstance(v, dict), 'an object'),
+    'size': (
+        lambda v: isinstance(v, list) and len(v) == 2 and all(is_number(n) and n >= 1 and n == int(n) for n in v),
+        'a width and height in pixels'
+    ),
+}
+
+
+def check(where, given, fields, others=()):
+    """Check a part of the scene, filling in whatever was left out."""
+
+    if not isinstance(given, dict):
+        raise SceneError(f"{where} should be an object")
+    unknown = [k for k in given if k not in fields]
+    if unknown:
+        raise SceneError(f"{where} does not have '{unknown[0]}', only: {', '.join([*fields, *others])}")
+
+    result = {}
+    for name, (kind, default, *choices) in fields.items():
+        value = given.get(name, default)
+        if choices:
+            allowed = CHOICES[choices[0]]
+            several = kind == 'choices'
+            if several and not isinstance(value, list):
+                raise SceneError(f"{where}: '{name}' should be a list")
+            for v in value if several else [value]:
+                if v not in allowed:
+                    raise SceneError(f"{where}: '{name}' cannot be '{v}', only: {', '.join(allowed)}")
+        else:
+            test, expected = KINDS[kind]
+            if not test(value):
+                raise SceneError(f"{where}: '{name}' should be {expected}, not {value!r}")
+        result[name] = value
+    return result
+
+
+def normalize(scene):
+    """Check a scene and fill in the defaults."""
+
+    if not isinstance(scene, dict):
+        raise SceneError('A scene should be an object')
+    parts = ('camera', 'cut', 'plane', 'diagram', 'filter', 'layers')
+    result = check('Scene', {k: v for k, v in scene.items() if k not in parts}, SCENE, parts)
+    if not 0 < result['scale'] <= 8:
+        raise SceneError("Scene: 'scale' should be more than 0 and no more than 8")
+    if result['background']:
+        parse(result['background'])
+
+    result['camera'] = check('Camera', scene.get('camera', {}), CAMERA)
+    if result['camera']['distance'] < 0.3:
+        raise SceneError("Camera: 'distance' should be at least 0.3")
+    if result['camera']['focus']:
+        parse(result['camera']['focus'])
+
+    cut = result['cut'] = check('Cut', scene.get('cut', {}), CUT)
+    cuts = SPACES[result['space']]['cuts' if result['view'] == '3d' else 'slices']
+    if cut['channel'] and cut['channel'] not in cuts:
+        raise SceneError(f"Cut: {result['space']} cannot be cut along '{cut['channel']}', only: {', '.join(cuts)}")
+
+    if cut['through']:
+        parse(cut['through'])
+    if result['view'] == '2d' and not cut['channel']:
+        # There is always something to lay flat
+        cut['channel'] = next(iter(cuts))
+    result['plane'] = check('Plane', scene.get('plane', {}), PLANE)
+    result['diagram'] = check('Diagram', scene.get('diagram', {}), DIAGRAM)
+    result['filter'] = check('Filter', scene.get('filter', {}), FILTER)
+    try:
+        filters.look([0.5] * 3, 'srgb', result['filter'])
+    except (ValueError, TypeError) as e:
+        raise SceneError(f'Filter: {e}') from e
+
+    layers = scene.get('layers', [])
+    if not isinstance(layers, list):
+        raise SceneError("Scene: 'layers' should be a list")
+    result['layers'] = []
+    for i, layer in enumerate(layers, 1):
+        kind = layer.get('type') if isinstance(layer, dict) else None
+        if kind not in LAYERS:
+            raise SceneError(f"Layer {i}: 'type' cannot be {kind!r}, only: {', '.join(LAYERS)}")
+        fields = {'visible': ('bool', True), **LAYERS[kind]}
+        given = {k: v for k, v in layer.items() if k != 'type'}
+        result['layers'].append({'type': kind, **check(f'Layer {i} ({kind})', given, fields)})
+    return result
+
+
+def trim(scene, base):
+    """Leave out of a complete scene what the one it is based on left out, unless it is something else by now."""
+
+    def keep(new, given, filled):
+        return {k: v for k, v in new.items() if k in given or v != filled[k]}
+
+    parts = ('camera', 'cut', 'plane', 'diagram', 'filter', 'layers')
+    complete = normalize(base)
+    result = keep({k: v for k, v in scene.items() if k not in parts}, base, complete)
+    for name in ('camera', 'cut', 'plane', 'diagram', 'filter'):
+        part = keep(scene[name], base.get(name, {}), complete[name])
+        if part or name in base:
+            result[name] = part
+    result['layers'] = []
+    for i, layer in enumerate(scene['layers']):
+        same = i < len(complete['layers']) and complete['layers'][i]['type'] == layer['type']
+        result['layers'].append(keep(layer, base['layers'][i], complete['layers'][i]) if same else layer)
+    return result
+
+
+def set_defaults(given):
+    """Change what scenes use when they leave something out."""
+
+    checked = check('Defaults', given, SCENE)
+    for name in given:
+        kind, _, *choices = SCENE[name]
+        SCENE[name] = (kind, checked[name], *choices)
+    # Some values are only checked as part of a scene
+    normalize({})
+
+
+# ---- Colors to geometry ----
+
+
+def parse(text):
+    """Parse a color."""
+
+    try:
+        return Color(text.strip())
+    except ValueError as e:
+        raise SceneError(f"'{text}' is not a recognized color") from e
+
+
+def place(color, space):
+    """Get the position of a color, treating polar spaces as cylinders."""
+
+    lay = SPACES[space]
+    coords = color.convert(space, norm=False).coords(nans=False)
+    x, y, z = (coords[i] for i in lay['order'])
+    if lay['kind'] == 'polar':
+        a = x / lay['turn'] * math.tau
+        x, y = y * math.cos(a), y * math.sin(a)
+    return [x, y, z]
+
+
+def unplace(position, space):
+    """Get the color at a position."""
+
+    lay = SPACES[space]
+    x, y, z = position
+    if lay['kind'] == 'polar':
+        x, y = (math.atan2(y, x) % math.tau) / math.tau * lay['turn'], math.hypot(x, y)
+    coords = [0.0] * 3
+    for i, v in zip(lay['order'], (x, y, z)):
+        coords[i] = v
+    return Color(space, coords)
+
+
+def locate(scene):
+    """Get where the cut has to be to go through the color it was given."""
+
+    channel, through = scene['cut']['channel'], scene['cut']['through']
+    if not through and scene['cut']['at'] is None and scene['view'] == '2d':
+        # Differences are from a color, so without being told otherwise, that is what to look at
+        layers = [la for la in scene['layers'] if la['visible'] and la['type'] == 'delta-e']
+        # Those that are not a color are reported by their layer
+        through = next((c for la in layers for c in la['colors'] if Color.match(c.strip(), fullmatch=True)), '')
+    if not channel or not through:
+        return None
+    lay = SPACES[scene['space']]
+    position = place(parse(through), scene['space'])
+    axis = lay['slices'][channel]
+    if axis < 0:
+        return (math.atan2(position[1], position[0]) % math.tau) / math.tau * lay['turn']
+    return math.hypot(*position[:2]) if lay['kind'] == 'polar' and axis == 1 else position[axis]
+
+
+def show(color, scene):
+    """Get the color as the display can show it."""
+
+    c = color.convert(scene['display'])
+    if not c.in_gamut(tolerance=0):
+        c.fit(method=scene['fit'])
+    return filters.look([alg.clamp(v, 0.0, 1.0) for v in c.coords(nans=False)], scene['display'], scene['filter'])
+
+
+def tell(color, scene):
+    """Get a color that only tells things apart, which it wouldn't anymore if it was filtered."""
+
+    return show(color, {**scene, 'filter': None})
+
+
+def shine(xy, scene):
+    """Get the color to show for a chromaticity."""
+
+    white = chromaticity.WHITES[scene['diagram']['white']]
+    return filters.look(chromaticity.shade(xy, white, scene['display']), scene['display'], scene['filter'])
+
+
+def point(color, scene):
+    """Get a color's position and appearance."""
+
+    if scene.get('view') == 'cie':
+        return spot(color.xy(), scene, show(color, scene))
+    return [*place(color, scene['space']), *show(color, scene)]
+
+
+def spot(xy, scene, rgb=None):
+    """Get the position and appearance of a chromaticity."""
+
+    diagram = scene['diagram']
+    white = chromaticity.WHITES[diagram['white']]
+    where = chromaticity.place(xy, diagram['chromaticity'], white)
+    return [*where, 0.0, *(rgb or shine(xy, scene))]
+
+
+def alike(colors, other, scene):
+    """
+    Give colors the same white point as another, if it matters.
+
+    Chromaticities are relative to the white point of a color's space, so a path starts next to the colors it is between
+    if it is in a space that has another.
+    """
+
+    return [c.convert(other.space()) for c in colors] if scene['view'] == 'cie' else colors
+
+
+def describe(color, scene):
+    """Describe a color with text and a swatch."""
+
+    return {'text': color.to_string(fit=False, precision=4), 'rgb': show(color, scene)}
+
+
+def probe(space, position):
+    """Describe the color at a position."""
+
+    c = unplace(position, space)
+    s = c.convert('srgb')
+    second = s.to_string(hex=True) if s.in_gamut(tolerance=0.001) else 'outside srgb'
+    return f'{c.to_string(fit=False, precision=4)}\n{second}'
+
+
+# ---- Solids ----
+
+
+@lru_cache(maxsize=8)
+def spectrum_outline(count):
+    """Evenly space points along the spectral locus and the line of purples that closes it."""
+
+    points = [util.xyz_to_xyY(wavelength_to_color(w))[:2] for w in range(360, 781)]
+    points.append(points[0])
+    lengths = [0.0]
+    for a, b in pairwise(points):
+        lengths.append(lengths[-1] + math.dist(a, b))
+    outline = []
+    i = 0
+    for n in range(count):
+        at = lengths[-1] * n / count
+        while lengths[i + 1] <= at:
+            i += 1
+        t = (at - lengths[i]) / (lengths[i + 1] - lengths[i])
+        outline.append([alg.lerp(a, b, t) for a, b in zip(points[i], points[i + 1])])
+    return outline
+
+
+def seed(gamut, h, r, l, count):
+    """Get the color at a position in a gamut's lattice. All positions are from 0 to 1, `count` being the hues."""
+
+    hue = h * 360
+    l = alg.clamp(l, EPS, 1 - EPS)
+
+    if gamut == 'visible-spectrum':
+        x, y = spectrum_outline(count)[round(h * count) % count]
+        return Color('xyy', [alg.lerp(WHITE[0], x, r), alg.lerp(WHITE[1], y, r), l])
+
+    if gamut == 'macadam-limits':
+        limits: Any = Color.GAMUT_MAP[gamut]
+        x, y = alg.polar_to_rect(limits.get_chroma_limit(l, hue) * r, hue)
+        return Color('xyy', [WHITE[0] + x, WHITE[1] + y, l])
+
+    if gamut == 'pointer-gamut':
+        light = alg.lerp(pointer.LIGHTNESS[0], pointer.LIGHTNESS[-1], l)
+        g: Any = Color.GAMUT_MAP[gamut]
+        return g.from_lch(Color('xyz-d65', [0, 0, 0]), [light, g.get_chroma_limit(light, hue) * r, hue])
+
+    cs = Color.CS_MAP[gamut]
+    if cs.is_polar():
+        return Color(gamut, [hue, r * cs.channels[1].high, l * cs.channels[2].high])
+
+    # Any cube shaped gamut can be walked with HSL
+    rgb = Color.CS_MAP['hsl'].to_base([hue, r, l])
+    if not isinstance(cs, RGBish):
+        rgb = [alg.lerp(c.low, c.high, v) for c, v in zip(cs.channels, rgb)]
+    return Color(gamut, rgb)
+
+
+def sample(options, start, stop):
+    """
+    Sample a gamut's lattice for a range of hues, returning the bytes of the positions and the colors.
+
+    Points that are not wanted, or that a color space cannot resolve, are NaN.
+    """
+
+    hues, radii, lights = DETAIL[options['detail']]
+    space, gamut, full = options['space'], options['gamut'], options['full']
+    shell = SPACES[space]['shell']
+    nothing = [math.nan] * 6
+
+    def resolve(h, r, l):
+        r = max(r / radii, 1e-4) if shell else r / radii
+        try:
+            values = point(seed(gamut, h / hues, r, l / lights, hues), options)
+        except (ValueError, ArithmeticError):
+            return nothing
+        return values if all(abs(v) < 1e6 for v in values) else nothing
+
+    # The axis is the same for every hue
+    axis = None if shell else [resolve(0, 0, l) for l in range(lights + 1)]
+    positions, colors = array('f'), array('f')
+    for h in range(start, stop):
+        for r in range(radii + 1):
+            for l in range(lights + 1):
+                if r == 0 and axis:
+                    values = axis[l]
+                elif full or r in (0, radii) or l in (0, lights):
+                    values = resolve(h, r, l)
+                else:
+                    values = nothing
+                positions.extend(values[:3])
+                colors.extend(values[3:])
+    return positions.tobytes(), colors.tobytes()
+
+
+# ---- Everything that is drawn with points and lines ----
+
+
+def mark(color, scene, size=11, hollow=False, label=''):
+    """Mark a color."""
+
+    return {'point': point(color, scene), 'size': size, 'hollow': hollow, 'label': label}
+
+
+def line(colors, scene, width=2, plain=False):
+    """Connect colors. Plain lines are drawn in the color of the text."""
+
+    return {'points': [point(c, scene) for c in colors], 'width': width, 'plain': plain}
+
+
+def plot_gamut(layer, scene):
+    """Solids are sampled separately, all that is needed is their color, if they were given one."""
+
+    tint = tell(parse(layer['color']), scene) if layer['color'] else None
+    if scene['view'] != 'cie':
+        return {'tint': tint}
+    diagram = scene['diagram']
+    looks = diagram['chromaticity'], chromaticity.WHITES[diagram['white']], scene['display']
+    return {
+        'tint': tint,
+        'regions': [
+            {
+                **chromaticity.region(layer['gamut'], lightness, *looks),
+                'label': layer['gamut'] + ('' if lightness is None else f' L*={lightness:g}'),
+                'color': tint,
+                'style': layer['style'],
+                'opacity': layer['opacity']
+            } for lightness in layer['lightness'] or [None]
+        ]
+    }
+
+
+def plot_colors(layer, scene):
+    """Plot colors."""
+
+    colors = [parse(c) for c in layer['colors']]
+    return {
+        'marks': [mark(c, scene, label=t if layer['labels'] else '') for c, t in zip(colors, layer['colors'])],
+        'lines': [line(colors, scene, plain=True)] if layer['connect'] else [],
+        'report': [describe(c.convert(scene['space']), scene) for c in colors]
+    }
+
+
+def plot_interpolate(layer, scene):
+    """Plot the path of an interpolation."""
+
+    colors = [parse(c) for c in layer['colors']]
+    if len(colors) < 2:
+        raise SceneError('Interpolation needs at least two colors')
+    options = {'space': layer['space'], 'method': layer['method'], 'hue': layer['hue'], **layer['options']}
+    if layer['easing'].strip():
+        options['progress'] = curves.ease(layer['easing'])
+    if scene['view'] == 'channels':
+        return plot_channels(colors, options, int(layer['steps']), scene)
+    steps = Color.steps(colors, steps=100 * (len(colors) - 1) + 1, **options)
+    # Evenly spaced along the interpolation, which is not to say that they look that way
+    between = Color.steps(colors, steps=int(layer['steps']) + 2, **options)[1:-1]
+    outside = sum(not c.in_gamut(scene['display']) for c in steps) / len(steps)
+    return {
+        'marks': [
+            *(mark(c, scene) for c in between),
+            *(
+                mark(c, scene, label=t if layer['labels'] else '')
+                for c, t in zip(alike(colors, steps[0], scene), layer['colors'])
+            )
+        ],
+        'lines': [line(steps, scene, 6)],
+        'report': [{
+            'text': f"{math.ceil(outside * 100)}% of the path is outside {scene['display']}"
+            if outside else f"The whole path is inside {scene['display']}"
+        }]
+    }
+
+
+def plot_channels(colors, options, steps, scene):
+    """Plot every channel of the scene's space along an interpolation."""
+
+    path = curves.Path(colors, options)
+    count = 200 * (len(colors) - 1)
+    across = [i / count for i in range(count + 1)]
+    found = [path.at(t) for t in across]
+    values = curves.channels(found, scene['space'])
+    outside = [not c.in_gamut(scene['display']) for c in found]
+
+    dots = []
+    marked = [
+        *(((i + 1) / (steps + 1), None, 7) for i in range(steps)),
+        *((t, c, 11) for t, c in zip(path.stops(), colors) if t is not None)
+    ]
+    for t, color, size in marked:
+        # Hues can only be told apart from those that are a turn away by what is around them
+        i = round(t * count)
+        here = path.at(t)
+        exact = curves.channels([found[i], here], scene['space'])
+        for panel, (near, own) in enumerate(zip(values, exact)):
+            if near[i] is not None and None not in own:
+                dots.append({
+                    'panel': panel, 'x': t, 'y': near[i] + own[1] - own[0],
+                    'color': show(color or here, scene), 'size': size
+                })
+    return {
+        'curves': [{'panel': i, 'x': across, 'y': v, 'width': 2.5} for i, v in enumerate(values)],
+        'dots': dots,
+        'strips': [{'x': across, 'colors': [show(c, scene) for c in found], 'outside': outside}],
+        'report': [{
+            'text': f"{math.ceil(sum(outside) / len(outside) * 100)}% of the path is outside {scene['display']}"
+            if any(outside) else f"The whole path is inside {scene['display']}"
+        }]
+    }
+
+
+@lru_cache(maxsize=16)
+def sweep(text, space, channel, low, high):
+    """Get a row of colors that only differ in one channel."""
+
+    start = parse(text).convert(space, norm=False)
+    colors = []
+    for i in range(SWEEP + 1):
+        c = start.clone()
+        c[channel] = alg.lerp(low, high, i / SWEEP)
+        colors.append(c)
+    return colors
+
+
+@lru_cache(maxsize=64)
+def map_row(row, gamut, method, options):
+    """Map a row of colors, some methods taking a while."""
+
+    return [c.clone().fit(gamut, method=method, **json.loads(options)) for c in sweep(*row)]
+
+
+def get_row(layer):
+    """Get what tells rows of colors apart."""
+
+    channels = [str(c) for c in Color.CS_MAP[layer['space']].channels[:-1]]
+    if layer['channel'] not in channels:
+        raise SceneError(f"{layer['space']} does not have a channel '{layer['channel']}', only: {', '.join(channels)}")
+    channel = Color.CS_MAP[layer['space']].channels[channels.index(layer['channel'])]
+    return (layer['color'], layer['space'], layer['channel'], *(layer['range'] or (channel.low, channel.high)))
+
+
+def name_rows(scene):
+    """Name everything that rows are mapped with, layers by what is different about them."""
+
+    layers = [(i, layer) for i, layer in enumerate(scene['layers']) if layer['type'] == 'gamut-sweep']
+    differ = [n for n in ('gamut', 'color', 'options') if any(la[n] != layers[0][1][n] for _, la in layers)]
+    names, count = {}, 0
+    for i, layer in layers:
+        extra = [
+            ', '.join(f'{k}: {v}' for k, v in layer[n].items()) if n == 'options' else layer[n] for n in differ
+        ]
+        for method in layer['methods']:
+            # Colors stay with a method when other layers are hidden
+            names[i, method] = count, ', '.join([method, *(e for e in extra if e)])
+            count += 1
+    return names
+
+
+def plot_gamut_sweep(layer, scene):
+    """Plot what each method makes of a row of colors."""
+
+    shown = [la for la in scene['layers'] if la['type'] == 'gamut-sweep' and la['visible']]
+    first = shown[0]
+    row = get_row(layer)
+    if row[1:] != get_row(first)[1:]:
+        raise SceneError('Every row needs the same space, channel, and range as the first')
+    if not layer['methods']:
+        raise SceneError('There needs to be at least one method')
+    names = name_rows(scene)
+    index = next(n for n, la in enumerate(scene['layers']) if la is layer)
+    space, gamut = scene['space'], layer['gamut']
+    colors = sweep(*row)
+    across = [c[layer['channel']] for c in colors]
+    before = curves.channels(colors, space)[:-1]
+    lines: list[Any] = []
+    strips, report = [], []
+    cs: Any = Color.CS_MAP[space]
+    hue = cs.hue_index() if cs.is_polar() else None
+
+    # Nothing is gained from showing colors that a display has none of
+    away = [not c.in_gamut(scene['display']) for c in colors]
+    new = not any(get_row(la) == row for la in shown[:next(n for n, la in enumerate(shown) if la is layer)])
+    if new and not all(away):
+        strips.append({
+            # Bringing those in that are outside would make it look as if one of the methods was perfect
+            'x': across, 'colors': [None if out else show(c, scene) for c, out in zip(colors, away)],
+            'outside': away, 'label': 'original', 'series': -1
+        })
+    if new and not first['shift']:
+        lines.extend(
+            {
+                'panel': n, 'x': across, 'y': v, 'series': -1, 'label': 'original', 'row': f'{index}', 'width': 2,
+                'dash': True
+            } for n, v in enumerate(before)
+        )
+    outside = sum(not c.in_gamut(gamut) for c in colors) / len(colors)
+    report.append({'text': f'{outside:.0%} of the colors are outside {gamut}'})
+    for method in layer['methods']:
+        series, label = names[index, method]
+        mapped = map_row(row, gamut, method, json.dumps(layer['options'], sort_keys=True))
+        moved = curves.shifts(colors, mapped, space)
+        apart = [a.delta_e(b, method=first['difference']) for a, b in zip(colors, mapped)]
+        values = moved
+        if not first['shift']:
+            values = curves.channels(mapped, space)[:-1]
+            if hue is not None:
+                # Stay next to the original instead of jumping to the other end
+                values[hue] = [
+                    v if None in (a, b) else a + b for v, a, b in zip(values[hue], before[hue], moved[hue])
+                ]
+        values = [*values, apart]
+        lines.extend(
+            {
+                'panel': n, 'x': across, 'y': v, 'series': series, 'label': label, 'row': f'{index}|{method}',
+                'width': 2.5
+            } for n, v in enumerate(values)
+        )
+        strips.append({
+            'x': across, 'colors': [show(c, scene) for c in mapped],
+            'outside': [not c.in_gamut(scene['display']) for c in mapped], 'label': label, 'series': series
+        })
+        text = f"{method}: ΔE {first['difference']} {sum(apart) / len(apart):.3g} on average, {max(apart):.3g} at most"
+        if hue is not None:
+            most = max((abs(v) for v in moved[hue] if v is not None), default=0)
+            text += f'\n{space} hue shifts by up to {most / Color.CS_MAP[space].channels[hue].high * 360:.3g}°'
+        report.append({'text': text})
+    return {'curves': lines, 'strips': strips, 'report': report}
+
+
+def plot_reflectance(layer, scene):
+    """Plot how much light colors reflect, what that is made of, and what is in between when they are mixed."""
+
+    colors = [parse(c) for c in layer['colors']]
+    if not colors:
+        raise SceneError('Reflectance needs at least one color')
+    lines, keys, report = [], [], []
+
+    def add(curve, color, label, width=4.5, dash=False):
+        lines.append({
+            'panel': 0, 'x': curves.WAVES, 'y': curves.smooth(curve), 'color': color, 'label': label,
+            'width': width, 'dash': dash
+        })
+
+    for a, b in pairwise(colors):
+        for i in range(int(layer['steps'])):
+            t = (i + 1) / (layer['steps'] + 1)
+            curve, color = curves.blend(a, b, t)
+            add(curve, show(color, scene), f'mix {t:.0%}', 3)
+    for color, text in zip(colors, layer['colors']):
+        if layer['parts']:
+            for curve, name in zip(curves.parts(color), ('red', 'lime', 'blue')):
+                own = '' if len(colors) == 1 else f' in {text}'
+                add(curve, show(Color(name), scene), {'lime': 'green'}.get(name, name) + own, 3.5, True)
+        add(curves.reflectance(color), show(color, scene), text)
+        if not color.in_gamut('srgb'):
+            report.append({'text': f'{text} is outside srgb, so its curve only comes close', 'rgb': show(color, scene)})
+    keys = [{k: c[k] for k in ('label', 'color', 'dash')} for c in lines if not c['label'].startswith('mix ')]
+    return {'curves': lines, 'keys': keys, 'report': report}
+
+
+def plot_easing(layer, scene):
+    """Plot how far along an easing is over time."""
+
+    function = curves.ease(layer['easing'])
+    low, high = (-0.5, 1.5) if layer['extrapolate'] else (0, 1)
+    count = 400 * (high - low)
+    across = [low + i / 400 for i in range(int(count) + 1)]
+    pulls = curves.handles(function)
+    ends = [[0, 0], [1, 1]]
+    dots = [{'panel': 0, 'x': x, 'y': y, 'color': None, 'size': 9} for x, y in ends]
+    guides = []
+    if layer['handles']:
+        guides = [{'panel': 0, 'points': [end, pull]} for end, pull in zip(ends, pulls) if end != pull]
+        dots = [*({'panel': 0, 'x': x, 'y': y, 'color': None, 'size': 9, 'pull': True} for x, y in pulls), *dots]
+    text = f"cubic-bezier({', '.join(f'{v:g}' for p in pulls for v in p)})" if pulls else layer['easing'].strip()
+    return {
+        'curves': [{'panel': 0, 'x': across, 'y': [function(x) for x in across], 'width': 3}],
+        'dots': dots,
+        'guides': guides,
+        'report': [{'text': text}]
+    }
+
+
+def name_easings(scene):
+    """Name easings, which is all there is to tell them apart."""
+
+    layers = [(i, layer) for i, layer in enumerate(scene['layers']) if layer['type'] == 'easing']
+    return {i: (n if len(layers) > 1 else None, layer['easing'].strip()) for n, (i, layer) in enumerate(layers)}
+
+
+def tell_apart(scene):
+    """Name interpolations by what is different about them."""
+
+    layers = [(i, layer) for i, layer in enumerate(scene['layers']) if layer['type'] == 'interpolate']
+    if len(layers) < 2:
+        return {i: (None, '') for i, _ in layers}
+
+    def words(layer, name):
+        value = layer[name]
+        if name == 'colors':
+            return ', '.join(value)
+        if name == 'options':
+            return ', '.join(f'{k}: {v}' for k, v in value.items())
+        if name == 'easing':
+            return value.strip() or 'linear'
+        return f'{value} hue' if name == 'hue' else value
+
+    differ = [
+        name for name in ('method', 'space', 'hue', 'colors', 'easing', 'options')
+        if any(layer[name] != layers[0][1][name] for _, layer in layers)
+    ] or ['method']
+    # Colors stay with a layer when others are hidden
+    return {
+        i: (n, ', '.join(filter(None, (words(layer, name) for name in differ))) or f'interpolation {n + 1}')
+        for n, (i, layer) in enumerate(layers)
+    }
+
+
+def overlap(a, b):
+    """Check if curves are the same."""
+
+    return len(a) == len(b) and all(
+        x is y if None in (x, y) else math.isclose(x, y, rel_tol=1e-6, abs_tol=1e-6) for x, y in zip(a, b)
+    )
+
+
+def describe_sweep(plots, scene):
+    """Describe the axes of a gamut mapping chart."""
+
+    drawn = [la for la, p in zip(scene['layers'], plots) if la['type'] == 'gamut-sweep' and p.get('curves')]
+    if not drawn:
+        return {'name': '', 'x': {'name': '', 'unit': '', 'range': [0, 1]}, 'panels': [
+            {'name': '', 'turn': None, 'least': 1, 'range': None}
+        ]}
+    first = drawn[0]
+    space, channel = first['space'], first['channel']
+    *_, low, high = get_row(first)
+    own: Any = Color.CS_MAP[space]
+    turn = own.channels[own.hue_index()] if own.is_polar() else None
+    turned = turn is not None and str(turn) == channel and turn.high == 360
+    if all(la['color'] == first['color'] for la in drawn):
+        start = parse(first['color']).convert(space, norm=False)
+        parts = [channel if str(c) == channel else f'{start[str(c)]:.4g}' for c in own.channels[:-1]]
+        name = f"{space}({' '.join(parts)})"
+    else:
+        name = f'{channel} of {space}'
+    gamuts = {la['gamut'] for la in drawn}
+    if len(gamuts) == 1:
+        name += f' mapped into {gamuts.pop()}'
+    if any(any(s['outside']) for p in plots for s in p.get('strips', [])):
+        name += f" · underlined colors are outside {scene['display']}"
+    cs: Any = Color.CS_MAP[scene['space']]
+    hue = cs.hue_index() if cs.is_polar() else None
+    shift = first['shift']
+    panels = [
+        {
+            'name': f'{c} shift' if shift else str(c), 'turn': c.high if i == hue else None,
+            'least': (c.high - c.low) * (0.01 if shift else 0.05), 'range': None, 'zero': shift
+        } for i, c in enumerate(cs.channels[:-1])
+    ]
+    panels.append({'name': f"ΔE {first['difference']}", 'turn': None, 'least': 0.01, 'range': None, 'zero': True})
+    return {
+        'name': name,
+        'x': {
+            'name': f'{channel} ({space})', 'unit': '°' if turned else '', 'range': [low, high],
+            'turn': 360 if turned else None
+        },
+        'panels': panels,
+        'beside': True,
+        'guides': [
+            {'panel': i, 'points': [[low, 0], [high, 0]], 'series': -1, 'width': 1}
+            for i, p in enumerate(panels) if p['zero']
+        ]
+    }
+
+
+def graph(plots, scene):
+    """Put together everything that is in a chart."""
+
+    result: dict[str, Any] = {
+        'curves': [], 'dots': [], 'guides': [], 'strips': [], 'keys': [], 'equal': False,
+        'empty': f"Add a layer: {CHARTS[scene['view']]}"
+    }
+    if scene['view'] == 'reflectance':
+        waves = range(curves.START, curves.END + 1, 2)
+        result.update(
+            name='how much light is reflected, as used by spectral mixing',
+            x={'name': 'wavelength (nm)', 'unit': ' nm', 'range': [curves.START, curves.END]},
+            panels=[{'name': 'reflectance', 'turn': None, 'least': 1, 'range': [-0.03, 1.05]}]
+        )
+        plain = {**scene, 'diagram': {'white': 'D65'}}
+        colors = [shine(util.xyz_to_xyY(wavelength_to_color(w))[:2], plain) for w in waves]
+        result['strips'].append({'x': [*waves], 'colors': colors, 'outside': None, 'label': '', 'series': None})
+        names = {}
+    elif scene['view'] == 'easing':
+        names = name_easings(scene)
+        far = any(c['x'][0] < 0 for p in plots for c in p.get('curves', []))
+        shown = [name for i, (_, name) in names.items() if plots[i].get('curves')]
+        result.update(
+            name=shown[0] if len(shown) == 1 else 'progress over time',
+            x={'name': 'time', 'unit': '', 'range': [-0.55, 1.55] if far else [-0.05, 1.05]},
+            panels=[{'name': 'progress', 'turn': None, 'least': 1.1, 'range': None}],
+            equal=True
+        )
+        if len(names) > 1:
+            result['keys'] = [
+                {'label': name, 'color': None, 'series': n, 'dash': False, 'casing': False}
+                for i, (n, name) in names.items() if plots[i].get('curves')
+            ]
+    elif scene['view'] == 'mapping':
+        result.update(describe_sweep(plots, scene))
+        names = {}
+    else:
+        cs: Any = Color.CS_MAP[scene['space']]
+        hue = cs.hue_index() if cs.is_polar() else None
+        # Whatever changes less than this is flat
+        panels = [
+            {
+                'name': str(c), 'turn': c.high if i == hue else None, 'least': (c.high - c.low) * 0.05, 'range': None
+            } for i, c in enumerate(cs.channels)
+        ]
+        if all(v == 1 for p in plots for c in p.get('curves', []) if c['panel'] == 3 for v in c['y']):
+            panels.pop()
+        away = any(any(s['outside']) for p in plots for s in p.get('strips', []))
+        result.update(
+            name=scene['space'] + (f" · underlined colors are outside {scene['display']}" if away else ''),
+            x={'name': 'position', 'unit': '', 'range': [0, 1]},
+            panels=panels
+        )
+        names = tell_apart(scene)
+
+    for i, p in enumerate(plots):
+        series, label = names.get(i, (None, ''))
+        shared = {'color': None, 'series': series, 'label': label, 'dash': False, 'casing': p['casing']}
+        for n, c in enumerate(p.pop('curves', [])):
+            if c['panel'] < len(result['panels']):
+                # Curves of the same path are read together
+                width = c['width'] * p['thickness']
+                result['curves'].append({**shared, 'row': f'{i}' if names else f'{i}|{n}', **c, 'width': width})
+        result['dots'].extend(
+            {'series': series, **d} for d in p.pop('dots', []) if d['panel'] < len(result['panels'])
+        )
+        result['guides'].extend({'series': series, 'width': 2 * p['thickness'], **g} for g in p.pop('guides', []))
+        result['strips'].extend({'series': series, 'label': label, **s} for s in p.pop('strips', []))
+        result['keys'].extend({**k, 'casing': p['casing']} for k in p.pop('keys', []))
+
+    # Paths often share some of their channels, and all but the last would be hidden
+    for i, c in enumerate(result['curves'] if names or scene['view'] == 'mapping' else []):
+        if 'turns' not in c:
+            same = [o for o in result['curves'][i:] if o['panel'] == c['panel'] and overlap(c['y'], o['y'])]
+            for n, o in enumerate(same):
+                o['turns'] = [n, len(same)]
+    return result
+
+
+def shares(weights, count):
+    """Get how much of the whole each weight is. Those that are missing are as large as the largest."""
+
+    weights = [*weights[:count], *([max(weights, default=1)] * (count - len(weights)))]
+    total = sum(weights)
+    return [w / total for w in weights] if total else weights
+
+
+def plot_mix(layer, scene):
+    """Plot a weighted mix, with colors as large as their share of it."""
+
+    colors = [parse(c) for c in layer['colors']]
+    count = len(colors)
+    if not colors:
+        raise SceneError('Mixing needs at least one color')
+    parts = shares(layer['weights'], count)
+    if not any(parts):
+        raise SceneError('At least one weight needs to be more than 0')
+    options = {'space': layer['space'], 'method': layer['method'], 'hue': layer['hue'], **layer['options']}
+
+    def mix(weights):
+        return Color.weighted_mix(colors, weights, **options)
+
+    # Where the mix goes as each color takes over, up until it is all that is left
+    lines = []
+    for i in range(count):
+        alone = [float(i == n) for n in range(count)]
+        lines.append(line([mix(alg.lerp(a, b, t / 50) for a, b in zip(parts, alone)) for t in range(51)], scene, 4))
+    if layer['pairs'] and count > 2:
+        # Everything that only two of the colors can make
+        for a, b in combinations(range(count), 2):
+            lines.append(line(
+                [mix([1 - t / 50 if n == a else t / 50 if n == b else 0 for n in range(count)]) for t in range(51)],
+                scene
+            ))
+
+    mixed = mix(parts)
+    labels = [f'{text} {part:.0%}' for text, part in zip(layer['colors'], parts)]
+    marks = [
+        mark(c, scene, 7 + 15 * math.sqrt(part), label=label if layer['labels'] else '')
+        for c, part, label in zip(alike(colors, mixed, scene), parts, labels)
+    ]
+    marks.append(mark(mixed, scene, 20, label='mix' if layer['labels'] else ''))
+    return {'marks': marks, 'lines': lines, 'report': [describe(mixed, scene), {'text': ', '.join(labels)}]}
+
+
+def plot_average(layer, scene):
+    """Plot colors and their average."""
+
+    colors = [parse(c) for c in layer['colors']]
+    if not colors:
+        raise SceneError('Averaging needs at least one color')
+    average = Color.average(colors, layer['weights'] or None, **{'space': layer['space'], **layer['options']})
+    labels = layer['labels']
+    colors = alike(colors, average, scene)
+    return {
+        'marks': [
+            *(mark(c, scene, label=t if labels else '') for c, t in zip(colors, layer['colors'])),
+            mark(average, scene, 18, label='average' if labels else '')
+        ],
+        'lines': [line([c, average], scene, plain=True) for c in colors],
+        'report': [describe(average, scene)]
+    }
+
+
+def plot_harmony(layer, scene):
+    """Plot a color harmony."""
+
+    colors = parse(layer['color']).harmony(layer['name'], **{'space': layer['space'], **layer['options']})
+    if layer['within']:
+        colors = [c.fit(layer['within'], method=scene['fit']) for c in colors]
+    closed = layer['name'] in ('wheel', 'rectangle', 'square', 'triad')
+    lines = [line([*colors, colors[0]] if closed else colors, scene, plain=True)]
+    if layer['spokes'] and scene['view'] == 'cie':
+        center = spot(colors[0].white('xy-1931'), scene)
+        lines = [{'points': [center, point(c, scene)], 'width': 2, 'plain': True} for c in colors]
+    elif layer['spokes'] and SPACES[scene['space']]['kind'] != 'rect':
+        # Connect them to where there is no color, instead of to each other
+        ends = [point(c, scene) for c in colors]
+        lines = [{'points': [[0.0, 0.0, *e[2:]], e], 'width': 2, 'plain': True} for e in ends]
+    return {
+        'marks': [mark(c, scene, label=str(i) if layer['labels'] else '') for i, c in enumerate(colors, 1)],
+        'lines': lines,
+        'report': [describe(c, scene) for c in colors]
+    }
+
+
+def plot_rays(runs, labels, scene):
+    """Plot every ray, what it hits, and how that is corrected before casting the next one."""
+
+    marks, lines, report = [], [], []
+    colors = {name: tell(Color(c), scene) for name, c in RAYS[scene['theme']].items()}
+    for run in runs:
+        # What is already there goes below everything else
+        lines.append(line(run.path(), scene, plain=True))
+        last = None
+        for n, (start, aim, hit) in enumerate(run.rays, 1):
+            target = run.at(aim)
+            if last:
+                lines.append({**line(run.between(last, target), scene, 4), 'tint': colors['fix']})
+                marks.append(mark(target, scene, 7, hollow=True))
+            lines.append({**line(run.ray(start, aim, hit), scene, 4), 'tint': colors['ray']})
+            marks.append(mark(run.at(start), scene, 6))
+            if not hit:
+                report.append({'text': f'ray {n}: hit nothing, so the last hit is used'})
+                break
+            last = run.at(hit)
+            marks.append(mark(last, scene, 9, label=f'hit {n}' if labels else ''))
+            text = last.convert(run.pspace).to_string(fit=False, precision=4)
+            report.append({'text': f'hit {n}: {text}', 'rgb': show(last, scene)})
+        if run.solved:
+            report.append({'text': 'Rays did not get there, so the surface was solved for'})
+    report.extend([
+        {'text': 'rays, which start at a color without chroma', 'rgb': colors['ray']},
+        {'text': 'corrections, back to the path', 'rgb': colors['fix']}
+    ])
+    return {'marks': marks, 'lines': lines, 'report': report}
+
+
+def plot_gamut_map(layer, scene):
+    """Plot where each method takes a color. Lines connect the start and the end, unless rays are to be shown."""
+
+    marks, lines, report = [], [], []
+    for text in layer['colors']:
+        color = parse(text)
+        # What is outside the gamut is hollow
+        marks.append(mark(color, scene, 13, hollow=True))
+        for method in layer['methods']:
+            mapped, runs = trace.fit(color, layer['gamut'], method=method, **layer['options'])
+            steps = plot_rays(runs, layer['labels'], scene) if layer['trace'] else None
+            if runs and steps:
+                marks.extend(steps['marks'])
+                lines.extend(steps['lines'])
+            else:
+                lines.append(line([color, mapped], scene, plain=True))
+            marks.append(mark(mapped, scene, label=method if layer['labels'] else ''))
+            entry = describe(mapped, scene)
+            entry['text'] = f"{method}: ΔE2000 {color.delta_e(mapped, method='2000'):.2f}\n{entry['text']}"
+            report.append(entry)
+            if layer['trace']:
+                report.extend(steps['report'] if steps else [{'text': f'{method}: no rays were cast'}])
+    return {'marks': marks, 'lines': lines, 'report': report}
+
+
+def flatten(color, scene):
+    """
+    Get what there is to know about the flat area that a color is shown on.
+
+    That is where the color is, how large the area is, where a position is in the scene, which color it has, and whether
+    it should be shown.
+    """
+
+    if scene['view'] == 'cie':
+        # Everything else is as bright as the color
+        white = color._space.WHITE
+        x, y, bright = color.split_chromaticity('xy-1931')
+
+        def find(x, y):
+            return Color.chromaticity('xyz-d65', [x, y, bright], 'xy-1931', white=white) if y > 1e-4 else None
+
+        return [x, y], [1.0, 1.0], lambda x, y: spot((x, y), scene, [0.5] * 3)[:3], find, chromaticity.visible
+
+    space, lay = scene['space'], SPACES[scene['space']]
+    axis, at = lay['slices'][scene['cut']['channel']], locate(scene)
+    if at is None:
+        at = scene['cut']['at'] or 0.0
+    channels = [Color.CS_MAP[space].channels[i] for i in lay['order']]
+    spans = [max(abs(c.low), abs(c.high)) * 3 for c in channels]
+    x, y, z = place(color, space)
+    polar = lay['kind'] == 'polar'
+    # Nothing is darker than black
+    low = -math.inf if lay['kind'] == 'rect' else channels[2].low
+
+    if axis < 0:
+        a = at / lay['turn'] * math.tau
+        both = not polar or scene['plane']['opposite']
+        start, size = [x * math.cos(a) + y * math.sin(a), z], spans[1:]
+
+        def where(u, v):
+            return [u * math.cos(a), u * math.sin(a), v]
+
+        def keep(u, v):
+            return v >= low and (both or u >= 0)
+    elif polar and axis == 1:
+        # Unrolled, going around no more than once
+        middle = math.atan2(y, x)
+        start, size = [middle, z], [math.pi, spans[2]]
+
+        def where(u, v):
+            return [at * math.cos(u), at * math.sin(u), v]
+
+        def keep(u, v):
+            return v >= low
+    else:
+        i, k = (n for n in range(3) if n != axis)
+        start, size = [(x, y, z)[i], (x, y, z)[k]], [spans[1]] * 2 if polar else [spans[i], spans[k]]
+
+        def where(u, v):
+            p = [at] * 3
+            p[i], p[k] = u, v
+            return p
+
+        def keep(u, v):
+            return k != 2 or v >= low
+
+    def get(u, v):
+        return unplace(where(u, v), space)
+
+    def real(u, v):
+        # Differences can hardly grow anymore far out, so contours may go on well past any color that can be seen
+        if not keep(u, v):
+            return False
+        c = get(u, v).convert('xyz-d65')
+        # Black has no chromaticity of its own, and there is no such thing as less light than none
+        return min(c.coords(nans=False)) > -1e-9 and chromaticity.visible(*c.xy())
+
+    return start, size, where, get, real
+
+
+def gauge(color, get, middle, size, options):
+    """Get what tells how different from a color the one at a position is."""
+
+    def differ(u, v):
+        # Too far away is as good as infinitely different
+        if any(abs(p - q) > s * 1.0001 for p, q, s in zip((u, v), middle, size)):
+            return math.inf
+        try:
+            other = get(u, v)
+            value = color.delta_e(other, **options) if other else math.inf
+        except ArithmeticError:
+            return math.inf
+        except ValueError:
+            # Practically the same color can come out as less than no difference, which there is no root of
+            return 0.0 if color.distance(other) < 1e-6 else math.inf
+        return value if isinstance(value, float) and math.isfinite(value) else math.inf
+
+    return differ
+
+
+def plot_delta_e(layer, scene):
+    """Plot where everything is that is just as different from a color."""
+
+    method, options = layer['method'], layer['options']
+    if any(d <= 0 for d in layer['distances']):
+        raise SceneError("'distances' should be more than 0")
+    marks, labels, report = [], [], []
+    lines: list[Any] = []
+    for text in layer['colors']:
+        color = parse(text)
+        # If there is something wrong with the options, this is where it shows
+        color.delta_e(color, method=method, **options)
+        start, size, where, get, keep = flatten(color, scene)
+        differ = gauge(color, get, start, size, {'method': method, **options})
+        least = differ(*start)
+        away = least > 1e-6 and scene['view'] != 'cie'
+        if away:
+            start, least = contours.lowest(differ, start, size)
+        marks.append(mark(color, scene, 9, hollow=away))
+        report.append(describe(color, scene))
+        if away:
+            report.append({'text': f'The slice is at least {least:.3g} away from it'})
+        rgb = show(color, scene)
+        for distance in layer['distances']:
+            found = contours.follow(differ, distance, start, size) if distance > least else []
+            parts = [part for points in found for part in contours.clip(points, keep)]
+            if not parts:
+                report.append({'text': f'Nothing to show is {distance:g} away'})
+                continue
+            places = [[[*where(*p), *rgb] for p in part] for part in parts]
+            lines.extend({'points': points, 'width': 4, 'plain': False} for points in places)
+            if layer['labels']:
+                # On top, which is where there is the most room between them
+                top = max((p for points in places for p in points), key=lambda p: height(p, scene))
+                labels.append({'text': f'{distance:g}', 'point': top})
+    if layer['color']:
+        parse(layer['color'])
+    keys = [{'label': f'ΔE {method}', 'color': None}] if layer['labels'] else []
+    return {'marks': marks, 'lines': lines, 'labels': labels, 'report': report, 'keys': keys}
+
+
+def height(point, scene):
+    """Get how far up a position on a slice is shown."""
+
+    lay = SPACES[scene['space']]
+    if scene['view'] == 'cie':
+        return point[1]
+    axis = lay['slices'][scene['cut']['channel']]
+    if axis == 2:
+        return math.hypot(*point[:2]) if lay['kind'] == 'polar' and not scene['plane']['polar'] else point[1]
+    return point[2]
+
+
+def plot_spectral_locus(layer, scene):
+    """Plot the spectral locus and the line of purples that closes it."""
+
+    space = scene['space']
+    colors = [Color.from_wavelength(space, w, scale=False) for w in range(360, 781)]
+    first, last = util.xyz_to_xyY(CIE_1931_2DEG[360]), util.xyz_to_xyY(CIE_1931_2DEG[780])
+    colors.extend(
+        Color.chromaticity(
+            space,
+            [alg.lerp(a, b, i / 49) for a, b in zip(last, first)],
+            'xy-1931',
+            white=Color.CS_MAP[space].WHITE,
+            scale=False
+        ) for i in range(50)
+    )
+    points = []
+    for c in colors:
+        rgb = c.convert('srgb').fit('srgb-linear', method='scale', max_saturation=True).convert(scene['display'])
+        points.append([*place(c, space), *(alg.clamp(v, 0.0, 1.0) for v in rgb.coords(nans=False))])
+    return {'lines': [{'points': points, 'width': 5, 'plain': False}]}
+
+
+def plot_white_points(layer, scene):
+    """Plot white points."""
+
+    whites = [(name, chromaticity.WHITES[name]) for name in layer['whites']]
+    return {
+        'marks': [
+            {'point': spot(xy, scene), 'size': 8, 'hollow': False, 'label': name if layer['labels'] else ''}
+            for name, xy in whites
+        ],
+        'report': [{'text': f'{name}: {xy[0]:.5f} {xy[1]:.5f}', 'rgb': spot(xy, scene)[3:]} for name, xy in whites]
+    }
+
+
+def heat(scene, method, temperature, duv=0):
+    """Get where something is that glows from being hot."""
+
+    if temperature <= 0:
+        raise SceneError('Temperatures should be more than 0')
+    return spot(Color.blackbody('xyz-d65', temperature, duv, scale=False, method=method).xy(), scene)
+
+
+def plot_black_body(layer, scene):
+    """Plot the colors of something that gets hotter and hotter, and what is as close as it gets to a temperature."""
+
+    method, duv = layer['method'], layer['duv']
+    # Evenly spaced by 1/T, as hardly anything changes between temperatures that are high
+    lines = [{'points': [heat(scene, method, 1e6 / m) for m in range(10, 1001, 5)], 'width': 3, 'plain': True}]
+    notes = []
+    for t in layer['isotherms']:
+        start, end = (heat(scene, method, t, d) for d in (-abs(duv), abs(duv)))
+        lines.append({'points': [start, end], 'width': 2, 'plain': True})
+        if layer['labels']:
+            # Below the curve, as wavelengths are named above it
+            notes.append({'text': f'{t:g} K', 'from': end[:2], 'at': start[:2]})
+    return {'lines': lines, 'notes': notes}
+
+
+def plot_temperature(layer, scene):
+    """Plot temperatures, and how close colors are to one."""
+
+    method, labels = layer['method'], layer['labels']
+    marks, lines, report = [], [], []
+    for i, t in enumerate(layer['temperatures']):
+        duv = layer['duv'][i] if i < len(layer['duv']) else 0
+        p = heat(scene, method, t, duv)
+        text = f'{t:g} K' + (f', Duv {duv:g}' if duv else '')
+        marks.append({'point': p, 'size': 11, 'hollow': False, 'label': text if labels else ''})
+        report.append({'text': text, 'rgb': p[3:]})
+    for name in layer['colors']:
+        c = parse(name)
+        t, duv = c.cct(method=method)
+        text = f'{name}: {t:.0f} K, Duv {duv:.4f}'
+        marks.append(mark(c, scene, label=name if labels else ''))
+        report.append({'text': text, 'rgb': show(c, scene)})
+        if math.isfinite(t) and t > 0:
+            closest = heat(scene, method, t)
+            marks.append({'point': closest, 'size': 7, 'hollow': False, 'label': f'{t:.0f} K' if labels else ''})
+            lines.append({'points': [point(c, scene), closest], 'width': 2, 'plain': True})
+    return {'marks': marks, 'lines': lines, 'report': report}
+
+
+def plot_dominant_wavelength(layer, scene):
+    """Plot lines from one side of the spectral locus to the other, going through a color and a white point."""
+
+    marks, lines, report = [], [], []
+    labels = layer['labels']
+    entries = [(name, parse(name)) for name in layer['colors']]
+    entries.extend((f'{w:g} nm', Color.from_wavelength('xyy', w, scale=False)) for w in layer['wavelengths'])
+    for i, (name, c) in enumerate(entries):
+        white = chromaticity.WHITES[layer['white']] if layer['white'] else c.white('xy-1931')
+        single = i >= len(layer['colors'])
+        (wave, near, _), (_, far, _) = c.wavelength(white=white), c.wavelength(white=white, complementary=True)
+        if not single:
+            marks.append(mark(c, scene, label=name if labels else ''))
+        if not math.isfinite(wave):
+            report.append({'text': f'{name} is achromatic, it has no dominant wavelength', 'rgb': show(c, scene)})
+            continue
+        other = c.wavelength(white=white, complementary=True)[0]
+
+        def tell(w):
+            # Purples don't have a wavelength
+            return f'{w:.0f} nm' if w > 0 else 'purple'
+
+        # For a purple, both are the wavelength on the other side, only that one of them is negative
+        sides = [(near, tell(wave)), (far, tell(other if wave > 0 else -wave))]
+        for xy, text in sides:
+            marks.append({'point': spot(xy, scene), 'size': 8, 'hollow': False, 'label': text if labels else ''})
+        marks.append({'point': spot(white, scene), 'size': 7, 'hollow': False, 'label': ''})
+        lines.append({
+            'points': [spot(near, scene), *([] if single else [point(c, scene)]), spot(white, scene), spot(far, scene)],
+            'width': 2,
+            'plain': True
+        })
+        report.append({
+            'text': f'{name}: dominant {sides[0][1]}, complementary {sides[1][1]}', 'rgb': spot(near, scene)[3:]
+        })
+    return {'marks': marks, 'lines': lines, 'report': report}
+
+
+PLOTS = {
+    'gamut': plot_gamut,
+    'colors': plot_colors,
+    'interpolate': plot_interpolate,
+    'mix': plot_mix,
+    'average': plot_average,
+    'harmony': plot_harmony,
+    'gamut-map': plot_gamut_map,
+    'gamut-sweep': plot_gamut_sweep,
+    'delta-e': plot_delta_e,
+    'reflectance': plot_reflectance,
+    'easing': plot_easing,
+    'spectral-locus': plot_spectral_locus,
+    'white-points': plot_white_points,
+    'black-body': plot_black_body,
+    'temperature': plot_temperature,
+    'dominant-wavelength': plot_dominant_wavelength,
+}
+
+
+def tidy(result):
+    """Drop what cannot be drawn, breaking lines where they lose a point."""
+
+    def finite(p):
+        return all(math.isfinite(v) for v in p)
+
+    lines = []
+    for entry in result.get('lines', []):
+        run = []
+        for p in [*entry['points'], [math.nan]]:
+            if finite(p):
+                run.append(p)
+                continue
+            if len(run) > 1:
+                lines.append({**entry, 'points': run})
+            run = []
+    marks = [m for m in result.get('marks', []) if finite(m['point'])]
+    empty: dict[str, Any] = {'report': [], 'tint': None, 'regions': [], 'notes': [], 'labels': [], 'keys': []}
+    return {**empty, **result, 'marks': marks, 'lines': lines}
+
+
+def plot(scene):
+    """Plot every layer of a normalized scene. A layer that fails doesn't take the others down with it."""
+
+    plots = []
+    for layer in scene['layers']:
+        if not layer['visible']:
+            plots.append(tidy({}))
+            continue
+        views = VIEWS.get(layer['type'], [scene['view']])
+        if scene['view'] not in views:
+            text = f'Only shown in {TITLES[views[0]]}' if len(views) == 1 else f"Not shown in {TITLES[scene['view']]}"
+            if (layer['type'], scene['view']) == ('spectral-locus', 'cie'):
+                text = 'Already part of a CIE diagram'
+            plots.append(tidy({'report': [{'text': text}]}))
+            continue
+        try:
+            plots.append(tidy(PLOTS[layer['type']](layer, scene)))
+        except Exception as e:
+            # Options are handed to ColorAide as is, so anything can come back
+            plots.append({**tidy({}), 'error': str(e) or type(e).__name__})
+    for p, layer in zip(plots, scene['layers']):
+        p['thickness'] = scene['thickness'] * layer.get('thickness', 1)
+        p['casing'] = scene['casing'] or layer.get('casing', False)
+    background = tell(parse(scene['background']), scene) if scene['background'] else None
+    # The color that the camera looks at, if not at the middle
+    focus = scene['camera']['focus']
+    diagram = None
+    colors = cycle(PALETTE)
+    if scene['view'] == 'cie':
+        chart, white = scene['diagram']['chromaticity'], chromaticity.WHITES[scene['diagram']['white']]
+        name, axes = chromaticity.STANDARD.get(chart) or (
+            chart, [str(Color.CS_MAP[chart].channels[i]) for i in Color.CS_MAP[chart].indexes()[1:]]
+        )
+        diagram = {
+            'name': f'{name}, 2° observer', 'axes': axes, 'locus': chromaticity.locus(chart, white, scene['display'])
+        }
+        regions = [r for p in plots for r in p['regions']]
+        if len(regions) > 1:
+            for r in regions:
+                r['color'] = r['color'] or tell(parse(next(colors)), scene)
+    tell_methods(scene, plots, colors)
+    return {
+        'scene': scene,
+        'plots': plots,
+        'diagram': diagram,
+        'table': filters.table(chromaticity.LINEAR[scene['display']], scene['filter']) if diagram else None,
+        'chart': graph(plots, scene) if scene['view'] in CHARTS else None,
+        'background': background,
+        'at': locate(scene),
+        'focus': place(parse(focus), scene['space']) if focus else None
+    }
+
+
+def tell_methods(scene, plots, colors):
+    """Give contours of different layers different colors, and only then say which is which."""
+
+    drawn = [(layer, p) for layer, p in zip(scene['layers'], plots) if layer['type'] == 'delta-e' and p['lines']]
+    for layer, p in drawn:
+        color = tell(parse(layer['color'] or next(colors)), scene) if layer['color'] or len(drawn) > 1 else None
+        for entry in p['lines']:
+            entry['tint'] = color
+        for key in p['keys']:
+            key['color'] = color
+        if len(drawn) < 2:
+            p['keys'] = []
+
+
+def info():
+    """Describe everything that is available."""
+
+    def fields(group):
+        return {
+            name: {'kind': kind, 'default': default, 'choices': choices[0] if choices else None}
+            for name, (kind, default, *choices) in group.items()
+        }
+
+    return {
+        'spaces': SPACES,
+        'choices': CHOICES,
+        'detail': DETAIL,
+        'fields': fields(SCENE),
+        'camera': fields(CAMERA),
+        'cut': fields(CUT),
+        'plane': fields(PLANE),
+        'diagram': fields(DIAGRAM),
+        'filter': fields(FILTER),
+        'views': VIEWS,
+        'charts': CHARTS,
+        'starter': STARTER,
+        'layers': {name: fields(group) for name, group in LAYERS.items()}
+    }

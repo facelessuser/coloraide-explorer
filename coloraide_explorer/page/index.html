@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ColorAide Explorer</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <main id="view">
+    <canvas id="under"></canvas>
+    <canvas id="scene" tabindex="0" aria-label="3D model. Use the arrow keys to rotate, plus and minus to zoom."></canvas>
+    <canvas id="over"></canvas>
+    <div id="probe" hidden><i></i><span></span></div>
+    <div id="status" role="status">Loading…</div>
+  </main>
+  <aside id="panel">
+    <section id="files">
+      <label for="open">Open</label>
+      <select id="open"></select>
+      <label for="upscale">Upscale</label>
+      <select id="upscale" title="Draws lines and text larger, only in this window">
+        <option value="">To fit the window</option>
+        <option value="1">Off</option>
+        <option>1.25</option>
+        <option>1.5</option>
+        <option>1.75</option>
+        <option>2</option>
+        <option>2.5</option>
+        <option>3</option>
+      </select>
+    </section>
+    <section>
+      <h2>Scene</h2>
+      <div id="basics" class="fields"></div>
+    </section>
+    <section>
+      <h2>Layers</h2>
+      <div id="layers"></div>
+      <label for="add">Add a layer</label>
+      <select id="add"></select>
+    </section>
+    <section>
+      <h2 id="cut-title">Cut open</h2>
+      <div id="cut" class="fields"></div>
+    </section>
+    <details>
+      <summary>Drawing</summary>
+      <div id="drawing" class="fields"></div>
+    </details>
+    <details>
+      <summary>Scene as JSON</summary>
+      <textarea id="json" rows="16" spellcheck="false" aria-label="Scene as JSON"></textarea>
+      <button type="button" id="apply">Apply JSON</button>
+    </details>
+    <section id="actions">
+      <button type="button" id="save-image">Save image</button>
+      <button type="button" id="save-scene">Save scene</button>
+      <button type="button" id="save-as" hidden>Save scene as…</button>
+      <button type="button" id="copy">Copy command</button>
+    </section>
+  </aside>
+</body>
+</html>

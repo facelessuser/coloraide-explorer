@@ -1,0 +1,860 @@
+// Draws what is flat: the face of a cut straight on, or a CIE diagram. The renderer still does the cutting and the drawing,
+// this decides where everything goes.
+
+import {AXES, FONT, MONO, TAU, THEMES, clamp, css, gray, niceStep, tidy} from '/common.js'
+
+// Directions in which the edge of a color wheel is measured
+const BEARINGS = 1440
+
+// Which wavelengths to name if there isn't room for all of them
+const RANK = [50, 20, 10, 5, 1]
+// How far those have to be from any other, in pixels, so that only a closer look shows all of them
+const APART = [0, 0, 0, 44, 60]
+
+const inside = (points, x, y) => {
+  let result = false
+  for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
+    const [[ax, ay], [bx, by]] = [points[i], points[j]]
+    if (ay > y !== by > y && x < (bx - ax) * (y - ay) / (by - ay) + ax) {
+      result = !result
+    }
+  }
+  return result
+}
+
+// Black or white, whichever stands out more
+const contrast = ([r, g, b]) => r * 0.3 + g * 0.6 + b * 0.1 > 0.4 ? 0 : 1
+
+export class Flat {
+  constructor(renderer) {
+    this.renderer = renderer
+    this.marks = renderer.buffer('mark')
+    this.fills = []
+    this.paths = []
+    // What a CIE diagram has: everything that can be seen, followed by gamuts
+    this.lights = []
+    this.key = ''
+    this.extent = null
+    this.frame = null
+    // While the cut is dragged, what is shown can grow, but not shrink, as everything would jump around
+    this.hold = false
+  }
+
+  reset() {
+    this.key = ''
+  }
+
+  // ---- From three dimensions to two ----
+
+  arrange() {
+    // Decide what is across, and what is up
+
+    const {layout: {kind, names, slices, turn}, scene: {cut, plane, proportions}, diagram} = this.renderer
+    if (diagram) {
+      return {d: 2, names, from: [0, 1], equal: true, chart: true}
+    }
+    const d = slices[cut.channel]
+    if (kind === 'polar' && d === 1) {
+      return {d, names: [names[0], names[2]], unrolled: true, tube: true}
+    }
+    if (d < 0) {
+      const a = (cut.at ?? 0) / turn * TAU
+      return {
+        d,
+        names: [kind === 'polar' ? names[1] : 'chroma', names[2]],
+        along: [Math.cos(a), Math.sin(a)],
+        both: kind !== 'polar' || plane.opposite,
+        equal: proportions === 'true'
+      }
+    }
+    if (d === 2) {
+      if (kind === 'polar' && !plane.polar) {
+        return {d, names: [names[0], names[1]], unrolled: true, even: plane.even}
+      }
+      const wheel = kind === 'polar'
+      return {d, names: [names[0], names[1]], from: [0, 1], wheel, even: wheel && plane.even, equal: kind !== 'rect'}
+    }
+    return {d, names: [names[1 - d], names[2]], from: [1 - d, 2], equal: proportions === 'true'}
+  }
+
+  flatten(p) {
+    // Where a point in the color space ends up
+    const {along, both, from, unrolled, tube} = this.way
+    if (unrolled) {
+      const a = Math.atan2(p[1], p[0])
+      const r = Math.sqrt(p[0] * p[0] + p[1] * p[1])
+      return [(a < 0 ? a + TAU : a) / TAU * this.renderer.layout.turn, tube ? p[2] : this.edge ? r / this.reach(a) : r]
+    }
+    if (!along) {
+      const u = p[from[0]]
+      const v = p[from[1]]
+      const k = this.edge ? 1 / this.reach(Math.atan2(v, u)) : 1
+      return [u * k, v * k]
+    }
+    const u = p[0] * along[0] + p[1] * along[1]
+    if (this.renderer.layout.kind !== 'polar') {
+      return [u, p[2]]
+    }
+    // Colors of another hue are shown by how colorful they are, not by how close to the cut they are
+    const r = Math.sqrt(p[0] * p[0] + p[1] * p[1])
+    return [both && u < 0 ? -r : r, p[2]]
+  }
+
+  unflatten([u, v]) {
+    const {along, d, from, unrolled, tube} = this.way
+    if (unrolled) {
+      const a = u / this.renderer.layout.turn * TAU
+      const r = tube ? this.level() : this.edge ? v * this.reach(a) : v
+      return [r * Math.cos(a), r * Math.sin(a), tube ? v : this.level()]
+    }
+    if (along) {
+      return [u * along[0], u * along[1], v]
+    }
+    const k = this.edge ? this.reach(Math.atan2(v, u)) : 1
+    const p = [0, 0, 0]
+    p[from[0]] = u * k
+    p[from[1]] = v * k
+    p[d] = this.level()
+    return p
+  }
+
+  level() {
+    // The value that everything on the slice shares
+    const {renderer: {fit, scene: {cut: {at}}}, way: {d, tube}} = this
+    if (d < 0) {
+      return at ?? 0
+    }
+    return tube ? clamp(at ?? fit.hi[0] / 2, fit.hi[0] * 0.002, fit.hi[0]) : this.renderer.level(d)
+  }
+
+  reach(angle) {
+    // How far out the edge is in a direction
+    const at = ((angle / TAU % 1) + 1) % 1 * BEARINGS
+    const i = Math.floor(at) % BEARINGS
+    return this.edge[i] + (this.edge[(i + 1) % BEARINGS] - this.edge[i]) * (at - Math.floor(at))
+  }
+
+  measureEdge(outline) {
+    // Find the edge in all directions, there being none if the middle isn't inside
+
+    const edge = new Float64Array(BEARINGS)
+    const {fit} = this.renderer
+    for (let i = 0; i < outline.length; i += 12) {
+      const [ax, ay, bx, by] = [0, 1, 6, 7].map(k => outline[i + k] / fit.scale[k % 6])
+      const a = Math.atan2(ay, ax)
+      let turn = Math.atan2(by, bx) - a
+      turn -= Math.round(turn / TAU) * TAU
+      const [from, to] = [a, a + turn].sort((x, y) => x - y).map(v => v / TAU * BEARINGS)
+      for (let n = Math.ceil(from - 1e-9); n <= to + 1e-9; n++) {
+        const [x, y] = [Math.cos(n / BEARINGS * TAU), Math.sin(n / BEARINGS * TAU)]
+        const [dx, dy] = [bx - ax, by - ay]
+        const across = x * dy - y * dx
+        const r = Math.abs(across) < 1e-15 ? Math.hypot(ax, ay) : (ax * dy - ay * dx) / across
+        const k = ((n % BEARINGS) + BEARINGS) % BEARINGS
+        edge[k] = Math.max(edge[k], Math.min(r, Math.max(Math.hypot(ax, ay), Math.hypot(bx, by))))
+      }
+    }
+    return edge.every(v => v > 0) ? edge : null
+  }
+
+  // ---- Preparing ----
+
+  build() {
+    const {renderer} = this
+    const {scene: {cut, plane}} = renderer
+    const key = JSON.stringify([cut, plane.opposite, plane.even, plane.polar])
+    if (this.key === key) {
+      return
+    }
+    this.key = key
+    ;[...this.fills.flatMap(f => [f.fill, f.outline]), ...this.paths.map(p => p.buffer), ...this.lights.flatMap(l => [l.fill, l.outline])]
+      .forEach(b => renderer.release(b))
+    this.way = this.arrange()
+    this.edge = null
+
+    // Which side is cut away doesn't matter here
+    const cuts = this.way.tube ? Object.assign([0, 0, 0, 0], {radius: this.level() * renderer.fit.scale[0]}) : renderer.plane()
+    const pieces = renderer.bySize.map(s => ({solid: s, ...renderer.slice(s, cuts, s.layer.style !== 'wire')}))
+    if (this.way.even) {
+      // The first one decides, all others are relative to it
+      const first = pieces.find(p => p.solid === renderer.solids[0])
+      this.edge = first ? this.measureEdge(first.outline) : null
+    }
+    const {along, both} = this.way
+    const seen = [[], []]
+    const {scale: [sx, sy, sz], mid: [mx, my, mz]} = renderer.fit
+    const spot = [0, 0, 0]
+    const lay = (data, corners, note) => {
+      if (this.way.unrolled) {
+        return this.unroll(data, corners, note ? seen : null)
+      }
+      // A line has 2 corners, and a triangle 3, with 6 values each. There are a lot of them for every step that a slice is
+      // dragged, so this goes over the numbers directly.
+      const out = new Float32Array(data.length)
+      const span = corners * 6
+      let size = 0
+      for (let i = 0; i < data.length; i += span) {
+        if (along && !both) {
+          let side = 0
+          for (let k = i; k < i + span; k += 6) {
+            side += data[k] * along[0] + data[k + 1] * along[1]
+          }
+          if (side < 0) {
+            continue
+          }
+        }
+        // Where a cut goes right through a corner, there are pieces of an outline that have no length
+        if (corners === 2 && Math.abs(data[i] - data[i + 6]) + Math.abs(data[i + 1] - data[i + 7]) +
+            Math.abs(data[i + 2] - data[i + 8]) < 1e-6) {
+          continue
+        }
+        for (let k = i; k < i + span; k += 6) {
+          spot[0] = data[k] / sx + mx
+          spot[1] = data[k + 1] / sy + my
+          spot[2] = data[k + 2] / sz + mz
+          const flat = this.flatten(spot)
+          out[size] = flat[0]
+          out[size + 1] = flat[1]
+          out[size + 3] = data[k + 3]
+          out[size + 4] = data[k + 4]
+          out[size + 5] = data[k + 5]
+          size += 6
+          if (note) {
+            seen[0].push(flat[0])
+            seen[1].push(flat[1])
+          }
+        }
+      }
+      return out.slice(0, size)
+    }
+
+    this.fills = pieces.map(({solid, cap, outline}) => {
+      const data = cap ? lay(cap, 3, false) : new Float32Array(0)
+      return {
+        solid,
+        data,
+        fill: renderer.buffer('solid', data),
+        outline: renderer.buffer('line', lay(outline, 2, true))
+      }
+    })
+    this.lights = this.way.chart ? this.shine(seen) : []
+    const paths = renderer.lines.map(
+      l => this.way.unrolled ? this.unroll(l.data, 2, seen, l.plain) : this.moved(l.data, 6, seen)
+    )
+    this.paths = renderer.lines.map((l, i) => ({...l, buffer: renderer.buffer('line', paths[i])}))
+    // Everything that a legend should stay clear of
+    this.spots = renderer.keys.length ? [...this.fills.map(f => f.data), ...paths] : []
+    const marks = new Float32Array(renderer.markSets.flatMap(m => [...this.moved(m.data, 8, seen)]))
+    for (let i = 6; i < marks.length; i += 8) {
+      // Without any depth, they need to be larger to stand out as much
+      marks[i] *= 1.3
+    }
+    renderer.upload(this.marks, marks)
+    this.measure(seen)
+  }
+
+  shine(seen) {
+    // Prepare what is only in CIE diagrams
+
+    const {renderer, renderer: {diagram: {locus, regions}}} = this
+    return [locus, ...regions].map(shape => {
+      const {rings, outline} = shape
+      const data = []
+      const put = ([u, v, ...light]) => data.push(u, v, 0, ...light)
+      for (let r = 1; r < rings.length; r++) {
+        const [a, b] = [rings[r - 1], rings[r]]
+        b.forEach((p, i) => {
+          const n = (i + 1) % b.length
+          ;[a[i], p, b[n]].forEach(put)
+          if (r > 1) {
+            // The innermost ring is only a point
+            ;[a[i], b[n], a[n]].forEach(put)
+          }
+        })
+      }
+      const line = outline.flatMap((p, i) => [...p, 0, 0, 0, 0, ...outline[(i + 1) % outline.length], 0, 0, 0, 0])
+      for (const [u, v] of outline) {
+        seen[0].push(u)
+        seen[1].push(v)
+      }
+      const values = new Float32Array(data)
+      return {
+        shape,
+        data: values,
+        fill: renderer.buffer('light', values),
+        outline: renderer.buffer('line', new Float32Array(line))
+      }
+    })
+  }
+
+  unroll(data, corners, seen, jumps = true) {
+    // Give hue an axis of its own. Hues don't end, but an axis does, so whatever crosses its end is drawn at both ends.
+
+    const {renderer: {fit: {scale, mid}, layout: {turn}}} = this
+    const span = corners * 6
+    const out = []
+    const spots = Array.from({length: corners}, () => [0, 0, 0])
+    const put = (i, u, v) => out.push(u, v, 0, data[i + 3], data[i + 4], data[i + 5])
+    for (let i = 0; i < data.length; i += span) {
+      let most = 0
+      const radii = spots.map((spot, k) => {
+        for (let d = 0; d < 3; d++) {
+          spot[d] = data[i + k * 6 + d] / scale[d] + mid[d]
+        }
+        const r = Math.sqrt(spot[0] * spot[0] + spot[1] * spot[1])
+        most = Math.max(most, r)
+        return r
+      })
+      const flat = spots.map(spot => this.flatten(spot))
+      // What is in the middle has no hue, so it is wherever the others are
+      const middle = radii.findIndex(r => r < most * 0.01)
+      const first = middle === 0 ? 1 : 0
+      const hue = flat[first][0]
+      let low = Infinity
+      let high = -Infinity
+      flat.forEach((f, k) => {
+        if (k === middle) {
+          return
+        }
+        f[0] -= Math.round((f[0] - hue) / turn) * turn
+        low = Math.min(low, f[0])
+        high = Math.max(high, f[0])
+      })
+      if (!jumps && high - low > turn / 3) {
+        // Going through the middle changes hue all at once, there is nothing in between
+        continue
+      }
+      for (const shift of [0, ...low < 0 ? [turn] : [], ...high > turn ? [-turn] : []]) {
+        if (corners === 3 && middle >= 0) {
+          // A corner without a hue is an edge
+          const [b, c] = [(middle + 1) % 3, (middle + 2) % 3]
+          const [hb, hc] = [flat[b][0] + shift, flat[c][0] + shift]
+          const v = flat[middle][1]
+          const [m, p, q] = [middle, b, c].map(k => i + k * 6)
+          put(m, hb, v)
+          put(p, hb, flat[b][1])
+          put(q, hc, flat[c][1])
+          put(m, hb, v)
+          put(q, hc, flat[c][1])
+          put(m, hc, v)
+        } else {
+          flat.forEach((f, k) => put(i + k * 6, (k === middle ? hue : f[0]) + shift, f[1]))
+        }
+      }
+      if (seen) {
+        seen[0].push(0, turn)
+        flat.forEach(f => seen[1].push(f[1]))
+      }
+    }
+    return new Float32Array(out)
+  }
+
+  moved(data, stride, seen) {
+    // Paths and marks are not cut, all of them are laid flat
+    const out = new Float32Array(data)
+    for (let i = 0; i < out.length; i += stride) {
+      const [u, v] = this.flatten(this.renderer.fromScene([data[i], data[i + 1], data[i + 2]]))
+      out.set([u, v, 0], i)
+      seen[0].push(u)
+      seen[1].push(v)
+    }
+    return out
+  }
+
+  measure([us, vs]) {
+    const {along, both, wheel, unrolled, tube, chart} = this.way
+    // Wavelengths are named around the outside
+    const room = chart ? 0.08 : 0.04
+    const bounds = list => list.reduce(([a, b], v) => [Math.min(a, v), Math.max(b, v)], [Infinity, -Infinity])
+    let x = bounds(us)
+    let y = bounds(vs)
+    if (wheel) {
+      const r = us.reduce((max, u, i) => Math.max(max, Math.hypot(u, vs[i])), 0) || 1
+      x = [-r, r]
+      y = [-r, r]
+    } else {
+      const roomy = ([a, b]) => a > b ? [0, 1] : b - a < 1e-9 ? [a - 0.5, b + 0.5] : [a - (b - a) * room, b + (b - a) * room]
+      x = roomy(x)
+      y = roomy(y)
+      if (along && !both) {
+        x[0] = 0
+      }
+      if (unrolled) {
+        x = [0, this.renderer.layout.turn]
+        y[0] = tube ? y[0] : 0
+      }
+    }
+    const old = this.extent
+    this.extent = this.hold && old ?
+      {x: [Math.min(x[0], old.x[0]), Math.max(x[1], old.x[1])], y: [Math.min(y[0], old.y[0]), Math.max(y[1], old.y[1])]} :
+      {x, y}
+  }
+
+  // ---- Fitting it to a size ----
+
+  look(width, height) {
+    const {renderer, way: {wheel, equal}, extent} = this
+    const {plane} = renderer.scene
+    const whole = wheel && !plane.x && !plane.y
+    const [left, top, right, bottom] = whole ? [56, 76, 56, 52] : [72, 76, 28, 60]
+    const w = Math.max(20, width - left - right)
+    const h = Math.max(20, height - top - bottom)
+    let x = plane.x || extent.x
+    let y = plane.y || extent.y
+    if (equal) {
+      const unit = Math.max((x[1] - x[0]) / w, (y[1] - y[0]) / h)
+      const around = ([a, b], size) => [(a + b - unit * size) / 2, (a + b + unit * size) / 2]
+      x = around(x, w)
+      y = around(y, h)
+    }
+    this.frame = {left, top, w, h, x, y, whole}
+    const [sx, sy] = [w / (x[1] - x[0]), h / (y[1] - y[0])]
+    const place = ([u, v]) => [left + (u - x[0]) * sx, top + h - (v - y[0]) * sy]
+    this.place = place
+
+    const matrix = new Float32Array(16)
+    const [ox, oy] = place([0, 0])
+    matrix[0] = sx / width * 2
+    matrix[5] = sy / height * 2
+    matrix[12] = ox / width * 2 - 1
+    matrix[13] = 1 - oy / height * 2
+    matrix[15] = 1
+    renderer.view = {
+      width,
+      height,
+      matrix,
+      eye: [0, 0, 1],
+      project: p => [...place(this.flatten(renderer.fromScene(p))), 1]
+    }
+  }
+
+  shows(px, py) {
+    const {left, top, w, h} = this.frame
+    return px >= left && px <= left + w && py >= top && py <= top + h
+  }
+
+  at(px, py) {
+    // What is at a position on the screen
+    const {left, top, w, h, x, y} = this.frame
+    return [x[0] + (px - left) / w * (x[1] - x[0]), y[0] + (top + h - py) / h * (y[1] - y[0])]
+  }
+
+  // ---- Drawing ----
+
+  prepare(width, height) {
+    this.build()
+    this.look(width, height)
+  }
+
+  drawShapes(tall, px) {
+    const {renderer, frame: {left, top, w, h}} = this
+    const {gl, scene} = renderer
+    const height = tall / px
+    const {text, back} = THEMES[scene.theme]
+    const ink = [text, text, text, 1]
+    const tint = s => s.tint ? [...s.tint, 1] : null
+    const paint = (target, look) => renderer.paint(target, {clip: false, ...look})
+    const within = extra => gl.scissor(
+      Math.round((left - extra) * px), Math.round((height - top - h - extra) * px),
+      Math.round((w + extra * 2) * px), Math.round((h + extra * 2) * px)
+    )
+    gl.disable(gl.DEPTH_TEST)
+    gl.enable(gl.SCISSOR_TEST)
+    if (this.way.unrolled) {
+      // There are no hues past the end
+      const [a, b] = [0, renderer.layout.turn].map(u => clamp(this.place([u, 0])[0], left, left + w))
+      gl.scissor(
+        Math.round(a * px), Math.round((height - top - h - 1) * px), Math.round((b - a) * px), Math.round((h + 2) * px)
+      )
+    } else {
+      within(1)
+    }
+    this.drawLights(paint, ink)
+    for (const {solid: s, fill} of this.fills) {
+      paint(fill, {alpha: s.layer.opacity, tint: tint(s)})
+    }
+    for (const {solid: s, outline} of this.fills) {
+      if (s.layer.style === 'wire') {
+        paint(outline, {line: 2 * s.thick, round: 1, tint: tint(s) || ink})
+      } else if (s.layer.style === 'solid') {
+        paint(outline, {line: 1.5 * s.thick, round: 1, tint: ink})
+      }
+    }
+    // Paths are often on top of their very own colors, and would be lost if they were drawn in them. So use what stands out
+    // from everything, and leave it to marks to show the colors.
+    const [core, edge] = text > back ? [1, 0] : [0, 1]
+    for (const {buffer, width: line, thick, casing, plain, tint: own} of this.paths) {
+      const size = (plain ? 1.5 : clamp(line / 2, 1.5, 3)) * thick
+      const around = own ? contrast(own) : edge
+      if (casing) {
+        paint(buffer, {line: size + (plain ? 2 : 3), round: 1, tint: [around, around, around, 1]})
+      }
+      paint(buffer, {line: size, round: 1, tint: own ? [...own, 1] : [core, core, core, 1]})
+    }
+    // Marks at the edge are drawn whole
+    within(12)
+    paint(this.marks, {mode: gl.POINTS, bold: 1.4})
+    gl.disable(gl.SCISSOR_TEST)
+    gl.bindVertexArray(null)
+    gl.depthMask(true)
+  }
+
+  get backing() {
+    // How opaque the background of a CIE diagram is. Unless told otherwise, gamuts stand out from it.
+    const {scene, diagram} = this.renderer
+    return scene?.diagram.opacity ?? (diagram?.regions.some(r => r.style !== 'wire') ? 0.3 : 1)
+  }
+
+  drawLights(paint, ink) {
+    // Draw what is only in CIE diagrams
+
+    if (!this.lights.length) {
+      return
+    }
+    const {gl, scene: {diagram, thickness}} = this.renderer
+    const [locus, ...gamuts] = this.lights
+    const filled = gamuts.filter(({shape}) => shape.style !== 'wire')
+    if (diagram.fill) {
+      gl.enable(gl.STENCIL_TEST)
+      gl.stencilFunc(gl.ALWAYS, 1, 0xff)
+      gl.stencilOp(gl.KEEP, gl.KEEP, gl.REPLACE)
+      paint(locus.fill, {alpha: this.backing})
+      gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP)
+      for (const {fill, shape: {opacity: alpha}} of filled) {
+        // Outside of what can be seen, there are no colors
+        gl.stencilFunc(gl.EQUAL, 0, 0xff)
+        paint(fill, {alpha, tint: [0.5, 0.5, 0.5, 1]})
+        gl.stencilFunc(gl.EQUAL, 1, 0xff)
+        paint(fill, {alpha})
+      }
+      gl.disable(gl.STENCIL_TEST)
+    }
+    if (diagram.border) {
+      paint(locus.outline, {line: 1.5 * thickness, round: 1, tint: ink})
+    }
+    for (const {outline, shape: {style, color, thick, casing}} of gamuts) {
+      if (style !== 'cloud') {
+        const [r, g, b] = color || ink
+        const edge = contrast([r, g, b])
+        if (casing) {
+          paint(outline, {line: 2.5 * thick + 2, round: 1, tint: [edge, edge, edge, 1]})
+        }
+        paint(outline, {line: 2.5 * thick, round: 1, tint: [r, g, b, 1]})
+      }
+    }
+  }
+
+  drawText(px) {
+    const {renderer} = this
+    const {text, back} = THEMES[renderer.scene.theme]
+    this.rings = []
+    this.drawAxes(renderer.pen(renderer.under, px))
+    const pen = renderer.pen(renderer.over, px)
+    // What the rings of a wheel stand for would otherwise be underneath it
+    pen.font = `12px ${MONO}`
+    pen.textAlign = 'center'
+    pen.lineJoin = 'round'
+    pen.lineWidth = 3
+    pen.strokeStyle = gray(back)
+    pen.fillStyle = gray(text)
+    for (const label of this.rings) {
+      pen.strokeText(...label)
+      pen.fillText(...label)
+    }
+    if (this.way.chart) {
+      this.drawNotes(pen)
+    }
+    this.drawLegend(pen)
+    renderer.drawNames(pen)
+  }
+
+  drawNotes(pen) {
+    // Name wavelengths and temperatures, leaving out those there is no room for
+
+    const {renderer, renderer: {scene, diagram: {locus, notes}}, frame: {left, top, w, h}, place} = this
+    const theme = THEMES[scene.theme]
+    const taken = []
+    pen.save()
+    // Colors that have a name go first
+    pen.font = `600 13px ${FONT}`
+    for (const {text, size, set, at, middle} of renderer.names) {
+      const [x, y] = renderer.view.project(set.data.slice(at, at + 3))
+      const half = (pen.measureText(text).width + size) / 2
+      taken.push([middle ? x : x + half, y, half])
+    }
+    pen.font = `12px ${MONO}`
+    pen.textAlign = 'center'
+    pen.lineJoin = 'round'
+    pen.strokeStyle = gray(theme.back)
+    const shown = ([x, y]) => x >= left && x <= left + w && y >= top && y <= top + h
+    const write = (text, [x, y], [dx, dy], gap, dot, apart = 0) => {
+      // Put it next to a point, in a direction
+      const half = pen.measureText(text).width / 2
+      const away = gap + Math.abs(dx) * half + Math.abs(dy) * 6
+      const [cx, cy] = [x + dx * away, y + dy * away]
+      const blocks = ([ox, oy, other]) => Math.abs(ox - cx) < other + half + 3 && Math.abs(oy - cy) < 13 ||
+        Math.hypot(ox - cx, oy - cy) < apart
+      const covers = ([ox, oy, other]) => Math.abs(ox - x) < other + 4 && Math.abs(oy - y) < 10
+      if (!shown([x, y]) || taken.some(blocks) || (dot && taken.some(covers))) {
+        return false
+      }
+      taken.push([cx, cy, half])
+      if (dot) {
+        pen.beginPath()
+        pen.arc(x, y, 3, 0, TAU)
+        pen.lineWidth = 2
+        pen.stroke()
+        pen.fillStyle = gray(theme.text)
+        pen.fill()
+      }
+      pen.lineWidth = 3
+      pen.strokeText(text, cx, cy)
+      pen.fillStyle = gray(theme.text)
+      pen.fillText(text, cx, cy)
+      return true
+    }
+    const aim = (x, y) => {
+      const length = Math.hypot(x, y) || 1
+      return [x / length, y / length]
+    }
+    for (const {text, from, at} of notes) {
+      const [a, b] = [place(from), place(at)]
+      const [dx, dy] = aim(b[0] - a[0], b[1] - a[1])
+      // There may still be room at the other end
+      if (!write(text, b, [dx, dy], 4, false)) {
+        write(text, a, [-dx, -dy], 4, false)
+      }
+    }
+    if (scene.diagram.wavelengths) {
+      const {waves} = locus
+      const spots = waves.map(([, u, v]) => place([u, v]))
+      const [mx, my] = place(locus.rings[0][0])
+      const rank = wave => RANK.findIndex(n => wave % n === 0)
+      const order = waves.map((_, i) => i).sort((a, b) => rank(waves[a][0]) - rank(waves[b][0]) || a - b)
+      for (const i of order) {
+        const [x, y] = spots[i]
+        const [a, b] = [spots[Math.max(0, i - 3)], spots[Math.min(spots.length - 1, i + 3)]]
+        let [nx, ny] = aim(b[1] - a[1], a[0] - b[0])
+        if (Math.hypot(b[0] - a[0], b[1] - a[1]) < 1.5) {
+          // The ends hardly move, so there is no telling which way they go
+          [nx, ny] = aim(x - mx, y - my)
+        } else if (nx * (x - mx) + ny * (y - my) < 0) {
+          [nx, ny] = [-nx, -ny]
+        }
+        write(String(waves[i][0]), spots[i], [nx, ny], 7, true, APART[rank(waves[i][0])])
+      }
+    }
+    pen.restore()
+  }
+
+  drawLegend(pen) {
+    // Name gamuts and contours, in the corner that has the least in it
+
+    const {renderer: {scene, diagram, keys}, frame: {left, top, w, h}} = this
+    const entries = [...(diagram?.regions || []).filter(r => r.style !== 'cloud'), ...keys]
+    if ((diagram && !scene.diagram.legend) || !entries.length) {
+      return
+    }
+    const theme = THEMES[scene.theme]
+    pen.save()
+    pen.font = `13px ${FONT}`
+    pen.textAlign = 'left'
+    const width = Math.max(...entries.map(r => pen.measureText(r.label).width)) + 48
+    const height = entries.length * 19 + 12
+    const [right, bottom] = [left + w - width - 8, top + h - height - 8]
+    const corners = [[right, top + 8], [right, bottom], [left + 8, top + 8], [left + 8, bottom]]
+    const outlines = diagram ? [diagram.locus, ...diagram.regions].map(r => r.outline) : []
+    const crowd = ([x, y]) => {
+      let count = 0
+      if (!diagram) {
+        const [[u, v], [u2, v2]] = [this.at(x, y + height), this.at(x + width, y)]
+        for (const data of this.spots) {
+          for (let i = 0; i < data.length; i += 6) {
+            count += data[i] > u && data[i] < u2 && data[i + 1] > v && data[i + 1] < v2 ? 1 : 0
+          }
+        }
+        return count
+      }
+      for (let i = 0; i <= 8; i++) {
+        for (let k = 0; k <= 8; k++) {
+          const spot = this.at(x + width * i / 8, y + height * k / 8)
+          count += outlines.some(o => inside(o, ...spot)) ? 1 : 0
+        }
+      }
+      return count
+    }
+    const [x, y] = corners.map(c => [crowd(c), c]).reduce((a, b) => b[0] < a[0] ? b : a)[1]
+    pen.globalAlpha = 0.8
+    pen.fillStyle = gray(theme.back)
+    pen.fillRect(x, y, width, height)
+    pen.globalAlpha = 1
+    entries.forEach(({label, color}, i) => {
+      const middle = y + 6 + (i + 0.5) * 19
+      pen.fillStyle = color ? css(color, scene.display) : gray(theme.text)
+      pen.fillRect(x + 10, middle - 1.5, 20, 3)
+      pen.fillStyle = gray(theme.text)
+      pen.fillText(label, x + 38, middle)
+    })
+    pen.restore()
+  }
+
+  drawAxes(pen) {
+    const {renderer, way, frame: {left, top, w, h, x, y, whole}, place} = this
+    const {scene, layout: {turn}} = renderer
+    const theme = THEMES[scene.theme]
+    const write = (text, [px, py], align = 'center', strong = false) => {
+      pen.font = strong ? `700 15px ${MONO}` : `12px ${MONO}`
+      pen.fillStyle = gray(strong ? theme.text : theme.muted)
+      pen.textAlign = align
+      pen.fillText(text, px, py)
+    }
+    const ticks = ([lo, hi], length, room) => {
+      const step = niceStep(hi - lo, Math.max(2, length / room))
+      const list = []
+      for (let n = Math.ceil(lo / step - 1e-6); n * step <= hi + step * 1e-6; n++) {
+        list.push(Number((n * step).toPrecision(12)))
+      }
+      return list
+    }
+
+    // The value that everything here shares
+    const {channel} = scene.cut
+    const value = this.level()
+    const degrees = way.d < 0 && turn === 360 ? '°' : ''
+    const about = way.chart ? renderer.diagram.name : `${channel} = ${tidy(Number(value.toPrecision(4)))}${degrees}`
+    write(about, [24, scene.title ? 58 : 34], 'left')
+
+    pen.save()
+    pen.strokeStyle = css([theme.text, theme.text, theme.text])
+    pen.globalAlpha = 0.25
+    pen.lineWidth = 1
+    pen.beginPath()
+    if (!whole) {
+      pen.rect(left, top, w, h)
+      pen.clip()
+      pen.beginPath()
+    }
+    if (way.wheel) {
+      const [ox, oy] = place([0, 0])
+      const unit = place([1, 0])[0] - ox
+      const reach = whole ? this.extent.x[1] : Math.max(...[...x, ...y].map(Math.abs)) * Math.SQRT2
+      const rings = this.edge ? [] : ticks([0, reach], reach * unit, 60).filter(v => v > 0 && v < reach * 0.95)
+      this.rings = whole ? rings.map(r => [tidy(r), ox + r * unit, oy + 11]) : []
+      for (const r of [...rings, reach]) {
+        pen.moveTo(ox + r * unit, oy)
+        pen.arc(ox, oy, r * unit, 0, TAU)
+      }
+      for (let k = 0; k < 12; k++) {
+        const [a, b] = place([Math.cos(k / 12 * TAU) * reach, Math.sin(k / 12 * TAU) * reach])
+        pen.moveTo(ox, oy)
+        pen.lineTo(a, b)
+      }
+      pen.stroke()
+      pen.restore()
+      if (whole) {
+        const size = reach * unit
+        for (let k = 0; k < 12; k += turn === 360 ? 1 : 3) {
+          const a = k / 12 * TAU
+          const text = turn === 360 ? `${k * 30}°` : tidy(k / 12 * turn)
+          write(text, [ox + Math.cos(a) * (size + 24), oy - Math.sin(a) * (size + 16)])
+        }
+      }
+      // The names of what goes around, and what goes outward
+      write(way.names.join(', '), [left + w, top + h + (whole ? 36 : 40)], 'right', true)
+      if (whole) {
+        return
+      }
+    }
+    let across = ticks(x, w, 80)
+    const up = ticks(y, h, 60)
+    const round = way.unrolled && turn === 360
+    if (round) {
+      // Steps that suit angles
+      const step = [1, 2, 5, 10, 15, 30, 45, 60, 90, 180].find(s => s >= (x[1] - x[0]) / Math.max(2, w / 55)) || 360
+      across = Array.from(
+        {length: Math.floor(x[1] / step + 1e-6) - Math.ceil(x[0] / step - 1e-6) + 1},
+        (_, n) => (Math.ceil(x[0] / step - 1e-6) + n) * step
+      )
+    }
+    if (!way.wheel) {
+      across.forEach(t => {
+        const [px] = place([t, 0])
+        pen.moveTo(px, top)
+        pen.lineTo(px, top + h)
+      })
+      up.forEach(t => {
+        const [, py] = place([0, t])
+        pen.moveTo(left, py)
+        pen.lineTo(left + w, py)
+      })
+      pen.stroke()
+      pen.restore()
+    }
+    pen.strokeStyle = gray(theme.muted)
+    pen.lineWidth = 1
+    pen.strokeRect(left, top, w, h)
+    // Both sides of the middle are equally colorful
+    const label = t => tidy(way.along && renderer.layout.kind === 'polar' ? Math.abs(t) : t)
+    across.forEach(t => write(`${label(t)}${round ? '°' : ''}`, [place([t, 0])[0], top + h + 16]))
+    up.forEach(t => write(tidy(t), [left - 9, place([0, t])[1]], 'right'))
+    if (!way.wheel) {
+      write(way.names[0], [left + w / 2, top + h + 40], 'center', true)
+      write(way.names[1], [18, top + h / 2], 'center', true)
+    }
+  }
+
+  // ---- Picking ----
+
+  lookUp(x, y) {
+    // Get the light that is at a place in a CIE diagram
+    const {data} = this.lights[0]
+    for (let i = 0; i < data.length; i += 18) {
+      // There can be a lot of them, so quickly skip those that are nowhere near
+      if ((data[i] < x && data[i + 6] < x && data[i + 12] < x) || (data[i] > x && data[i + 6] > x && data[i + 12] > x)) {
+        continue
+      }
+      const [ax, ay, bx, by, cx, cy] = [0, 1, 6, 7, 12, 13].map(k => data[i + k])
+      const area = (bx - ax) * (cy - ay) - (cx - ax) * (by - ay)
+      const s = ((x - ax) * (cy - ay) - (cx - ax) * (y - ay)) / area
+      const t = ((bx - ax) * (y - ay) - (x - ax) * (by - ay)) / area
+      if (s >= 0 && t >= 0 && s + t <= 1) {
+        return AXES.map(d => data[i + 3 + d] * (1 - s - t) + data[i + 9 + d] * s + data[i + 15 + d] * t)
+      }
+    }
+    return null
+  }
+
+  pick(px, py) {
+    // Find the color that is on top
+
+    const {left, top, w, h} = this.frame
+    if (px < left || px > left + w || py < top || py > top + h) {
+      return null
+    }
+    const [x, y] = this.at(px, py)
+    if (this.way.chart) {
+      const light = this.lookUp(x, y)
+      if (!light) {
+        return null
+      }
+      const most = Math.max(...light)
+      const rgb = light.map(v => Math.max(0, v / most)).map(v => v < 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055)
+      return {light, color: css(rgb, this.renderer.scene.display)}
+    }
+    for (const {solid, data} of [...this.fills].reverse()) {
+      for (let i = 0; i < data.length; i += 18) {
+        const [ax, ay, bx, by, cx, cy] = [0, 1, 6, 7, 12, 13].map(k => data[i + k])
+        const area = (bx - ax) * (cy - ay) - (cx - ax) * (by - ay)
+        const s = ((x - ax) * (cy - ay) - (cx - ax) * (y - ay)) / area
+        const t = ((bx - ax) * (y - ay) - (x - ax) * (by - ay)) / area
+        if (s >= 0 && t >= 0 && s + t <= 1) {
+          const weights = [1 - s - t, s, t]
+          const rgb = solid.tint ||
+            AXES.map(d => clamp(weights.reduce((sum, v, k) => sum + data[i + k * 6 + 3 + d] * v, 0), 0, 1))
+          return {point: this.unflatten([x, y]), color: css(rgb, this.renderer.scene.display)}
+        }
+      }
+    }
+    return null
+  }
+}

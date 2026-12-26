@@ -1,0 +1,332 @@
+/* The interface is strictly achromatic so that it doesn't bias how the colors are perceived. */
+:root {
+  color-scheme: dark;
+  --bg: light-dark(#d6d6d6, #242424);
+  --raised: light-dark(#e6e6e6, #303030);
+  --field: light-dark(#f6f6f6, #1a1a1a);
+  --line: light-dark(#a8a8a8, #505050);
+  --text: light-dark(#161616, #f0f0f0);
+  --muted: light-dark(#4c4c4c, #b4b4b4);
+  --mono: ui-monospace, "SF Mono", sfmono-regular, menlo, consolas, "Roboto Mono", monospace;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  height: 100vh;
+  margin: 0;
+  color: var(--text);
+  font: 14px/1.4 "Helvetica Neue", Helvetica, "Segoe UI", Arial, sans-serif;
+  background: var(--raised);
+}
+
+#view {
+  position: relative;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--bg);
+}
+
+#view canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+#under,
+#over {
+  pointer-events: none;
+}
+
+#scene {
+  cursor: grab;
+  touch-action: none;
+}
+
+#scene:active {
+  cursor: grabbing;
+}
+
+#status {
+  position: absolute;
+  bottom: 20px;
+  left: 50%;
+  width: max-content;
+  max-width: 90%;
+  padding: 6px 14px;
+  background: var(--field);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  transform: translateX(-50%);
+}
+
+#status:empty {
+  display: none;
+}
+
+#probe {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 8px 12px 8px 8px;
+  font: 12px/1.5 var(--mono);
+  white-space: pre;
+  background: var(--field);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  pointer-events: none;
+}
+
+#probe i {
+  width: 36px;
+  height: 36px;
+  border-radius: 4px;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+#panel {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+  padding: 18px;
+  overflow-y: auto;
+}
+
+h2,
+summary {
+  margin: 0 0 10px;
+  font-weight: 700;
+  font-size: 15px;
+}
+
+summary {
+  cursor: pointer;
+}
+
+#files select + label {
+  display: block;
+  margin-top: 8px;
+}
+
+.fields {
+  display: grid;
+  grid-template-columns: minmax(84px, auto) minmax(0, 1fr);
+  gap: 8px 12px;
+  align-items: center;
+}
+
+.fields .wide {
+  grid-column: 1 / -1;
+}
+
+label {
+  color: var(--muted);
+}
+
+select,
+textarea,
+button,
+input:not([type="checkbox"], [type="range"]) {
+  width: 100%;
+  min-width: 0;
+  min-height: 32px;
+  padding: 4px 8px;
+  color: var(--text);
+  font: inherit;
+  background: var(--field);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+}
+
+select[multiple] {
+  padding: 4px;
+}
+
+textarea {
+  display: block;
+  margin-bottom: 8px;
+  font: 12px/1.45 var(--mono);
+  resize: vertical;
+}
+
+input[type="range"] {
+  width: 100%;
+  margin: 0;
+  accent-color: var(--text);
+}
+
+input[type="checkbox"] {
+  justify-self: start;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--text);
+}
+
+.pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+button {
+  cursor: pointer;
+}
+
+#panel button {
+  background: var(--bg);
+}
+
+:is(select, input, textarea, button, summary, canvas):focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 1px;
+}
+
+.weights {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) 4ch;
+  gap: 4px 8px;
+  align-items: center;
+}
+
+.weights span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.weights output {
+  text-align: right;
+}
+
+.layer {
+  margin-bottom: 14px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--line);
+}
+
+.layer header {
+  display: grid;
+  grid-template-columns: 16px 1fr auto;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.layer header strong {
+  font-size: 14px;
+}
+
+.layer header button {
+  width: auto;
+}
+
+.report {
+  display: grid;
+  gap: 6px;
+  margin: 10px 0 0;
+  padding: 0;
+  font: 12px/1.45 var(--mono);
+  list-style: none;
+}
+
+.report li {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  gap: 8px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.report li.plain {
+  display: block;
+}
+
+.report i {
+  width: 18px;
+  height: 18px;
+  border-radius: 3px;
+}
+
+.error {
+  margin: 10px 0 0;
+  padding: 6px 8px;
+  overflow-wrap: anywhere;
+  border: 2px dashed var(--text);
+  border-radius: 5px;
+}
+
+#actions {
+  display: grid;
+  gap: 8px;
+}
+
+@media (max-width: 760px) {
+  body {
+    grid-template-columns: minmax(0, 1fr);
+    height: auto;
+  }
+
+  #view {
+    height: 70vh;
+  }
+}
+
+.auto {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.auto input[type="range"] {
+  flex: 1;
+  min-width: 0;
+}
+
+.auto label {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+
+.readout {
+  display: grid;
+  gap: 2px 14px;
+  align-items: center;
+}
+
+.readout b,
+.readout .value {
+  text-align: right;
+}
+
+.readout b:first-child {
+  text-align: left;
+}
+
+#probe .readout i {
+  display: inline-block;
+  width: 14px;
+  height: 4px;
+  margin-right: 8px;
+  vertical-align: middle;
+  border-radius: 1px;
+}
+
+#probe u {
+  position: absolute;
+  width: 1px;
+  background: var(--muted);
+}

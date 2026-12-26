@@ -1,0 +1,1217 @@
+// The window: controls that edit a scene, or, when asked to render, a page that nobody sees and that draws what it is given
+
+import {css} from '/common.js'
+import {Renderer} from '/renderer.js'
+
+const $ = id => document.getElementById(id)
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v))
+const post = (path, body) => fetch(path, {
+  method: 'POST',
+  headers: {'X-Explorer': '1'},
+  body: body instanceof Blob ? body : JSON.stringify(body)
+})
+
+async function ask(path, body) {
+  const response = await post(path, body)
+  const data = await response.json()
+  if (!response.ok) {
+    throw new Error(data.error)
+  }
+  return data
+}
+
+let info = null
+let renderer = null
+
+// ---- Getting what is needed to draw ----
+
+const models = new Map()
+
+function model(scene, index) {
+  // The inside of a solid is only of interest if something reveals it
+
+  const layer = scene.layers[index]
+  const full = layer.style === 'cloud' || (layer.style === 'solid' && Boolean(scene.cut.channel))
+  const key = [scene.space, layer.gamut, scene.display, scene.fit, scene.detail, scene.filter.name && JSON.stringify(scene.filter)].join('|')
+  const found = models.get(`${key}|true`) || models.get(`${key}|${full}`)
+  if (found) {
+    return found
+  }
+  const promise = (async () => {
+    const response = await post('/model', {scene, layer: index, full})
+    if (!response.ok) {
+      throw new Error((await response.json()).error)
+    }
+    const values = new Float32Array(await response.arrayBuffer())
+    const half = values.length / 2
+    const [position, color] = [values.slice(0, half), values.slice(half)]
+    // Points that couldn't be resolved borrow from their neighbor
+    for (let i = 0; i < half; i++) {
+      if (!Number.isFinite(position[i])) {
+        position[i] = i > 2 ? position[i - 3] : 0
+        color[i] = i > 2 ? color[i - 3] : 0.5
+      }
+    }
+    return {position, color, full}
+  })()
+  models.set(`${key}|${full}`, promise)
+  promise.catch(() => models.delete(`${key}|${full}`))
+  if (models.size > 24) {
+    models.delete(models.keys().next().value)
+  }
+  return promise
+}
+
+async function prepare(raw) {
+  // Get everything that is needed to draw a scene
+
+  const plotted = await ask('/plot', raw)
+  const {scene, plots} = plotted
+  const shapes = await Promise.all(scene.layers.map(
+    (layer, i) => !plotted.diagram && !plotted.chart && layer.type === 'gamut' && layer.visible && !plots[i].error ? model(scene, i) : null
+  ))
+  if (plotted.at !== null) {
+    scene.cut.at = plotted.at
+  }
+  // A CIE diagram has nothing to cut, and neither has a chart
+  const layout = plotted.diagram || plotted.chart ?
+    {kind: 'rect', order: [0, 1, 2], names: plotted.diagram?.axes || ['x', 'y', 'z'], turn: 360, cuts: {}, slices: {}, shell: false} :
+    info.spaces[scene.space]
+  return {...plotted, models: shapes, layout, detail: info.detail[scene.detail]}
+}
+
+// ---- Rendering without a window ----
+
+async function work() {
+  while (true) {
+    const job = await ask('/job')
+    if (job.done) {
+      return
+    }
+    try {
+      renderer.update(await prepare(job.scene))
+      const image = await renderer.image()
+      await post(`/image/${job.id}`, image)
+    } catch (e) {
+      await ask('/failed', {id: job.id, error: e.message})
+    }
+  }
+}
+
+// ---- The window ----
+
+let state = null
+let results = []
+let latest = 0
+let dirty = false
+let busy = false
+let behind = false
+
+const status = text => { $('status').textContent = text }
+
+// The size up to which lines and text look right as they are
+const ROOM = 900
+const UPSCALE = 'explorer-upscale'
+
+function upscale() {
+  // Get how much larger to draw everything. What fits a small window is lost in a large one.
+  const {clientWidth, clientHeight} = $('view')
+  return Number($('upscale').value) || clamp(Math.min(clientWidth, clientHeight) / ROOM, 1, 3)
+}
+
+let rest = 0
+
+function refine() {
+  // Once nothing changes there is time to draw everything more smoothly, a frame at a time so that nothing has to wait
+  try {
+    if (!dirty && renderer.refine()) {
+      requestAnimationFrame(refine)
+    }
+  } catch (e) {
+    status(e.message)
+  }
+}
+
+function redraw() {
+  clearTimeout(rest)
+  if (!dirty) {
+    dirty = true
+    requestAnimationFrame(() => {
+      dirty = false
+      const view = $('view')
+      const {moving} = renderer
+      try {
+        // There are as many pixels as ever, they are only used for a smaller drawing
+        const larger = upscale()
+        const px = Math.max(2, window.devicePixelRatio || 1) * larger
+        renderer.draw(view.clientWidth / larger, view.clientHeight / larger, px)
+        if (renderer.moving) {
+          redraw()
+        } else if (moving) {
+          look()
+        }
+        clearTimeout(rest)
+        rest = setTimeout(refine, 100)
+      } catch (e) {
+        status(e.message)
+      }
+    })
+  }
+}
+
+// Layers are recognized from one drawing to the next, even if others are added or removed
+const calm = window.matchMedia('(prefers-reduced-motion: reduce)')
+const identities = new WeakMap()
+let identity = 0
+
+function identify(layer) {
+  if (!identities.has(layer)) {
+    identities.set(layer, identity++)
+  }
+  return identities.get(layer)
+}
+
+// The file that the scene belongs to, empty if it was never saved, and what the scene was when it was opened or saved
+let current = ''
+let original = ''
+
+function belongs(path, files = info.files) {
+  current = path
+  info.files = files
+  $('open').replaceChildren(
+    new Option('New scene', ''), ...files.map(f => new Option(f.name, f.path)), new Option('Another file…', '?')
+  )
+  $('open').value = path
+  $('open').title = path
+  $('save-scene').textContent = path ? `Save to ${baseName(path)}` : 'Save scene as…'
+  $('save-as').hidden = !path
+}
+
+function baseName(path) {
+  return path.split(/[\\/]/).pop()
+}
+
+function essence(scene) {
+  // Looking at a scene from another side is not worth a warning
+  return JSON.stringify({
+    ...scene,
+    camera: {...scene.camera, azimuth: 0, elevation: 0, distance: 0},
+    plane: {...scene.plane, x: null, y: null}
+  })
+}
+
+let remembering = null
+function remember() {
+  // Survive a reload
+  clearTimeout(remembering)
+  remembering = setTimeout(() => {
+    history.replaceState({path: current}, '', `#${encodeURIComponent(JSON.stringify(state))}`)
+    if (document.activeElement !== $('json')) {
+      $('json').value = JSON.stringify(state, null, 2)
+    }
+  }, 200)
+}
+
+function element(tag, properties = {}, ...children) {
+  const e = Object.assign(document.createElement(tag), properties)
+  e.append(...children)
+  return e
+}
+
+let counter = 0
+
+// How each kind of value is edited, `apply` being called with the new value
+const split = text => text.split(';').map(v => v.trim())
+  .filter(Boolean)
+const parsed = {
+  text: [v => v, v => v],
+  easing: [v => v, v => v.trim()],
+  colors: [v => v.join('; '), split],
+  range: [v => v ? v.join('; ') : '', text => {
+    const values = split(text).map(Number)
+    if (values.length && !(values.length === 2 && values[0] < values[1])) {
+      throw new Error('A range is the lowest and the highest value, such as 0; 1')
+    }
+    return values.length ? values : null
+  }],
+  'number?': [v => v ?? '', text => {
+    if (text.trim() && !Number.isFinite(Number(text))) {
+      throw new Error('That should be a number, or nothing')
+    }
+    return text.trim() ? Number(text) : null
+  }],
+  numbers: [v => v.join('; '), text => {
+    const values = split(text).map(Number)
+    if (!values.every(Number.isFinite)) {
+      throw new Error('Those should be numbers, such as 1; 2; 3')
+    }
+    return values
+  }],
+  options: [v => Object.keys(v).length ? JSON.stringify(v) : '', text => text.trim() ? JSON.parse(text) : {}]
+}
+
+let lists = 0
+
+// Charts with several panels, which have nothing in common going up
+const stacked = ['channels', 'mapping']
+
+const hints = {
+  range: 'all of it',
+  amount: 'the default',
+  color: 'its own colors',
+  background: 'from the theme',
+  focus: 'the middle',
+  through: 'a color',
+  x: 'all of it',
+  y: 'all of it',
+  easing: 'linear',
+  lightness: 'any',
+  isotherms: 'none',
+  wavelengths: 'none',
+  temperatures: 'none',
+  duv: '0'
+}
+
+function weigh(colors, weights, apply) {
+  // A slider for the weight of every color, those without one being as large as the largest
+
+  const values = colors.map((_, i) => weights[i] ?? Math.max(...weights, weights.length ? 0 : 1))
+  const max = Math.max(10, ...values)
+  return element('div', {className: 'weights'}, ...values.flatMap((value, i) => {
+    const range = element('input', {type: 'range', min: 0, max, step: 0.1, value, ariaLabel: `Weight of ${colors[i]}`})
+    const text = element('output', {textContent: value})
+    range.oninput = () => {
+      values[i] = Number(range.value)
+      text.textContent = range.value
+      apply([...values], true)
+    }
+    return [element('span', {textContent: colors[i], title: colors[i]}), range, text]
+  }))
+}
+
+function widget(name, {kind, choices}, target, apply) {
+  // Create a control, `apply` also being told if it is in the middle of being dragged
+
+  const value = target[name]
+  if (kind === 'weights') {
+    return weigh(target.colors, value, apply)
+  }
+  if (choices) {
+    const several = kind === 'choices'
+    const select = element('select', {multiple: several}, ...info.choices[choices].map(c => {
+      // There are no points on a slice, it is just filled in
+      return new Option(choices === 'styles' && c === 'cloud' && state.view !== '3d' ? 'fill' : choices === 'filters' && !c ? 'none' : c, c)
+    }))
+    select.dataset.choices = choices
+    if (several) {
+      select.size = 5
+    }
+    for (const option of select.options) {
+      option.selected = several ? value.includes(option.value) : option.value === value
+    }
+    select.onchange = () => apply(several ? [...select.selectedOptions].map(o => o.value) : select.value)
+    return select
+  }
+  if (kind === 'bool') {
+    const box = element('input', {type: 'checkbox', checked: value})
+    box.onchange = () => apply(box.checked)
+    return box
+  }
+  if (kind === 'unit') {
+    const range = element('input', {type: 'range', min: 0, max: 1, step: 0.01, value})
+    range.oninput = () => apply(Number(range.value), true)
+    return range
+  }
+  if (kind === 'unit?') {
+    // What it is when nobody decides is up to the drawing
+    const range = element('input', {type: 'range', min: 0, max: 1, step: 0.01, value: value ?? renderer.flat.backing})
+    const auto = element('input', {type: 'checkbox', checked: value === null})
+    range.ariaLabel = name
+    range.oninput = () => {
+      auto.checked = false
+      apply(Number(range.value), true)
+    }
+    auto.onchange = () => {
+      apply(auto.checked ? null : Number(range.value))
+      range.value = target[name] ?? renderer.flat.backing
+    }
+    return element('div', {className: 'auto'}, range, element('label', {}, auto, 'Auto'))
+  }
+  if (['number', 'count', 'times'].includes(kind)) {
+    const box = element('input', {type: 'number', step: 'any', value})
+    if (kind === 'count') {
+      Object.assign(box, {step: 1, min: 0, max: 100})
+    } else if (kind === 'times') {
+      // Steps are counted from the lowest
+      Object.assign(box, {step: 0.25, min: 0.25, max: 10})
+    }
+    box.onchange = () => {
+      if (box.value !== '') {
+        apply(Number(box.value))
+      }
+    }
+    return box
+  }
+  if (kind === 'size') {
+    const boxes = value.map(v => element('input', {type: 'number', min: 1, step: 1, value: v}))
+    boxes[0].ariaLabel = 'Width'
+    boxes[1].ariaLabel = 'Height'
+    boxes.forEach(b => { b.onchange = () => apply(boxes.map(box => Number(box.value))) })
+    return element('div', {className: 'pair'}, ...boxes)
+  }
+  const [write, read] = parsed[kind]
+  const box = element('input', {type: 'text', value: write(value), spellcheck: false, autocomplete: 'off'})
+  if (kind === 'easing') {
+    // Anything goes, but there is something to start from
+    const list = element('datalist', {id: `easings-${++lists}`}, ...info.choices.easings.map(e => new Option(e, e)))
+    box.setAttribute('list', list.id)
+    box.append(list)
+  }
+  box.placeholder = {colors: 'red; blue', options: '{"name": value}'}[kind] || (target.type === 'delta-e' && name === 'color' ? 'automatic' : hints[name]) || ''
+  box.onchange = () => {
+    try {
+      apply(read(box.value))
+    } catch (e) {
+      status(kind === 'options' ? `That is not valid JSON: ${box.value}` : e.message)
+    }
+  }
+  return box
+}
+
+function controls(target, fields, names, change, called = {}) {
+  // Create the controls for part of the scene
+
+  return names.flatMap(name => {
+    const id = `field-${counter++}`
+    const control = widget(name, fields[name], target, (value, dragging = false) => {
+      target[name] = value
+      change(name, dragging)
+    })
+    control.id = id
+    const label = element('label', {htmlFor: id, textContent: called[name] || name[0].toUpperCase() + name.slice(1)})
+    return [label, control]
+  })
+}
+
+function report(i) {
+  const {report: entries = [], error} = results[i] || {}
+  const parts = []
+  if (error) {
+    parts.push(element('p', {className: 'error', textContent: error}))
+  }
+  if (entries.length) {
+    parts.push(element('ul', {className: 'report'}, ...entries.map(({text, rgb}) => {
+      if (!rgb) {
+        return element('li', {className: 'plain', textContent: text})
+      }
+      const swatch = element('i')
+      swatch.style.background = `color(${state.display} ${rgb.join(' ')})`
+      return element('li', {}, swatch, element('span', {textContent: text}))
+    })))
+  }
+  return parts
+}
+
+function showReports() {
+  document.querySelectorAll('#layers .results').forEach((e, i) => e.replaceChildren(...report(i)))
+}
+
+function suits(name) {
+  // Whether a layer, or one of its fields, makes sense for what is shown
+  return !info.views[name] || info.views[name].includes(state.view)
+}
+
+function buildLayers() {
+  $('add').replaceChildren(
+    new Option('Choose…', ''), ...Object.keys(info.layers).filter(suits)
+      .map(n => new Option(n, n))
+  )
+  $('layers').replaceChildren(...state.layers.map((layer, i) => {
+    const visible = element('input', {type: 'checkbox', checked: layer.visible, ariaLabel: `Show ${layer.type}`})
+    visible.onchange = () => {
+      layer.visible = visible.checked
+      refresh()
+    }
+    const remove = element('button', {type: 'button', textContent: 'Remove', ariaLabel: `Remove ${layer.type}`})
+    remove.onclick = () => {
+      state.layers.splice(i, 1)
+      results.splice(i, 1)
+      buildLayers()
+      refresh()
+    }
+    const fields = info.layers[layer.type]
+    const names = Object.keys(fields).filter(name => suits(`${layer.type}.${name}`))
+    return element(
+      'div', {className: 'layer'},
+      element('header', {}, visible, element('strong', {textContent: layer.type}), remove),
+      element('div', {className: 'fields'}, ...controls(layer, fields, names, (name, dragging) => {
+        if (name === 'colors' && fields.weights) {
+          // Every color has its own weight
+          buildLayers()
+        }
+        refresh({animate: !dragging, dragging})
+      })),
+      element('div', {className: 'results'}, ...report(i))
+    )
+  }))
+}
+
+function cutRange() {
+  // The values that a cut can be moved through
+  const {turn: whole, slices, kind} = info.spaces[state.space]
+  const d = slices[state.cut.channel]
+  const {fit} = renderer
+  if (fit && kind === 'polar' && d === 1) {
+    return [0, fit.hi[0]]
+  }
+  return d < 0 || !fit ? [0, whole] : [fit.lo[d], fit.hi[d]]
+}
+
+function buildDiagram() {
+  // What a CIE diagram has in place of a cut
+  const {diagram, plane} = state
+  $('cut-title').textContent = 'Diagram'
+  $('cut').replaceChildren(
+    ...controls(diagram, info.diagram, Object.keys(info.diagram), name => {
+      if (name === 'chromaticity') {
+        // The axes are not the same anymore
+        plane.x = plane.y = null
+      } else if (name === 'opacity') {
+        renderer.scene.diagram.opacity = diagram.opacity
+        moved()
+        return
+      }
+      refresh()
+    }),
+    ...controls(plane, info.plane, ['x', 'y'], () => {
+      renderer.scene.plane = structuredClone(plane)
+      moved()
+    })
+  )
+}
+
+function buildAxes() {
+  // What a chart has in place of a cut, only one that has a single panel can be zoomed up and down
+  $('cut-title').textContent = 'Range'
+  $('cut').replaceChildren(...controls(state.plane, info.plane, stacked.includes(state.view) ? ['x'] : ['x', 'y'], () => {
+    renderer.scene.plane = structuredClone(state.plane)
+    moved()
+  }))
+}
+
+function buildCut() {
+  if (state.view in info.charts) {
+    buildAxes()
+    return
+  }
+  if (state.view === 'cie') {
+    buildDiagram()
+    return
+  }
+  const {cut, plane} = state
+  const flat = state.view === '2d'
+  $('cut-title').textContent = flat ? 'Slice' : 'Cut open'
+  const {cuts, slices, names, kind: arranged} = info.spaces[state.space]
+  const others = n => slices[n] < 0 ?
+    `${arranged === 'polar' ? names[1] : 'chroma'}, ${names[2]}` :
+    names.filter(name => name !== n).join(', ')
+  const select = element(
+    'select', {id: 'cut-channel'},
+    ...flat ? Object.keys(slices).map(n => new Option(`${n} (shows ${others(n)})`, n)) : [
+      new Option('Leave whole', ''),
+      ...Object.entries(cuts).map(([n, d]) => new Option(d < 0 ? `Through ${n}` : `Across ${n}`, n))
+    ]
+  )
+  select.value = cut.channel
+  select.onchange = () => {
+    cut.channel = select.value
+    cut.at = null
+    plane.x = plane.y = null
+    refresh()
+    buildCut()
+    faceCut()
+  }
+  const parts = [element('label', {htmlFor: 'cut-channel', textContent: flat ? 'Hold' : 'Where'}), select]
+  if (cut.channel) {
+    const [lo, hi] = cutRange()
+    const step = Number(((hi - lo) / 500).toPrecision(2))
+    const hue = slices[cut.channel] < 0
+    const at = (cut.through || cut.at === null) && renderer.scene ? renderer.scene.cut.at : cut.at
+    const value = at === null ? hue ? 0 : (lo + hi) / 2 : at
+    const range = element('input', {type: 'range', min: lo, max: hi, step, value, ariaLabel: 'Position of the cut'})
+    const number = element('input', {type: 'number', step: 'any', value: Number(value.toPrecision(4)), id: 'cut-at'})
+    const move = v => {
+      const turned = hue ? (v - (renderer.scene.cut.at || 0)) / info.spaces[state.space].turn * 360 : 0
+      cut.at = v
+      // It no longer follows a color
+      cut.through = ''
+      through.value = ''
+      // Turn with the cut so that it always stays in view
+      renderer.scene.cut = {...cut}
+      if (flat) {
+        moved()
+        if (state.layers.some(l => l.visible && l.type === 'delta-e')) {
+          // What is just as different depends on where the slice is
+          refresh({dragging: true})
+        }
+        return
+      }
+      turn(state.camera.azimuth + turned, state.camera.elevation)
+    }
+    range.oninput = () => {
+      renderer.flat.hold = true
+      number.value = Number(Number(range.value).toPrecision(4))
+      move(Number(number.value))
+    }
+    range.onchange = () => {
+      renderer.flat.hold = false
+      renderer.flat.reset()
+      redraw()
+    }
+    number.onchange = () => {
+      if (number.value !== '') {
+        range.value = number.value
+        move(Number(number.value))
+      }
+    }
+    const flip = element('input', {type: 'checkbox', checked: cut.flip, id: 'cut-flip'})
+    flip.onchange = () => {
+      cut.flip = renderer.scene.cut.flip = flip.checked
+      faceCut()
+    }
+    range.className = 'wide'
+    const [label, through] = controls(cut, info.cut, ['through'], () => {
+      cut.at = null
+      refresh().then(() => {
+        buildCut()
+        faceCut()
+      })
+    })
+    parts.push(element('label', {htmlFor: 'cut-at', textContent: 'At'}), number, range, label, through)
+    if (flat) {
+      const {kind} = info.spaces[state.space]
+      // Only offer what makes a difference
+      const fields = [
+        ...kind === 'polar' && hue ? ['opposite'] : [],
+        ...kind === 'polar' && slices[cut.channel] === 2 ? ['polar', 'even'] : [],
+        'x',
+        'y'
+      ]
+      parts.push(...controls(plane, info.plane, fields, name => {
+        if (name === 'polar') {
+          // The axes are not the same anymore
+          plane.x = plane.y = null
+          buildCut()
+        }
+        renderer.scene.plane = structuredClone(plane)
+        moved()
+      }))
+    } else {
+      parts.push(element('label', {htmlFor: 'cut-flip', textContent: 'Flip'}), flip)
+    }
+  }
+  $('cut').replaceChildren(...parts)
+}
+
+function buildDrawing() {
+  const camera = info.camera
+  const flat = state.view !== '3d'
+  $('drawing').replaceChildren(
+    ...flat ? [] : controls(state.camera, camera, Object.keys(camera), name => {
+      if (name === 'focus') {
+        refresh()
+        return
+      }
+      state.camera.distance = clamp(state.camera.distance, 0.3, 16)
+      turn(state.camera.azimuth, state.camera.elevation)
+    }),
+    ...controls(
+      state, info.fields,
+      [
+        ...flat ? [] : ['projection', 'shading'],
+        ...state.view === 'cie' || state.view in info.charts ? [] : ['proportions', 'detail'],
+        'thickness',
+        // Nothing else has lines with an edge
+        ...['3d', 'easing', ...stacked].includes(state.view) ? [] : ['casing'],
+        'display',
+        'fit',
+        'background',
+        'size',
+        'scale'
+      ],
+      () => refresh()
+    )
+  )
+}
+
+function layFlat(scene) {
+  // In 2D, there is always a slice to look at
+  if (scene.view === '2d' && !scene.cut.channel) {
+    scene.cut.channel = Object.keys(info.spaces[scene.space].slices)[0]
+  }
+  return scene
+}
+
+function moved() {
+  // Something changed that only takes drawing it again
+  looking++
+  $('probe').hidden = true
+  remember()
+  redraw()
+}
+
+function build() {
+  // Create all the controls
+
+  // Where colors are in a CIE diagram has nothing to do with the space, and neither has reflectance
+  const names = ['title', 'view', ...['cie', 'reflectance', 'easing'].includes(state.view) ? [] : ['space'], 'theme']
+  $('basics').replaceChildren(...controls(state, info.fields, names, name => {
+    if (name === 'space') {
+      // Channels differ from one space to the next
+      if (!(state.cut.channel in info.spaces[state.space][state.view === '2d' ? 'slices' : 'cuts'])) {
+        state.cut.channel = ''
+      }
+      state.cut.at = null
+      state.plane.x = state.plane.y = null
+      layFlat(state)
+      buildCut()
+    } else if (name === 'view') {
+      // What was shown of one is not what is shown of the other
+      state.plane.x = state.plane.y = null
+      if (state.view === '3d' && !(state.cut.channel in info.spaces[state.space].cuts)) {
+        // A tube cannot be cut out of a solid
+        state.cut.channel = ''
+        state.cut.at = null
+      }
+      layFlat(state)
+      build()
+      $('basics').querySelector('select')
+        .focus()
+    }
+    refresh()
+  }), ...controls(
+    state.filter, info.filter, state.filter.name ? Object.keys(info.filter) : ['name'], name => {
+      if (name === 'name') {
+        // What is an amount for one filter is something else for another
+        Object.assign(state.filter, {amount: null, options: {}})
+        build()
+        $('filter').focus()
+      }
+      refresh()
+    }, {name: 'Filter', amount: 'Filter amount', options: 'Filter options'}
+  ))
+  const [filter] = $('basics').querySelectorAll('select[data-choices="filters"]')
+  filter.previousSibling.htmlFor = filter.id = 'filter'
+  buildLayers()
+  buildCut()
+  buildDrawing()
+}
+
+async function refresh({animate = true, dragging = false} = {}) {
+  // While something is dragged, finish drawing before looking at where it is now, or nothing would ever be drawn
+  if (dragging && busy) {
+    behind = true
+    return
+  }
+  behind = false
+  // Bring the drawing up to date with the scene
+
+  document.documentElement.style.colorScheme = state.theme
+  remember()
+  const id = ++latest
+  busy = true
+  // Don't flicker if it won't take long
+  const slow = setTimeout(() => status('Working…'), 250)
+  const keys = state.layers.map(identify)
+  // There is nothing in between two slices
+  const still = state.view !== '3d' || renderer.is2D
+  try {
+    const ready = {...await prepare(state), keys, animate: animate && !still && !calm.matches}
+    if (id !== latest) {
+      return
+    }
+    // The camera and the cut can be moved while waiting
+    ready.scene.camera = {...state.camera}
+    ready.scene.cut = {...state.cut, at: state.cut.through || state.cut.at === null ? ready.at : state.cut.at}
+    ready.scene.plane = structuredClone(state.plane)
+    renderer.update(ready)
+    results = ready.plots
+    showReports()
+    looking++
+    $('probe').hidden = true
+    if (!$('cut').contains(document.activeElement)) {
+      buildCut()
+    }
+    $('view').style.background = renderer.backdrop()
+    $('scene').ariaLabel = renderer.is2D ?
+      `${{'2d': 'Slice of a color space', cie: 'CIE diagram'}[state.view] || `Chart of ${state.view}`}. Use the arrow keys to move, plus and minus to zoom.` :
+      '3D model. Use the arrow keys to rotate, plus and minus to zoom.'
+    status(renderer.fit.clipped ? 'Some colors are too extreme to fit, so they are cut off.' : '')
+    redraw()
+  } catch (e) {
+    if (id === latest) {
+      status(e.message)
+    }
+  } finally {
+    clearTimeout(slow)
+    if (id === latest) {
+      busy = false
+      if (behind) {
+        refresh({animate: false, dragging: true})
+      }
+    }
+  }
+}
+
+function complete(scene) {
+  // Fill in what was left out, just as the server would
+
+  const fill = (given, fields) => Object.fromEntries(
+    Object.entries(fields).map(([n, f]) => [n, structuredClone(given && n in given ? given[n] : f.default)])
+  )
+  const unknown = (scene.layers || []).find(l => !(l.type in info.layers))
+  if (unknown || !(!('space' in scene) || scene.space in info.spaces)) {
+    throw new Error('That scene has a layer or a space that does not exist')
+  }
+  return layFlat({
+    ...fill(scene, info.fields),
+    camera: fill(scene.camera, info.camera),
+    cut: fill(scene.cut, info.cut),
+    plane: fill(scene.plane, info.plane),
+    diagram: fill(scene.diagram, info.diagram),
+    filter: fill(scene.filter, info.filter),
+    layers: (scene.layers || []).map(l => ({type: l.type, visible: l.visible !== false, ...fill(l, info.layers[l.type])}))
+  })
+}
+
+function load(scene) {
+  state = complete(scene)
+  results = []
+  build()
+  // A different scene has nothing in common with the last
+  return refresh({animate: false})
+}
+
+// ---- Camera ----
+
+function turn(azimuth, elevation) {
+  const {camera} = state
+  camera.azimuth = Math.round((((azimuth % 360) + 360) % 360) * 10) / 10
+  camera.elevation = Math.round(clamp(elevation, -89, 89) * 10) / 10
+  if (renderer.scene) {
+    renderer.scene.camera = {...camera}
+  }
+  const boxes = $('drawing').querySelectorAll('input[type="number"]')
+  ;[camera.azimuth, camera.elevation, camera.distance].forEach((v, i) => { boxes[i].value = v })
+  // What was under the pointer has moved
+  looking++
+  $('probe').hidden = true
+  remember()
+  redraw()
+}
+
+function zoom(factor) {
+  state.camera.distance = Math.round(clamp(state.camera.distance * factor, 0.3, 16) * 100) / 100
+  turn(state.camera.azimuth, state.camera.elevation)
+}
+
+function faceCut() {
+  // Turn toward the inside of the solid
+
+  if (state.view !== '3d') {
+    redraw()
+    return
+  }
+  const {channel, flip} = state.cut
+  const {at} = renderer.scene.cut
+  if (channel) {
+    const {cuts, turn: whole} = info.spaces[state.space]
+    const d = cuts[channel]
+    if (d === 2) {
+      turn(state.camera.azimuth, Math.max(35, Math.abs(state.camera.elevation)) * (flip ? -1 : 1))
+      return
+    }
+    const angle = d < 0 ? (at || 0) / whole * 360 - 90 : d * 90 + 30
+    turn(angle + (flip ? 180 : 0), 20)
+    return
+  }
+  redraw()
+}
+
+// ---- Getting around in 2D ----
+
+function show(x, y) {
+  const round = range => range && range.map(v => Number(v.toPrecision(5)))
+  const {plane} = state
+  Object.assign(plane, {x: round(x), y: stacked.includes(state.view) ? null : round(y)})
+  renderer.scene.plane = structuredClone(plane)
+  if (!$('cut').contains(document.activeElement)) {
+    buildCut()
+  }
+  moved()
+}
+
+function pan(dx, dy) {
+  // Move by pixels of the drawing
+  const {x, y, w, h} = renderer.flat.frame
+  const [u, v] = [dx / w * (x[1] - x[0]), dy / h * (y[1] - y[0])]
+  show(x.map(n => n - u), y.map(n => n + v))
+}
+
+function magnify(factor, px, py) {
+  // Keep what is under the pointer where it is
+  const {x, y} = renderer.flat.frame
+  const [u, v] = renderer.flat.at(px, py)
+  show(x.map(n => u + (n - u) * factor), y.map(n => v + (n - v) * factor))
+}
+
+// ---- Interaction ----
+
+let pointer = null
+let looking = 0
+
+async function inspect() {
+  // Describe the color under the pointer
+
+  const id = ++looking
+  const found = pointer && !busy && renderer.view && renderer.pick(...pointer.map(v => v / upscale()))
+  if (!found) {
+    $('probe').hidden = true
+    return
+  }
+  const box = $('probe')
+  if (found.readout) {
+    // Charts already have every value
+    const {title, names, rows} = found.readout
+    const table = element('div', {className: 'readout'}, element('b', {textContent: title}), ...names.map(
+      n => element('b', {textContent: n})
+    ))
+    table.style.gridTemplateColumns = `repeat(${(names.length || 1) + 1}, auto)`
+    if (!names.length) {
+      table.append(element('b'))
+    }
+    for (const {label, color, values} of rows) {
+      const swatch = element('i')
+      swatch.style.background = color
+      table.append(
+        element('span', {}, swatch, label), ...values.map(v => element('span', {className: 'value', textContent: v}))
+      )
+    }
+    const hair = element('u')
+    box.replaceChildren(table, hair)
+    beside(box)
+    const [px, py, tall] = found.line.map(v => v * upscale())
+    Object.assign(hair.style, {left: `${px - box.spot[0] - 1}px`, top: `${py - box.spot[1] - 1}px`, height: `${tall}px`})
+    return
+  }
+  const {text, rgb} = await ask('/probe', {
+    space: state.space,
+    point: found.point,
+    light: found.light,
+    white: state.diagram.white,
+    display: state.display,
+    filter: state.filter
+  })
+  if (id !== looking || !pointer) {
+    return
+  }
+  const swatch = element('i')
+  swatch.style.background = rgb ? css(rgb, state.display) : found.color
+  box.replaceChildren(swatch, element('span', {textContent: text}))
+  beside(box)
+}
+
+function beside(box) {
+  // Show something next to the pointer, on the other side if there is no room
+  box.hidden = false
+  const {clientWidth, clientHeight} = $('view')
+  const past = pointer[0] + 18 + box.offsetWidth + 8 > clientWidth
+  const x = past ? Math.max(8, box.querySelector('u') ? pointer[0] - 18 - box.offsetWidth : clientWidth - box.offsetWidth - 8) :
+    pointer[0] + 18
+  const y = Math.max(8, Math.min(pointer[1] + 18, clientHeight - box.offsetHeight - 8))
+  box.spot = [x, y]
+  box.style.transform = `translate(${x}px, ${y}px)`
+}
+
+let queued = false
+function look() {
+  if (!queued) {
+    queued = true
+    requestAnimationFrame(() => {
+      queued = false
+      inspect().catch(() => { $('probe').hidden = true })
+    })
+  }
+}
+
+function interact() {
+  const canvas = $('scene')
+  let last = null
+  canvas.addEventListener('pointerdown', e => {
+    canvas.setPointerCapture(e.pointerId)
+    last = [e.clientX, e.clientY]
+    pointer = null
+    look()
+  })
+  canvas.addEventListener('pointermove', e => {
+    if (last && renderer.is2D) {
+      if (renderer.flat.frame) {
+        pan((e.clientX - last[0]) / upscale(), (e.clientY - last[1]) / upscale())
+      }
+      last = [e.clientX, e.clientY]
+      return
+    }
+    if (last) {
+      const {azimuth, elevation} = state.camera
+      turn(azimuth - (e.clientX - last[0]) * 0.45, elevation + (e.clientY - last[1]) * 0.45)
+      last = [e.clientX, e.clientY]
+      return
+    }
+    const box = canvas.getBoundingClientRect()
+    pointer = [e.clientX - box.left, e.clientY - box.top]
+    look()
+  })
+  const release = () => { last = null }
+  canvas.addEventListener('pointerup', release)
+  canvas.addEventListener('pointercancel', release)
+  canvas.addEventListener('pointerleave', () => {
+    pointer = null
+    look()
+  })
+  canvas.addEventListener('wheel', e => {
+    e.preventDefault()
+    const factor = Math.exp(e.deltaY * (e.ctrlKey ? 0.01 : 0.0015))
+    if (renderer.is2D) {
+      const box = canvas.getBoundingClientRect()
+      magnify(factor, (e.clientX - box.left) / upscale(), (e.clientY - box.top) / upscale())
+    } else {
+      zoom(factor)
+    }
+  }, {passive: false})
+  canvas.addEventListener('dblclick', () => {
+    // Show all of it again
+    if (renderer.is2D) {
+      show(null, null)
+    }
+  })
+  canvas.addEventListener('keydown', e => {
+    const turns = {ArrowLeft: [5, 0], ArrowRight: [-5, 0], ArrowUp: [0, 5], ArrowDown: [0, -5]}
+    if (renderer.is2D) {
+      const {left, top, w, h} = renderer.flat.frame
+      if (e.key in turns) {
+        e.preventDefault()
+        const [x, y] = turns[e.key]
+        pan(x * 6, y * 6)
+      } else if (['+', '=', '-'].includes(e.key)) {
+        magnify(e.key === '-' ? 1.1 : 1 / 1.1, left + w / 2, top + h / 2)
+      }
+      return
+    }
+    if (e.key in turns) {
+      e.preventDefault()
+      turn(state.camera.azimuth + turns[e.key][0], state.camera.elevation + turns[e.key][1])
+    } else if (['+', '=', '-'].includes(e.key)) {
+      zoom(e.key === '-' ? 1.1 : 1 / 1.1)
+    }
+  })
+  new ResizeObserver(redraw).observe($('view'))
+}
+
+function download(blob, name) {
+  const link = element('a', {href: URL.createObjectURL(blob), download: name})
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(link.href), 10000)
+}
+
+async function saveImage() {
+  // Ask where to save before creating anything, as browsers only allow asking right after a click
+
+  const create = async () => {
+    const image = await renderer.image()
+    redraw()
+    return image
+  }
+  const suggestion = `${fileName()}.png`
+  if (window.showSaveFilePicker) {
+    let file = null
+    try {
+      file = await window.showSaveFilePicker({
+        suggestedName: suggestion,
+        types: [{accept: {'image/png': ['.png']}}]
+      })
+    } catch (e) {
+      if (e.name === 'AbortError') {
+        return ''
+      }
+      // It is there, but not allowed, so ask for a name instead
+    }
+    if (file) {
+      const blob = await create()
+      const stream = await file.createWritable()
+      await stream.write(blob)
+      await stream.close()
+      return `Saved ${file.name}`
+    }
+  }
+
+  // Not all browsers let a page choose the folder
+  let name = window.prompt('Save image as', suggestion)?.trim()
+  if (!name) {
+    return ''
+  }
+  if (!name.toLowerCase().endsWith('.png')) {
+    name += '.png'
+  }
+  download(await create(), name)
+  return `Saving ${name}`
+}
+
+function fileName() {
+  const base = current ? baseName(current).replace(/\.json$/i, '') : state.title || `${state.space}-scene`
+  return base.toLowerCase().replace(/[^\w.-]+/g, '-')
+}
+
+function askForFile(question, suggestion) {
+  const folder = current ? current.slice(0, -baseName(current).length - 1) : info.folder
+  return window.prompt(`${question}\n\nUnless you include a folder, it is in ${folder}`, suggestion)?.trim()
+}
+
+async function save(name, overwrite) {
+  const scene = structuredClone(state)
+  let saved = await ask('/save', {scene, name, current, overwrite})
+  if (saved.exists) {
+    if (!window.confirm(`${saved.exists} already exists. Replace it?`)) {
+      return ''
+    }
+    saved = await ask('/save', {scene, name, current, overwrite: true})
+  }
+  original = essence(scene)
+  belongs(saved.path, saved.files)
+  remember()
+  return `Saved ${saved.file}`
+}
+
+function saveAs() {
+  const name = askForFile('Save scene as', current ? baseName(current) : `${fileName()}.json`)
+  return name ? save(name, false) : ''
+}
+
+async function open(name) {
+  // Go to another scene, or a new one if there is no name
+
+  if (essence(state) !== original &&
+      !window.confirm(`Discard the changes to ${current ? baseName(current) : 'this scene'}?`)) {
+    return
+  }
+  const wanted = name === '?' ? askForFile('Open', '') : name
+  if (name === '?') {
+    if (!wanted) {
+      return
+    }
+  }
+  const {scene, path, files} = wanted ? await ask('/open', {name: wanted, current}) : {path: ''}
+  const next = complete(scene || info.starter)
+  original = essence(next)
+  belongs(path, files)
+  await load(next)
+}
+
+function act(id, action) {
+  $(id).addEventListener('click', async () => {
+    try {
+      status(await action() || '')
+    } catch (e) {
+      status(e.message)
+    }
+  })
+}
+
+function setup() {
+  $('open').onchange = async e => {
+    try {
+      await open(e.target.value)
+    } catch (err) {
+      status(err.message)
+    }
+    // It may not have been opened after all
+    $('open').value = current
+  }
+  // This is about the screen, not the scene, so it is kept by the browser
+  try {
+    $('upscale').value = localStorage.getItem(UPSCALE) || ''
+  } catch { /* It may not be allowed to keep anything */ }
+  if ($('upscale').selectedIndex < 0) {
+    $('upscale').value = ''
+  }
+  $('upscale').onchange = e => {
+    try {
+      localStorage.setItem(UPSCALE, e.target.value)
+    } catch { /* Then it only lasts until the window is closed */ }
+    looking++
+    $('probe').hidden = true
+    redraw()
+  }
+  $('add').onchange = e => {
+    const type = e.target.value
+    e.target.value = ''
+    if (type) {
+      const fields = Object.entries(info.layers[type]).map(([n, f]) => [n, structuredClone(f.default)])
+      state.layers.push({type, visible: true, ...Object.fromEntries(fields)})
+      buildLayers()
+      refresh()
+    }
+  }
+  act('apply', () => load(JSON.parse($('json').value)))
+  act('save-image', saveImage)
+  act('save-scene', () => current ? save(current, true) : saveAs())
+  act('save-as', saveAs)
+  act('copy', async () => {
+    const text = JSON.stringify(state, null, 2)
+    await navigator.clipboard.writeText(
+      `coloraide-explorer render - -o ${fileName()}.png <<'SCENE'\n${text}\nSCENE\n`
+    )
+    return 'Copied a command that draws this scene'
+  })
+  interact()
+}
+
+async function start() {
+  info = await (await fetch('/info')).json()
+  renderer = new Renderer($('under'), $('scene'), $('over'))
+  if (new URLSearchParams(location.search).has('render')) {
+    await work()
+    return
+  }
+  setup()
+  // After a reload, carry on with the same file
+  let scene = null
+  let path = info.first
+  if (location.hash) {
+    try {
+      scene = JSON.parse(decodeURIComponent(location.hash.slice(1)))
+      path = history.state?.path || ''
+    } catch {
+      // Not one of ours
+    }
+  }
+  let opened = {path: ''}
+  let problem = ''
+  try {
+    opened = path ? await ask('/open', {name: path, current: ''}) : opened
+  } catch (e) {
+    problem = e.message
+  }
+  const source = complete(opened.scene || info.starter)
+  original = essence(source)
+  belongs(opened.path, opened.files)
+  try {
+    await load(scene || source)
+  } catch {
+    await load(source)
+  }
+  if (problem) {
+    status(problem)
+  }
+}
+
+start().catch(e => status(e.message))
