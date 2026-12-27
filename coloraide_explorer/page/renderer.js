@@ -197,6 +197,9 @@ const PICTURE = {
 // A cube split into tetrahedra around one of its diagonals
 const TETRAHEDRA = [[0, 1, 3, 7], [0, 3, 2, 7], [0, 2, 6, 7], [0, 6, 4, 7], [0, 4, 5, 7], [0, 5, 1, 7]]
 
+// Whether a gamut is filled in where it is cut
+export const faced = ({style, face}) => style === 'solid' || (style === 'wire' && face)
+
 export class Renderer {
   constructor(under, canvas, over) {
     // Labels that belong to the axes are underneath the model, and those that belong to colors are on top
@@ -767,7 +770,7 @@ export class Renderer {
 
   open(solid, cut) {
     // Close a solid where it has been cut, and outline it
-    const {cap, outline} = this.slice(solid, cut, solid.layer.style === 'solid')
+    const {cap, outline} = this.slice(solid, cut, faced(solid.layer))
     if (cap) {
       solid.capData = cap
       this.upload(solid.cap, cap)
@@ -1288,11 +1291,11 @@ export class Renderer {
         paint(s.cap, {clip: false, tint: tint(s), alpha: s.layer.opacity === 1 ? 1 : 0.5 + s.layer.opacity / 2, write: true})
       })
       gl.disable(gl.POLYGON_OFFSET_FILL)
-      if (this.solids.length > 1) {
-        this.bySize.filter(s => s.layer.style !== 'cloud' && !s.was).forEach(
-          s => paint(s.contour, {line: 1.5 * s.thick, clip: false, tint: ink})
-        )
-      }
+      // The face of a solid is enough when it is the only one, but wires don't have a face
+      const outlined = this.solids.length > 1 ? ['solid', 'wire'] : ['wire']
+      this.bySize.filter(s => outlined.includes(s.layer.style) && !s.was).forEach(
+        s => paint(s.contour, {line: 1.5 * s.thick, clip: false, tint: ink})
+      )
     }
 
     // What is plotted can be seen through solids, but only faintly
@@ -1465,11 +1468,12 @@ export class Renderer {
     }
     let from = null
     for (const s of this.solids) {
-      if (s.layer.style !== 'solid' || s.layer.opacity < 1) {
+      if (!faced(s.layer) || s.layer.opacity < 1) {
         continue
       }
       let last = best
-      const {faces} = s.topology
+      // Only the cut of a wire can have a face
+      const faces = s.layer.style === 'solid' ? s.topology.faces : []
       for (let i = 0; i < faces.length; i += 3) {
         test(s.position, 3, faces[i] * 3, faces[i + 1] * 3, faces[i + 2] * 3, true)
       }

@@ -70,6 +70,7 @@ LAYERS: dict[str, dict[str, Any]] = {
     'gamut': {
         'gamut': ('choice', 'srgb', 'gamuts'),
         'style': ('choice', 'solid', 'styles'),
+        'face': ('bool', False),
         'opacity': ('unit', 1),
         'color': ('shade', ''),
         'within': ('choice', '', 'limits'),
@@ -208,6 +209,8 @@ VIEWS = {
     'black-body': ['cie'],
     'temperature': ['cie'],
     'dominant-wavelength': ['cie'],
+    # In 2D, a wire with a face would be the same as a solid
+    'gamut.face': ['3d'],
     'gamut.within': ['3d', '2d'],
     'gamut.lightness': ['cie'],
     'gamut.luminance': ['cie'],

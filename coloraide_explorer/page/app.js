@@ -1,7 +1,7 @@
 // The window: controls that edit a scene, or, when asked to render, a page that nobody sees and that draws what it is given
 
 import {css} from '/common.js'
-import {Renderer} from '/renderer.js'
+import {Renderer, faced} from '/renderer.js'
 
 const $ = id => document.getElementById(id)
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v))
@@ -31,7 +31,7 @@ function model(scene, index) {
   // The inside of a solid is only of interest if something reveals it
 
   const layer = scene.layers[index]
-  const full = layer.style === 'cloud' || (layer.style === 'solid' && Boolean(scene.cut.channel))
+  const full = layer.style === 'cloud' || (faced(layer) && Boolean(scene.cut.channel))
   const key = [scene.space, layer.gamut, layer.within, scene.display, scene.fit, scene.detail, scene.filter.name && JSON.stringify(scene.filter)].join('|')
   const found = models.get(`${key}|true`) || models.get(`${key}|${full}`)
   if (found) {
@@ -482,7 +482,9 @@ function buildLayers() {
       refresh()
     }
     const fields = info.layers[layer.type]
-    const names = Object.keys(fields).filter(name => suits(`${layer.type}.${name}`))
+    const names = Object.keys(fields).filter(
+      name => suits(`${layer.type}.${name}`) && (name !== 'face' || layer.style === 'wire')
+    )
     return element(
       'div', {className: 'layer'},
       element('header', {}, visible, element('strong', {textContent: layer.type}), remove),
@@ -490,6 +492,12 @@ function buildLayers() {
         if (name === 'colors' && fields.weights) {
           // Every color has its own weight
           buildLayers()
+        } else if (name === 'style') {
+          // Only wires can go without a face, which comes after the style, so what is in use stays where it is
+          const inputs = () => [...$('layers').querySelectorAll('input, select')]
+          const at = inputs().indexOf(document.activeElement)
+          buildLayers()
+          inputs()[at]?.focus()
         }
         refresh({animate: !dragging, dragging})
       })),

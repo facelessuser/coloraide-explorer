@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0a5
+
+-   **NEW**: Add `face` to `gamut`, which fills in where a `wire` is cut in 3D.
+-   **FIX**: Outline where a gamut is cut when it is a `wire` and the only one.
+
 ## 0.1.0a4
 
 -   **NEW**: Add `--extras` to use ColorAide Extras, and `--color` to use any other Color object and what it registers.

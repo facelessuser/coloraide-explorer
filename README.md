@@ -124,6 +124,8 @@ A scene is JSON, and anything that is left out gets a default. The window shows 
 - `path`, on `gamut-map`, goes on from where ray tracing ends up until there is no chroma left, which shows the lightness
   that `adaptive` aims for. Other methods, and colors that need no rays, only have a line to where they end up.
 - `within`, on `gamut`, brings a solid into another gamut, in 3D and 2D. Only what is outside of it moves.
+- `face`, on a `gamut` that is a `wire`, fills in where it is cut in 3D, like that of a `solid`. Without it, there is only an
+  outline.
 - `delta-e` draws lines through everything that is just as different from a color, according to `method`. See
   [below](#equal-differences).
 - `options`, on the layers that have it, is passed on to ColorAide as is.

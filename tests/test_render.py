@@ -36,6 +36,10 @@ SCENES = {
     'light': {'layers': [GAMUT], 'theme': 'light'},
     'empty': {},
     'cut': {'layers': [GAMUT], 'cut': {'channel': 'h', 'at': 30}},
+    'cut-wire': {'space': 'oklab', 'layers': [{**GAMUT, 'style': 'wire'}], 'cut': {'channel': 'l', 'at': 0.6}},
+    'cut-face': {
+        'space': 'oklab', 'layers': [{**GAMUT, 'style': 'wire', 'face': True}], 'cut': {'channel': 'l', 'at': 0.6}
+    },
     'cloud': {'layers': [{'type': 'gamut', 'style': 'cloud'}]},
     'slice': SLICE,
     'slice-filter': {**SLICE, 'filter': {'name': 'grayscale'}},
@@ -108,6 +112,19 @@ class TestRender(unittest.TestCase):
         self.assertEqual(self.images['large'].getpixel((2, 2)), (102, 51, 153))
         self.assertLess(max(self.images['solid'].getpixel((2, 2))), 80)
         self.assertGreater(min(self.images['light'].getpixel((2, 2))), 170)
+
+    def test_cut_wire(self):
+        """Test that a cut through wires is outlined, as there is nothing else to show where it is."""
+
+        def ink(r, g, b):
+            return min(r, g, b) > 200
+
+        self.assertGreater(self.share('cut-wire', ink), self.share('empty', ink) + 0.001)
+
+    def test_cut_face(self):
+        """Test that wires can have a face where they are cut."""
+
+        self.assertGreater(self.share('cut-face', self.vivid), self.share('cut-wire', self.vivid) * 2)
 
     def test_solid(self):
         """Test that a gamut has all kinds of colors, and that there are none without it."""
