@@ -9,13 +9,14 @@ import json
 import math
 from array import array
 from functools import lru_cache
-from itertools import combinations, cycle, pairwise
+from itertools import combinations, cycle, pairwise, product
 from typing import Any
 from coloraide import algebra as alg
 from coloraide import harmonies, util
 from coloraide.cmfs import CIE_1931_2DEG
 from coloraide.gamut import pointer
 from coloraide.spaces import HSLish, HSVish, HWBish, Labish, LChish, Luminant, Prism, RGBish
+from coloraide.spaces.prismatic import Prismatic
 from coloraide.spectrum import wavelength_to_color
 from .color import Color
 from . import chromaticity, contours, curves, filters, trace
@@ -51,6 +52,8 @@ PLANE = {
     'polar': ('bool', True),
     'opposite': ('bool', False),
     'even': ('bool', False),
+    # The channel that is held as well, and its value, if there are four that don't depend on each other
+    'fixed': ('options', {}),
     'x': ('range', None),
     'y': ('range', None)
 }
@@ -93,7 +96,7 @@ LAYERS: dict[str, dict[str, Any]] = {
     },
     'interpolate': {
         'colors': ('colors', ['blue', 'yellow']),
-        'space': ('choice', 'oklab', 'spaces'),
+        'space': ('choice', 'oklab', 'any-space'),
         'method': ('choice', 'linear', 'interpolations'),
         'hue': ('choice', 'shorter', 'hues'),
         'easing': ('easing', ''),
@@ -104,7 +107,7 @@ LAYERS: dict[str, dict[str, Any]] = {
     'mix': {
         'colors': ('colors', ['orange', 'purple', 'white']),
         'weights': ('weights', [3, 2, 1]),
-        'space': ('choice', 'oklab', 'spaces'),
+        'space': ('choice', 'oklab', 'any-space'),
         'method': ('choice', 'linear', 'interpolations'),
         'hue': ('choice', 'shorter', 'hues'),
         'pairs': ('bool', True),
@@ -114,14 +117,14 @@ LAYERS: dict[str, dict[str, Any]] = {
     'average': {
         'colors': ('colors', ['red', 'yellow', 'blue']),
         'weights': ('weights', []),
-        'space': ('choice', 'oklab', 'spaces'),
+        'space': ('choice', 'oklab', 'any-space'),
         'options': ('options', {}),
         'labels': ('bool', False),
     },
     'harmony': {
         'color': ('text', 'orange'),
         'name': ('choice', 'triad', 'harmonies'),
-        'space': ('choice', 'oklch', 'spaces'),
+        'space': ('choice', 'oklch', 'solid-spaces'),
         'within': ('choice', '', 'limits'),
         'spokes': ('bool', False),
         'options': ('options', {}),
@@ -138,7 +141,7 @@ LAYERS: dict[str, dict[str, Any]] = {
     },
     'gamut-sweep': {
         'color': ('text', 'oklch(70% 0.25 0)'),
-        'space': ('choice', 'oklch', 'spaces'),
+        'space': ('choice', 'oklch', 'any-space'),
         'channel': ('text', 'h'),
         'range': ('range', None),
         'gamut': ('choice', 'srgb', 'gamuts'),
@@ -273,6 +276,16 @@ def layout(name):
 
     known = Color.CS_MAP[name]
     cs: Any = known
+    if len(cs.CHANNELS) == 4:
+        # There is no way to show all of it, but there are slices, which are arranged by what they hold. See `laid`.
+        names = [str(c) for c in cs.channels[:-1]]
+        return {
+            # Either one channel is what the others leave of 1, or they have nothing to do with each other
+            'flat': 'sum' if isinstance(known, Prismatic) else 'free',
+            'kind': 'rect', 'order': [*range(4)], 'names': names, 'turn': 360, 'cuts': {},
+            'slices': dict.fromkeys(names if isinstance(known, Prismatic) else reversed(names), 2), 'shell': False,
+            'limits': {n: [c.low, c.high] for n, c in zip(names, cs.channels)}
+        }
     if isinstance(known, LChish):
         light, radius, hue = cs.indexes()
         kind, order = 'polar', [hue, radius, light]
@@ -313,11 +326,13 @@ def layout(name):
     }
 
 
-SPACES = {name: layout(name) for name, cs in sorted(Color.CS_MAP.items()) if len(cs.CHANNELS) == 3}
+SPACES = {name: layout(name) for name, cs in sorted(Color.CS_MAP.items()) if len(cs.CHANNELS) in (3, 4)}
 
 CHOICES = {
     'views': [*TITLES],
     'spaces': [*SPACES],
+    'solid-spaces': [n for n, lay in SPACES.items() if 'flat' not in lay],
+    'any-space': sorted(Color.CS_MAP),
     'gamuts': [
         *(
             name for name in SPACES
@@ -439,6 +454,10 @@ def normalize(scene):
     if result['camera']['focus']:
         parse(result['camera']['focus'])
 
+    space, lay = result['space'], SPACES[result['space']]
+    if result['view'] == '3d' and 'flat' in lay:
+        raise SceneError(f"Scene: {space} has too many channels for 3D, but it can be shown in 2D and in charts")
+
     cut = result['cut'] = check('Cut', scene.get('cut', {}), CUT)
     cuts = SPACES[result['space']]['cuts' if result['view'] == '3d' else 'slices']
     if cut['channel'] and cut['channel'] not in cuts:
@@ -449,7 +468,17 @@ def normalize(scene):
     if result['view'] == '2d' and not cut['channel']:
         # There is always something to lay flat
         cut['channel'] = next(iter(cuts))
-    result['plane'] = check('Plane', scene.get('plane', {}), PLANE)
+    plane = result['plane'] = check('Plane', scene.get('plane', {}), PLANE)
+    if result['view'] == '2d':
+        free = [n for n in lay['names'] if n != cut['channel']] if lay.get('flat') == 'free' else []
+        fixed = plane['fixed']
+        if len(fixed) > 1 or any(n not in free or not is_number(v) for n, v in fixed.items()):
+            raise SceneError(
+                f"Plane: 'fixed' should be one of {', '.join(free)}, and its value" if free else
+                f"Plane: {space} has nothing that can be 'fixed'"
+            )
+        if free and not fixed:
+            plane['fixed'] = {free[-1]: 0}
     result['diagram'] = check('Diagram', scene.get('diagram', {}), DIAGRAM)
     result['filter'] = check('Filter', scene.get('filter', {}), FILTER)
     try:
@@ -471,8 +500,8 @@ def normalize(scene):
         if kind == 'slice':
             cuts = SPACES[result['space']]['cuts']
             # The first is across what goes up, such as lightness
-            checked['channel'] = channel = checked['channel'] or next(iter(cuts))
-            if channel not in cuts:
+            checked['channel'] = channel = checked['channel'] or next(iter(cuts), '')
+            if cuts and channel not in cuts:
                 raise SceneError(
                     f"Layer {i} (slice): {result['space']} cannot be cut along '{channel}', only: {', '.join(cuts)}"
                 )
@@ -537,10 +566,46 @@ def parse(text):
         raise SceneError(f"'{text}' is not a recognized color") from e
 
 
-def place(color, space):
-    """Get the position of a color, treating polar spaces as cylinders."""
+@lru_cache(maxsize=64)
+def lay_flat(space, held, other, value):
+    """Arrange the slice of a space with four channels, `other` being held at a value as well if it can be."""
 
     lay = SPACES[space]
+    names = lay['names']
+    if lay['flat'] == 'sum':
+        light, first, second, third = names
+        # Any two of them will do, as long as what is held is one of them
+        shown = [first, third if held == third else second, light]
+        rest = next(n for n in names if n not in shown)
+    else:
+        shown, rest = [*(n for n in names if n not in (held, other)), held], other
+    slices = {n: i for i, n in enumerate(shown)}
+    return {
+        **lay, 'order': [names.index(n) for n in shown], 'names': shown, 'cuts': slices, 'slices': slices,
+        'all': names, 'rest': names.index(rest), 'fixed': value
+    }
+
+
+def laid(scene):
+    """Get how the space of a scene is arranged, which depends on the slice if it has too many channels."""
+
+    lay = scene.get('lay') or SPACES[scene['space']]
+    if 'flat' not in lay or 'rest' in lay:
+        return lay
+    held, other, value = scene['cut']['channel'], '', None
+    if lay['flat'] == 'free':
+        (other, value), = scene['plane']['fixed'].items()
+        through = aim(scene)
+        if through:
+            # A slice only goes through a color if everything that it holds does
+            value = parse(through).convert(scene['space']).coords(nans=False)[lay['names'].index(other)]
+    return lay_flat(scene['space'], held, other, value)
+
+
+def place(color, space, lay=None):
+    """Get the position of a color, treating polar spaces as cylinders."""
+
+    lay = lay or SPACES[space]
     coords = color.convert(space, norm=False).coords(nans=False)
     x, y, z = (coords[i] for i in lay['order'])
     if lay['kind'] == 'polar':
@@ -549,36 +614,47 @@ def place(color, space):
     return [x, y, z]
 
 
-def unplace(position, space):
+def unplace(position, space, lay=None):
     """Get the color at a position."""
 
-    lay = SPACES[space]
+    lay = lay or SPACES[space]
     x, y, z = position
     if lay['kind'] == 'polar':
         x, y = (math.atan2(y, x) % math.tau) / math.tau * lay['turn'], math.hypot(x, y)
-    coords = [0.0] * 3
+    coords = [0.0] * len(Color.CS_MAP[space].CHANNELS)
     for i, v in zip(lay['order'], (x, y, z)):
         coords[i] = v
+    if 'rest' in lay:
+        coords[lay['rest']] = 1 - x - y if lay['fixed'] is None else lay['fixed']
     return Color(space, coords)
 
 
-def locate(scene):
-    """Get where the cut has to be to go through the color it was given."""
+def aim(scene):
+    """Get the color that the cut has to go through, if any."""
 
-    channel, through = scene['cut']['channel'], scene['cut']['through']
+    through = scene['cut']['through']
     if not through and scene['cut']['at'] is None and scene['view'] == '2d':
         # Differences are from a color, so without being told otherwise, that is what to look at
         layers = [la for la in scene['layers'] if la['visible'] and la['type'] == 'delta-e']
         # Those that are not a color are reported by their layer
         through = next((c for la in layers for c in la['colors'] if Color.match(c.strip(), fullmatch=True)), '')
-    return reach(channel, through, scene['space']) if channel and through else None
+    return through
 
 
-def reach(channel, through, space):
+def locate(scene):
+    """Get where the cut has to be to go through the color it was given."""
+
+    channel, through = scene['cut']['channel'], aim(scene)
+    if not channel or not through or scene['view'] not in ('3d', '2d'):
+        return None
+    return reach(channel, through, scene['space'], laid(scene))
+
+
+def reach(channel, through, space, lay=None):
     """Get where a cut along a channel goes through a color."""
 
-    lay = SPACES[space]
-    position = place(parse(through), space)
+    lay = lay or SPACES[space]
+    position = place(parse(through), space, lay)
     axis = lay['slices'][channel]
     if axis < 0:
         return (math.atan2(position[1], position[0]) % math.tau) / math.tau * lay['turn']
@@ -612,7 +688,7 @@ def point(color, scene):
 
     if scene.get('view') == 'cie':
         return spot(color.xy(), scene, show(color, scene))
-    return [*place(color, scene['space']), *show(color, scene)]
+    return [*place(color, scene['space'], laid(scene)), *show(color, scene)]
 
 
 def spot(xy, scene, rgb=None):
@@ -641,10 +717,10 @@ def describe(color, scene):
     return {'text': color.to_string(fit=False, precision=4), 'rgb': show(color, scene)}
 
 
-def probe(space, position):
+def probe(space, position, lay=None):
     """Describe the color at a position."""
 
-    c = unplace(position, space)
+    c = unplace(position, space, lay)
     s = c.convert('srgb')
     second = s.to_string(hex=True) if s.in_gamut(tolerance=0.001) else 'outside srgb'
     return f'{c.to_string(fit=False, precision=4)}\n{second}'
@@ -715,9 +791,17 @@ def sample(options, start, stop):
     space, gamut, full, within = options['space'], options['gamut'], options['full'], options.get('within')
     shell = SPACES[space]['shell']
     nothing = [math.nan] * 6
+    lay = laid(options)
+    whole = lay.get('flat') == 'free'
+    bounds = [Color.CS_MAP[space].channels[i] for i in lay['order']]
 
     def resolve(h, r, l):
         r = max(r / radii, 1e-4) if shell else r / radii
+        if whole:
+            # Channels that have nothing to do with each other form a cube, whatever the gamut
+            cube = Color.CS_MAP['hsl'].to_base([h / hues * 360, r, alg.clamp(l / lights, EPS, 1 - EPS)])
+            spot = [alg.lerp(c.low, c.high, v) for c, v in zip(bounds, cube)]
+            return point(unplace(spot, space, lay), options)
         try:
             color = seed(gamut, h / hues, r, l / lights, hues)
             if within in Color.GAMUT_MAP:
@@ -773,11 +857,22 @@ def shade(layer, name, scene):
     return colors.get(scene['theme'])
 
 
+@lru_cache(maxsize=64)
+def holds(gamut, space):
+    """Check if a gamut has everything that the channels of a space can make."""
+
+    ends = [(c.low, c.high) for c in Color.CS_MAP[space].channels[:-1]]
+    return all(Color(space, corner).in_gamut(gamut, tolerance=1e-4) for corner in product(*ends))
+
+
 def plot_gamut(layer, scene):
     """Solids are sampled separately, all that is needed is their color, if they were given one."""
 
     tint = shade(layer, 'color', scene)
     if scene['view'] != 'cie':
+        for name in (layer['gamut'], layer['within']):
+            if name and SPACES[scene['space']].get('flat') == 'free' and not holds(name, scene['space']):
+                raise SceneError(f"Only gamuts that have all of {scene['space']} can be shown in it, not {name}")
         return {'tint': tint}
     diagram = scene['diagram']
     looks = diagram['chromaticity'], chromaticity.WHITES[diagram['white']], scene['display']
@@ -1202,7 +1297,7 @@ def graph(plots, scene):
                 'name': str(c), 'turn': c.high if i == hue else None, 'least': (c.high - c.low) * 0.05, 'range': None
             } for i, c in enumerate(cs.channels)
         ]
-        if all(v == 1 for p in plots for c in p.get('curves', []) if c['panel'] == 3 for v in c['y']):
+        if all(v == 1 for p in plots for c in p.get('curves', []) if c['panel'] == len(panels) - 1 for v in c['y']):
             panels.pop()
         away = any(any(s['outside']) for p in plots for s in p.get('strips', []))
         result.update(
@@ -1400,13 +1495,13 @@ def flatten(color, scene):
 
         return [x, y], [1.0, 1.0], lambda x, y: spot((x, y), scene, [0.5] * 3)[:3], find, chromaticity.visible
 
-    space, lay = scene['space'], SPACES[scene['space']]
+    space, lay = scene['space'], laid(scene)
     axis, at = lay['slices'][scene['cut']['channel']], locate(scene)
     if at is None:
         at = scene['cut']['at'] or 0.0
     channels = [Color.CS_MAP[space].channels[i] for i in lay['order']]
     spans = [max(abs(c.low), abs(c.high)) * 3 for c in channels]
-    x, y, z = place(color, space)
+    x, y, z = place(color, space, lay)
     polar = lay['kind'] == 'polar'
     # Nothing is darker than black
     low = -math.inf if lay['kind'] == 'rect' else channels[2].low
@@ -1444,7 +1539,7 @@ def flatten(color, scene):
             return k != 2 or v >= low
 
     def get(u, v):
-        return unplace(where(u, v), space)
+        return unplace(where(u, v), space, lay)
 
     def real(u, v):
         # Differences can hardly grow anymore far out, so contours may go on well past any color that can be seen
@@ -1521,9 +1616,9 @@ def plot_delta_e(layer, scene):
 def height(point, scene):
     """Get how far up a position on a slice is shown."""
 
-    lay = SPACES[scene['space']]
     if scene['view'] == 'cie':
         return point[1]
+    lay = laid(scene)
     axis = lay['slices'][scene['cut']['channel']]
     if axis == 2:
         return math.hypot(*point[:2]) if lay['kind'] == 'polar' and not scene['plane']['polar'] else point[1]
@@ -1548,7 +1643,7 @@ def plot_spectral_locus(layer, scene):
     points = []
     for c in colors:
         rgb = c.convert('srgb').fit('srgb-linear', method='scale', max_saturation=True).convert(scene['display'])
-        points.append([*place(c, space), *(alg.clamp(v, 0.0, 1.0) for v in rgb.coords(nans=False))])
+        points.append([*place(c, space, laid(scene)), *(alg.clamp(v, 0.0, 1.0) for v in rgb.coords(nans=False))])
     return {'lines': [{'points': points, 'width': 5, 'plain': False}]}
 
 
@@ -1748,7 +1843,8 @@ def plot(scene):
         'chart': graph(plots, scene) if scene['view'] in CHARTS else None,
         'background': background,
         'at': locate(scene),
-        'focus': place(parse(focus), scene['space']) if focus else None
+        'layout': laid(scene) if scene['view'] == '2d' else None,
+        'focus': place(parse(focus), scene['space']) if focus and scene['view'] == '3d' else None
     }
 
 

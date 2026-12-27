@@ -27,12 +27,12 @@ let renderer = null
 
 const models = new Map()
 
-function model(scene, index) {
+function model(scene, index, layout) {
   // The inside of a solid is only of interest if something reveals it
 
   const layer = scene.layers[index]
   const full = layer.type === 'slice' || layer.style === 'cloud' || (faced(layer) && Boolean(scene.cut.channel))
-  const key = [scene.space, layer.gamut, layer.within, scene.display, scene.fit, scene.detail, scene.filter.name && JSON.stringify(scene.filter)].join('|')
+  const key = [scene.space, layer.gamut, layer.within, scene.display, scene.fit, scene.detail, scene.filter.name && JSON.stringify(scene.filter), layout.flat && [layout.order, layout.fixed]].join('|')
   const found = models.get(`${key}|true`) || models.get(`${key}|${full}`)
   if (found) {
     return found
@@ -67,19 +67,19 @@ async function prepare(raw) {
 
   const plotted = await ask('/plot', raw)
   const {scene, plots} = plotted
+  // A CIE diagram has nothing to cut, and neither has a chart
+  const layout = plotted.diagram || plotted.chart ?
+    {kind: 'rect', order: [0, 1, 2], names: plotted.diagram?.axes || ['x', 'y', 'z'], turn: 360, cuts: {}, slices: {}, shell: false} :
+    plotted.layout || info.spaces[scene.space]
   const shapes = await Promise.all(scene.layers.map(
     (layer, i) => {
       const shaped = layer.type === 'gamut' ? !plotted.diagram && !plotted.chart : plots[i].slice
-      return shaped && layer.visible && !plots[i].error ? model(scene, i) : null
+      return shaped && layer.visible && !plots[i].error ? model(scene, i, layout) : null
     }
   ))
   if (plotted.at !== null) {
     scene.cut.at = plotted.at
   }
-  // A CIE diagram has nothing to cut, and neither has a chart
-  const layout = plotted.diagram || plotted.chart ?
-    {kind: 'rect', order: [0, 1, 2], names: plotted.diagram?.axes || ['x', 'y', 'z'], turn: 360, cuts: {}, slices: {}, shell: false} :
-    info.spaces[scene.space]
   return {...plotted, models: shapes, layout, detail: info.detail[scene.detail]}
 }
 
@@ -351,7 +351,9 @@ function widget(name, {kind, choices}, target, apply) {
   }
   if (choices) {
     const several = kind === 'choices'
-    const select = element('select', {multiple: several}, ...info.choices[choices].map(c => {
+    // There is no room for more than three channels in 3D
+    const fits = c => choices !== 'spaces' || state.view !== '3d' || !info.spaces[c].flat
+    const select = element('select', {multiple: several}, ...info.choices[choices].filter(fits).map(c => {
       // There are no points on a slice, it is just filled in
       return new Option(choices === 'styles' && c === 'cloud' && state.view !== '3d' ? 'fill' : choices === 'filters' && !c ? 'none' : c, c)
     }))
@@ -568,7 +570,10 @@ function buildLayers() {
 
 function cutRange(channel = state.cut.channel) {
   // The values that a cut can be moved through
-  const {turn: whole, slices, kind} = info.spaces[state.space]
+  const {turn: whole, slices, kind, flat, limits} = info.spaces[state.space]
+  if (flat) {
+    return limits[channel] || [0, 1]
+  }
   const d = slices[channel]
   const {fit} = renderer
   if (fit && kind === 'polar' && d === 1) {
@@ -609,6 +614,57 @@ function buildAxes() {
   }))
 }
 
+function holdAnother(free, limits, release) {
+  // The controls for what a slice has to hold as well if there are four channels
+
+  const {cut, plane} = state
+  const {layout} = renderer
+  const [[name, own]] = Object.entries(plane.fixed)
+  const follows = layout?.flat && (cut.through || cut.at === null) && layout.all[layout.rest] === name
+  const value = follows ? layout.fixed : own
+  const [min, max] = limits[name]
+  const select = element('select', {id: 'cut-other'}, ...free.map(n => new Option(n, n)))
+  select.value = name
+  select.onchange = () => {
+    plane.fixed = {[select.value]: 0}
+    plane.x = plane.y = null
+    refresh()
+    buildCut()
+  }
+  const number = element('input', {type: 'number', step: 'any', value: Number(value.toPrecision(4)), id: 'cut-fixed'})
+  const range = element('input', {
+    type: 'range',
+    className: 'wide',
+    min,
+    max,
+    step: (max - min) / 100,
+    value,
+    ariaLabel: `Position of ${name}`
+  })
+  const move = (v, dragging) => {
+    release()
+    plane.fixed = {[name]: v}
+    refresh({dragging})
+  }
+  range.oninput = () => {
+    number.value = Number(range.value)
+    move(Number(range.value), true)
+  }
+  number.onchange = () => {
+    if (number.value !== '') {
+      range.value = number.value
+      move(Number(number.value), false)
+    }
+  }
+  return [
+    element('label', {htmlFor: 'cut-other', textContent: 'Also hold'}),
+    select,
+    element('label', {htmlFor: 'cut-fixed', textContent: 'At'}),
+    number,
+    range
+  ]
+}
+
 function buildCut() {
   if (state.view in info.charts) {
     buildAxes()
@@ -622,12 +678,16 @@ function buildCut() {
   const flat = state.view === '2d'
   $('cut-title').textContent = flat ? 'Slice' : 'Cut open'
   const {cuts, slices, names, kind: arranged} = info.spaces[state.space]
-  const others = n => slices[n] < 0 ?
+  const {flat: extra, limits} = info.spaces[state.space]
+  const free = extra === 'free' ? names.filter(n => n !== cut.channel) : []
+  // One of four channels is what the others leave, and which one that is depends on what is held
+  const pair = n => n === names[0] ? names.slice(1, 3) : [names[n === names[1] ? 2 : 1], names[0]]
+  const others = n => extra ? pair(n).join(', ') : slices[n] < 0 ?
     `${arranged === 'polar' ? names[1] : 'chroma'}, ${names[2]}` :
     names.filter(name => name !== n).join(', ')
   const select = element(
     'select', {id: 'cut-channel'},
-    ...flat ? Object.keys(slices).map(n => new Option(`${n} (shows ${others(n)})`, n)) : [
+    ...flat ? Object.keys(slices).map(n => new Option(extra === 'free' ? n : `${n} (shows ${others(n)})`, n)) : [
       new Option('Leave whole', ''),
       ...Object.entries(cuts).map(crossing)
     ]
@@ -637,6 +697,10 @@ function buildCut() {
     cut.channel = select.value
     cut.at = null
     plane.x = plane.y = null
+    if (cut.channel in plane.fixed) {
+      plane.fixed = {}
+    }
+    fillSlices(state)
     refresh()
     buildCut()
     faceCut()
@@ -650,7 +714,15 @@ function buildCut() {
     const value = at === null ? hue ? 0 : (lo + hi) / 2 : at
     const range = element('input', {type: 'range', min: lo, max: hi, step, value, ariaLabel: 'Position of the cut'})
     const number = element('input', {type: 'number', step: 'any', value: Number(value.toPrecision(4)), id: 'cut-at'})
+    const pin = () => {
+      // What followed a color stays where that color was
+      const {layout} = renderer
+      if (free.length && layout?.flat && (cut.through || cut.at === null)) {
+        plane.fixed = {[layout.all[layout.rest]]: layout.fixed}
+      }
+    }
     const move = v => {
+      pin()
       const turned = hue ? (v - (renderer.scene.cut.at || 0)) / info.spaces[state.space].turn * 360 : 0
       cut.at = v
       // It no longer follows a color
@@ -698,6 +770,13 @@ function buildCut() {
       })
     })
     parts.push(element('label', {htmlFor: 'cut-at', textContent: 'At'}), number, range, label, through)
+    if (free.length) {
+      parts.push(...holdAnother(free, limits, () => {
+        // It no longer follows a color either
+        cut.at ??= renderer.scene.cut.at
+        cut.through = through.value = ''
+      }))
+    }
     if (flat) {
       const {kind} = info.spaces[state.space]
       // Only offer what makes a difference
@@ -761,8 +840,13 @@ function fillSlices(scene) {
   }
   // And one that is a layer is always across something
   scene.layers.filter(l => l.type === 'slice' && !l.channel).forEach(l => {
-    [l.channel] = Object.keys(info.spaces[scene.space].cuts)
+    l.channel = Object.keys(info.spaces[scene.space].cuts)[0] || ''
   })
+  // With four channels, one isn't enough
+  const {flat, names} = info.spaces[scene.space]
+  if (flat === 'free' && scene.view === '2d' && !Object.keys(scene.plane.fixed).length) {
+    scene.plane.fixed = {[names.filter(n => n !== scene.cut.channel).at(-1)]: 0}
+  }
   return scene
 }
 
@@ -774,25 +858,35 @@ function moved() {
   redraw()
 }
 
+function leaveSpace() {
+  // Values of one space mean nothing in another
+  state.cut.at = null
+  state.plane.x = state.plane.y = null
+  state.plane.fixed = {}
+  state.layers.filter(l => l.type === 'slice').forEach(l => {
+    l.at = null
+    if (!(l.channel in info.spaces[state.space].cuts)) {
+      l.channel = ''
+    }
+  })
+}
+
 function build() {
   // Create all the controls
 
   // Where colors are in a CIE diagram has nothing to do with the space, and neither has reflectance
   const names = ['title', 'view', ...['cie', 'reflectance', 'easing'].includes(state.view) ? [] : ['space'], 'theme']
   $('basics').replaceChildren(...controls(state, info.fields, names, name => {
+    if (name === 'view' && state.view === '3d' && info.spaces[state.space].flat) {
+      state.space = info.fields.space.default
+      leaveSpace()
+    }
     if (name === 'space') {
       // Channels differ from one space to the next
       if (!(state.cut.channel in info.spaces[state.space][state.view === '2d' ? 'slices' : 'cuts'])) {
         state.cut.channel = ''
       }
-      state.cut.at = null
-      state.plane.x = state.plane.y = null
-      state.layers.filter(l => l.type === 'slice').forEach(l => {
-        l.at = null
-        if (!(l.channel in info.spaces[state.space].cuts)) {
-          l.channel = ''
-        }
-      })
+      leaveSpace()
       fillSlices(state)
       buildLayers()
       buildCut()
@@ -1033,6 +1127,7 @@ async function inspect() {
   }
   const {text, rgb} = await ask('/probe', {
     space: state.space,
+    layout: renderer.layout.flat && renderer.layout,
     point: found.point,
     light: found.light,
     white: state.diagram.white,

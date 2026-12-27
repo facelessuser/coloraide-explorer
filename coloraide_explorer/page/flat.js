@@ -114,8 +114,14 @@ export class Flat {
     const p = [0, 0, 0]
     p[from[0]] = u * k
     p[from[1]] = v * k
-    p[d] = this.level()
+    p[d] = this.held()
     return p
+  }
+
+  held() {
+    // The same, without staying inside, as there channels end at values that matter, such as no ink at all
+    const {renderer: {fit, layout, scene: {cut: {at}}}, way: {d}} = this
+    return layout.flat && at !== null ? clamp(at, fit.lo[d], fit.hi[d]) : this.level()
   }
 
   level() {
@@ -719,11 +725,14 @@ export class Flat {
 
     // The value that everything here shares
     const {channel} = scene.cut
-    const value = this.level()
+    const value = way.chart ? this.level() : this.held()
     // Only enough digits to read, unless it is a simple part of a turn
     const short = Number(value.toPrecision(4))
     const level = way.d < 0 ? angle(angle(value, turn).includes('π') ? value : short, turn) : tidy(short)
-    const about = way.chart ? renderer.diagram.name : `${channel} = ${level}`
+    // Colors of a space with four channels have two of them in common, unless one is what the others leave
+    const {flat, all, rest, fixed} = renderer.layout
+    const also = flat === 'free' ? `, ${all[rest]} = ${tidy(Number(fixed.toPrecision(4)))}` : ''
+    const about = way.chart ? renderer.diagram.name : `${channel} = ${level}${also}`
     write(about, [24, scene.title ? 58 : 34], 'left')
 
     pen.save()

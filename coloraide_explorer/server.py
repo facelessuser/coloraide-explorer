@@ -269,6 +269,8 @@ class Handler(BaseHTTPRequestHandler):
             layer = scene['layers'][data['layer']]
             options = {k: scene[k] for k in ('space', 'display', 'fit', 'detail', 'filter')}
             options.update(gamut=layer['gamut'], within=layer['within'], full=bool(data['full']))
+            if scene['view'] == '2d':
+                options['lay'] = scenes.laid(scene)
             self.respond(server.models.get(options), 'application/octet-stream')
         elif path == '/probe':
             if data.get('light'):
@@ -281,7 +283,7 @@ class Handler(BaseHTTPRequestHandler):
                     'rgb': filters.look(rgb, data['display'], data['filter'])
                 })
             else:
-                self.respond({'text': scenes.probe(data['space'], data['point'])})
+                self.respond({'text': scenes.probe(data['space'], data['point'], data.get('layout'))})
         elif path == '/open':
             self.respond(server.files.open(data['name'], data['current']))
         elif path == '/save':

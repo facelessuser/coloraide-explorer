@@ -157,6 +157,11 @@ filled in, without a border, so the window calls it `fill`.
   with hue along the bottom and chroma, or saturation, going up. Holding chroma shows hue and lightness.
 - `plane.opposite` adds the other side of a slice through hue.
 - `plane.even` stretches a color wheel so that the first gamut reaches the edge for every hue.
+- Spaces with four channels, such as CMYK and Prismatic, have too many for 3D, but work in 2D, in charts, and as the `space`
+  of layers. A slice of CMYK holds two channels: the one of `cut`, and the one in `plane.fixed`, such as `{"y": 0.5}`. If
+  left out, it is the last of the others, at 0. With `through`, both of them are those of the color. Only gamuts that have
+  every mix of inks can be shown, all of which look the same.
+- The red, green, and blue of Prismatic always add up to 1, so holding one channel is enough.
 - `plane.x` and `plane.y` are the range to show, everything if `null`. In the window, drag to move, scroll to zoom, and
   double-click to see everything again.
 - Paths are drawn in white, or black in the light theme, as they would disappear in front of their own colors. `steps`, on

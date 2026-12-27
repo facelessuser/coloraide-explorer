@@ -182,7 +182,7 @@ class TestSpaces(util.Case):
         """Test getting the color that is at the position of another, in every space."""
 
         color = Color('color(srgb 0.2 0.5 0.7)')
-        for space in scene.SPACES:
+        for space in scene.CHOICES['solid-spaces']:
             with self.subTest(space=space):
                 back = scene.unplace(scene.place(color, space), space)
                 self.assertClose(back.convert('srgb').coords(), color.coords(), 1e-4)
@@ -194,6 +194,102 @@ class TestSpaces(util.Case):
             scene.probe('oklch', scene.place(Color('red'), 'oklch')), 'oklch(0.628 0.2577 29.23)\n#ff0000'
         )
         self.assertIn('outside srgb', scene.probe('oklch', [0.4, 0, 0.7]))
+
+
+class TestFourChannels(util.Case):
+    """Test spaces that have too many channels for 3D."""
+
+    def slice(self, space, channel='', layers=({'type': 'gamut'},), at=None, through='', **plane):
+        """Plot a slice."""
+
+        cut = {'channel': channel, 'at': at, 'through': through}
+        return self.plot(*layers, view='2d', space=space, cut=cut, plane=plane)
+
+    def test_views(self):
+        """Test that they are allowed everywhere but in 3D."""
+
+        for space in ('cmyk', 'prismatic'):
+            self.fails(f'{space} has too many channels for 3D', {'space': space})
+            for view in scene.CHOICES['views']:
+                if view != '3d':
+                    with self.subTest(space=space, view=view):
+                        json.dumps(self.plot(space=space, view=view), allow_nan=False)
+            # What layers use has nothing to do with what is shown
+            for name in ('interpolate', 'mix', 'average'):
+                self.assertTrue(self.plot({'type': name, 'space': space})['plots'][0]['marks'])
+
+    def test_channels(self):
+        """Test that charts have every channel, and alpha only if something is transparent."""
+
+        def names(*colors):
+            chart = self.plot({'type': 'interpolate', 'colors': [*colors]}, view='channels', space='cmyk')['chart']
+            return [p['name'] for p in chart['panels']]
+
+        self.assertEqual(names('red', 'blue'), ['c', 'm', 'y', 'k'])
+        self.assertEqual(names('red', 'rgb(0 0 255 / 0.5)'), ['c', 'm', 'y', 'k', 'alpha'])
+
+    def test_prismatic(self):
+        """Test that any channel can be held, the one that is left out being the rest."""
+
+        color = Color('orange')
+        for channel, names in (('l', 'rgl'), ('r', 'rgl'), ('g', 'rgl'), ('b', 'rbl')):
+            with self.subTest(channel=channel):
+                lay = self.slice('prismatic', channel)['layout']
+                self.assertEqual(''.join(lay['names']), names)
+                back = scene.unplace(scene.place(color, 'prismatic', lay), 'prismatic', lay)
+                self.assertClose(back.convert('srgb').coords(), color.coords(), 1e-6)
+
+    def test_inks(self):
+        """Test that two channels are held."""
+
+        lay = self.slice('cmyk')['layout']
+        self.assertEqual((lay['names'], lay['fixed']), (['c', 'm', 'k'], 0))
+        lay = self.slice('cmyk', 'k', fixed={'c': 0.5})['layout']
+        self.assertEqual((lay['names'], lay['fixed']), (['m', 'y', 'k'], 0.5))
+        self.assertClose(scene.unplace([0.1, 0.2, 0.3], 'cmyk', lay).coords(), [0.5, 0.1, 0.2, 0.3])
+        self.assertIn('0.5 0.1 0.2 0.3', scene.probe('cmyk', [0.1, 0.2, 0.3], lay))
+
+    def test_through(self):
+        """Test that everything that is held is that of the color."""
+
+        result = self.slice('cmyk', 'm', through='orange', fixed={'y': 0})
+        color = Color('orange').convert('cmyk')
+        self.assertAlmostEqual(result['at'], color['m'])
+        self.assertAlmostEqual(result['layout']['fixed'], color['y'])
+
+    def test_refused(self):
+        """Test what cannot be held."""
+
+        for fixed in ({'k': 0}, {'c': 0, 'm': 0}, {'c': '0'}, {'x': 0}):
+            with self.subTest(fixed=fixed):
+                self.fails("'fixed' should be one of c, m, y", {
+                    'view': '2d', 'space': 'cmyk', 'cut': {'channel': 'k'}, 'plane': {'fixed': fixed}
+                })
+        self.fails("nothing that can be 'fixed'", {'view': '2d', 'space': 'oklch', 'plane': {'fixed': {'c': 0}}})
+
+    def test_gamuts(self):
+        """Test that gamuts that lack some inks say that they cannot be shown."""
+
+        given = {'view': '2d', 'space': 'cmyk', 'layers': [
+            {'type': 'gamut', 'gamut': 'rec2020'}, {'type': 'gamut', 'gamut': 'pointer-gamut'}
+        ]}
+        first, second = scene.plot(scene.normalize(given))['plots']
+        self.assertNotIn('error', first)
+        self.assertIn('not pointer-gamut', second['error'])
+
+    def test_sample(self):
+        """Test that colors are those of the inks."""
+
+        lay = self.slice('cmyk', 'k', fixed={'y': 0.5})['layout']
+        options = {
+            'space': 'cmyk', 'gamut': 'srgb', 'display': 'srgb', 'fit': 'clip', 'detail': 'draft', 'full': True,
+            'filter': None, 'lay': lay
+        }
+        positions, colors = (memoryview(p).cast('f').tolist() for p in scene.sample(options, 0, 1))
+        for i in range(0, len(positions), 3):
+            c, m, k = positions[i:i + 3]
+            for ink, value in zip((c, m, 0.5), colors[i:i + 3]):
+                self.assertAlmostEqual((1 - ink) * (1 - k), value, 5)
 
 
 class TestShow(util.Case):
@@ -337,7 +433,7 @@ class TestPlot(util.Case):
         """Test that things can be placed in every space."""
 
         for space in scene.SPACES:
-            for view in ('3d', '2d'):
+            for view in ('3d', '2d') if space in scene.CHOICES['solid-spaces'] else ('2d',):
                 with self.subTest(space=space, view=view):
                     p = self.plot({'type': 'colors', 'colors': ['orange']}, space=space, view=view)['plots'][0]
                     self.assertEqual(len(p['marks']), 1)

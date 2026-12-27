@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0a6
+
+-   **NEW**: Allow spaces with four channels, such as Prismatic and CMYK, in 2D, in charts, and as what layers use.
+-   **NEW**: Add `fixed` to `plane`, which is the other channel that a slice of CMYK has to hold.
+
 ## 0.1.0a5
 
 -   **NEW**: Add the `slice` layer, which shows a gamut where it is cut, inside of others that are still whole.

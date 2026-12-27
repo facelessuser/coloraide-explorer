@@ -3,6 +3,7 @@ CIE
 Changelog
 Chromaticities
 Chromaticity
+CMYK
 ColorAide
 Easings
 HSL

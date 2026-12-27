@@ -53,6 +53,9 @@ SCENES = {
     'cloud-clear': {'layers': [{'type': 'gamut', 'style': 'cloud', 'opacity': 0.1}]},
     'slice': SLICE,
     'slice-filter': {**SLICE, 'filter': {'name': 'grayscale'}},
+    'inks': {
+        'view': '2d', 'space': 'cmyk', 'cut': {'channel': 'k', 'at': 0}, 'plane': {'fixed': {'y': 1}}, 'layers': [GAMUT]
+    },
     'narrow': {**XYB, 'proportions': 'fit'},
     'cube': XYB,
     # Looking straight at the cut
@@ -168,6 +171,12 @@ class TestRender(unittest.TestCase):
         shown = self.share('slice', self.vivid)
         self.assertGreater(shown, 0.1)
         self.assertGreater(self.share('slice', lambda *rgb: self.vivid(*rgb) and right(*rgb)), shown * 0.9)
+
+    def test_inks(self):
+        """Test that a slice of CMYK has all of the ink that it holds, and none of what it doesn't have."""
+
+        self.assertGreater(self.share('inks', lambda r, g, b: self.vivid(r, g, b) and b < 30), 0.3)
+        self.assertLess(self.share('inks', lambda r, g, b: self.vivid(r, g, b) and b > 60), 0.01)
 
     def test_cube(self):
         """Test that a space that is narrow in one direction fills the image, unless told otherwise."""
