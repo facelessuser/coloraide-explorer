@@ -205,6 +205,18 @@ class TestServer(util.FolderCase):
         positions, colors = scene.sample({**options, 'gamut': 'srgb', 'full': False}, 0, scene.DETAIL['draft'][0])
         self.assertTrue(body == positions + colors)
 
+    def test_surfaces(self):
+        """Test that surfaces that are sampled in parts are the same as those that are not."""
+
+        for colors in (['red', 'blue'], []):
+            given = scene.normalize({'layers': [{'type': 'delta-e', 'colors': colors, 'resolution': 8}]})
+            status, kind, body = self.request(
+                'POST', '/model', json.dumps({'scene': given, 'layer': 0}), **{'X-Explorer': '1'}
+            )
+            self.assertEqual((status, kind), (200, 'application/octet-stream'))
+            options = scene.surfaces(given['layers'][0], given)
+            self.assertTrue(body == b''.join(scene.sample_surfaces(options, 0, 16 * 3 * len(colors))))
+
     def test_mapped(self):
         """Test that a slice that is mapped in parts is the same as one that is not, and that it can be a rough one."""
 

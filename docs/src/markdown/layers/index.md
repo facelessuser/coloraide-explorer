@@ -24,7 +24,7 @@ Layer                                                                | Views    
 [`gamut-map`](mapping.md#gamut-map)                                  | 3D, 2D, CIE      | Where colors are mapped to.
 [`mapped`](mapping.md#mapped)                                        | 2D               | All of a slice, mapped to a gamut.
 [`gamut-sweep`](mapping.md#gamut-sweep)                              | `mapping`        | What gamut mapping does to a row of colors.
-[`delta-e`](differences.md#delta-e)                                  | 2D, CIE          | Everything that is just as different from a color.
+[`delta-e`](differences.md#delta-e)                                  | 3D, 2D, CIE      | Everything that is just as different from a color.
 [`spectral-locus`](chromaticity.md#spectral-locus)                   | 3D, 2D           | The colors of single wavelengths.
 [`white-points`](chromaticity.md#white-points)                       | CIE              | White points.
 [`black-body`](chromaticity.md#black-body)                           | CIE              | The color of something that glows.

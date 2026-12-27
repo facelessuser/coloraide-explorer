@@ -3,6 +3,11 @@ icon: lucide/scroll-text
 ---
 # Changelog
 
+## 0.1.0a7
+
+-   **NEW**: Show `delta-e` in 3D, as surfaces that have everything that is just as different from a color.
+-   **NEW**: Add `style`, `face`, `opacity`, and `resolution` to `delta-e`, which are for these surfaces.
+
 ## 0.1.0a6
 
 -   **NEW**: Allow spaces with four channels, such as Prismatic and CMYK, in 2D, in charts, and as what layers use.

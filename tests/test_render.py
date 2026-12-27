@@ -32,6 +32,13 @@ GAMUT = {'type': 'gamut'}
 SLICE = {'view': '2d', 'space': 'oklab', 'cut': {'channel': 'l', 'at': 0.7}, 'layers': [GAMUT]}
 XYB = {'space': 'xyb', 'layers': [GAMUT], 'camera': {'azimuth': 45, 'elevation': 45}}
 CIE = {'view': 'cie', 'diagram': {'wavelengths': False, 'border': False}}
+# Right in front of the camera, and with nothing else to see
+BALL = {
+    'space': 'oklab', 'proportions': 'true', 'shading': False, 'camera': {'focus': '#3060d0', 'distance': 2},
+    'layers': [
+        {'type': 'delta-e', 'colors': ['#3060d0'], 'distances': [30], 'opacity': 1, 'color': 'red', 'labels': False}
+    ]
+}
 LINE = {'type': 'interpolate', 'colors': ['cyan', 'red'], 'thickness': 3}
 SCENES = {
     'solid': {'layers': [GAMUT], 'shading': False},
@@ -109,6 +116,11 @@ SCENES = {
         'plane': {'x': [0, 0.416], 'y': [-0.04, 1.04]},
         'layers': [{'type': 'gamut'}]
     },
+    'ball': BALL,
+    'ball-many': {**BALL, 'layers': [{**BALL['layers'][0], 'distances': [15, 30]}]},
+    'ball-clear': {**BALL, 'layers': [{**BALL['layers'][0], 'opacity': 0.4}]},
+    'ball-cut': {**BALL, 'cut': {'channel': 'l', 'at': 0.55}},
+    'ball-wire': {**BALL, 'layers': [{**BALL['layers'][0], 'style': 'wire'}]},
     'lines': {'view': '2d', 'space': 'oklab', 'layers': [
         {'type': 'interpolate'}, {'type': 'harmony'}, {'type': 'gamut-map', 'trace': True}, {'type': 'delta-e'}
     ]}
@@ -309,6 +321,22 @@ class TestRender(unittest.TestCase):
             with self.subTest(name=name):
                 found = self.share(f'cie-line{name}', lambda *rgb: rgb == (96, 96, 96))
                 self.assertEqual(found > 0.003, gray, found)
+
+    def test_surfaces(self):
+        """Test that surfaces of the same difference are solids that can be seen through, and cut."""
+
+        def red(r, g, b):
+            return r > 240 and max(g, b) < 15
+
+        whole = self.share('ball', red)
+        self.assertGreater(whole, 0.01)
+        # What is inside of it is hidden
+        self.assertAlmostEqual(self.share('ball-many', red), whole, delta=whole * 0.05)
+        self.assertLess(self.share('ball-clear', red), whole * 0.01)
+        self.assertGreater(self.share('ball-clear', self.vivid), whole * 0.8)
+        self.assertLess(self.share('ball-wire', red), whole * 0.1)
+        self.assertGreater(self.share('ball-wire', lambda r, g, b: r - max(g, b) > 20), whole * 0.1)
+        self.assertGreater(self.share('ball-cut', red), whole * 0.3)
 
     def test_filters(self):
         """Test that no color is left without color, whether filtered here or by the graphics card."""

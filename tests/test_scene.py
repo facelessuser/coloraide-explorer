@@ -518,7 +518,7 @@ class TestPlot(util.Case):
             ('easing', {'easing': 'cubic-bezier(0.68, -0.6, 0.32, 1.6)', 'extrapolate': True}, ('easing',)),
             ('temperature', {'temperatures': [], 'colors': ['white', 'orange']}, ('cie',)),
             ('dominant-wavelength', {'wavelengths': [500, 600]}, ('cie',)),
-            ('delta-e', {'colors': ['red', 'blue'], 'method': '76'}, ('2d', 'cie')),
+            ('delta-e', {'colors': ['red', 'blue'], 'method': '76'}, ('3d', '2d', 'cie')),
         ):
             for view in views:
                 with self.subTest(name=name, options=options, view=view):
@@ -859,6 +859,69 @@ class TestDifferences(util.Case):
         for method, distance in (('76', 10), ('2000', 10), ('ok', 0.1), ('hyab', 10)):
             with self.subTest(method=method):
                 self.check(method, distance)
+
+    def sample(self, space='lab-d65', **options):
+        """Get the colors on every surface."""
+
+        given = scene.normalize({'space': space, 'layers': [{'type': 'delta-e', 'resolution': 10, **options}]})
+        found = scene.surfaces(given['layers'][0], given)
+        around, shells, steps = found['grid']
+        count = len(found['surfaces'])
+        values = memoryview(scene.sample_surfaces(found, 0, around * count)[0]).cast('f')
+        self.assertEqual(len(values), count * around * (shells + 1) * (steps + 1) * 3)
+        places = [values[i:i + 3].tolist() for i in range(0, len(values), 3)]
+        size = (shells + 1) * (steps + 1)
+        rows = [places[i + shells * (steps + 1):i + size] for i in range(0, len(places), size)]
+        return [
+            [scene.unplace(p, space) for row in rows[n * around:(n + 1) * around] for p in row] for n in range(count)
+        ]
+
+    def test_surfaces(self):
+        """Test that everything on a surface is as far away as it should be, no matter in which space it is shown."""
+
+        color = Color('#5080c0')
+        for method, distance, space in (
+            ('76', 10, 'lab-d65'), ('2000', 10, 'lab-d65'), ('ok', 0.1, 'oklch'), ('hyab', 10, 'oklab')
+        ):
+            with self.subTest(method=method):
+                found, = self.sample(space, colors=['#5080c0'], method=method, distances=[distance])
+                for other in found:
+                    self.assertAlmostEqual(color.delta_e(other, method=method), distance, delta=distance * 2e-3)
+
+    def test_surface_ends(self):
+        """Test that surfaces only have colors that can be seen, no matter how large they are."""
+
+        for color in ('black', 'blue', 'white'):
+            with self.subTest(color=color):
+                found, = self.sample(colors=[color], distances=[60])
+                self.assertTrue(all(min(c.convert('xyz-d65').coords()) > -1e-4 for c in found))
+                self.assertLess(max(c['lightness'] for c in found), 401)
+
+    def test_surface_count(self):
+        """Test that there is one for every distance around every color, except for those that nobody can see."""
+
+        layer = {'type': 'delta-e', 'colors': ['red', 'color(xyz-d65 0 1 0)', 'blue'], 'distances': [5, 10]}
+        p = self.plot(layer)['plots'][0]
+        self.assertEqual([s[0] for s in p['surfaces']['surfaces']], ['red', 'red', 'blue', 'blue'])
+        self.assertEqual(len(p['labels']), 4)
+        self.assertIn('nothing around it', ' '.join(r['text'] for r in p['report']))
+        self.assertNotIn('surfaces', self.plot(layer, view='2d', space='oklab')['plots'][0])
+
+    def test_resolution(self):
+        """Test that the resolution follows the detail unless there is one."""
+
+        for detail, given, steps in (('draft', None, 16), ('fine', None, 48), ('draft', 30, 30)):
+            layer = {'type': 'delta-e', 'resolution': given}
+            self.assertEqual(self.plot(layer, detail=detail)['plots'][0]['surfaces']['grid'], [steps * 2, 4, steps])
+        for wrong in (5, 101, 10.5, 'high'):
+            with self.subTest(wrong=wrong), self.assertRaises(scene.SceneError):
+                self.plot({'type': 'delta-e', 'resolution': wrong})
+
+    def test_surface_options(self):
+        """Test that options that are wrong are reported before anything is sampled."""
+
+        given = {'layers': [{'type': 'delta-e', 'method': '76', 'options': {'space': 'nope'}}]}
+        self.assertIn('error', scene.plot(scene.normalize(given))['plots'][0])
 
 
 class TestCharts(util.Case):

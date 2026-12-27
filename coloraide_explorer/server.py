@@ -267,6 +267,12 @@ class Handler(BaseHTTPRequestHandler):
         elif path == '/model':
             scene = scenes.normalize(data['scene'])
             layer = scene['layers'][data['layer']]
+            if layer['type'] == 'delta-e':
+                options = scenes.surfaces(layer, scene)
+                count = options['grid'][0] * len(options['surfaces'])
+                body = server.models.get(options, scenes.sample_surfaces, count) if count else b''
+                self.respond(body, 'application/octet-stream')
+                return
             options = {k: scene[k] for k in ('space', 'display', 'fit', 'detail', 'filter')}
             options.update(gamut=layer['gamut'], within=layer['within'], full=bool(data['full']))
             if scene['view'] == '2d':

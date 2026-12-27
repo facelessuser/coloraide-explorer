@@ -62,6 +62,40 @@ function model(scene, index, layout) {
   return promise
 }
 
+const surfaces = new Map()
+
+function surround(scene, index, options) {
+  // Get every surface of a layer, all of which are solids of their own
+
+  const key = JSON.stringify(options)
+  const found = surfaces.get(key)
+  if (found) {
+    return found
+  }
+  const promise = (async () => {
+    const response = await post('/model', {scene, layer: index})
+    if (!response.ok) {
+      throw new Error((await response.json()).error)
+    }
+    const values = new Float32Array(await response.arrayBuffer())
+    const {grid, surfaces: {length: count}} = options
+    const half = values.length / 2
+    const size = half / count
+    return Array.from({length: count}, (_, i) => ({
+      position: values.slice(i * size, (i + 1) * size),
+      color: values.slice(half + i * size, half + (i + 1) * size),
+      full: true,
+      grid
+    }))
+  })()
+  surfaces.set(key, promise)
+  promise.catch(() => surfaces.delete(key))
+  if (surfaces.size > 24) {
+    surfaces.delete(surfaces.keys().next().value)
+  }
+  return promise
+}
+
 const mapped = new Map()
 
 function mapColors(scene, index, field, quick) {
@@ -103,6 +137,9 @@ async function prepare(raw, quick = false) {
     plotted.layout || info.spaces[scene.space]
   const shapes = await Promise.all(scene.layers.map(
     (layer, i) => {
+      if (plots[i].surfaces) {
+        return surround(scene, i, plots[i].surfaces)
+      }
       const shaped = layer.type === 'gamut' ? !plotted.diagram && !plotted.chart : plots[i].slice
       return shaped && layer.visible && !plots[i].error ? model(scene, i, layout) : null
     }
@@ -433,6 +470,27 @@ function widget(name, {kind, choices}, target, apply) {
     }
     return element('div', {className: 'auto'}, range, element('label', {}, auto, 'Auto'))
   }
+  if (kind === 'steps?') {
+    // Nobody remembers what the range is, or what the detail of the scene comes down to
+    const range = element('input', {type: 'range', min: 6, max: 100, step: 1})
+    const text = element('output')
+    const auto = element('input', {type: 'checkbox'})
+    const follow = () => {
+      auto.checked = target[name] === null
+      range.value = text.textContent = target[name] ?? info.steps[state.detail]
+    }
+    range.oninput = () => {
+      apply(Number(range.value), true)
+      follow()
+    }
+    auto.onchange = () => {
+      apply(auto.checked ? null : Number(range.value))
+      follow()
+    }
+    follow()
+    sliders.push(follow)
+    return element('div', {className: 'auto'}, range, text, element('label', {}, auto, 'Auto'))
+  }
   if (['number', 'count', 'times'].includes(kind)) {
     const box = element('input', {type: 'number', step: 'any', value})
     if (kind === 'count') {
@@ -518,7 +576,7 @@ function suits(name) {
   return !info.views[name] || info.views[name].includes(state.view)
 }
 
-// What brings the sliders of slices up to date with what is shown
+// What brings sliders up to date with what is shown
 let sliders = []
 
 function tie(layer, names, made) {

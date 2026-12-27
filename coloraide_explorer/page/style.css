@@ -295,6 +295,11 @@ button {
   min-width: 0;
 }
 
+.auto output {
+  min-width: 3ch;
+  text-align: right;
+}
+
 .auto label {
   display: flex;
   gap: 4px;

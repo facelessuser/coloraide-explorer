@@ -388,6 +388,38 @@ export class Renderer {
         wire.push(at(h, r, 0), at(h + 1, r, 0), at(h, r, L), at(h + 1, r, L))
       }
     }
+    return this.connected(key, {at, faces, wire})
+  }
+
+  globe([H, R, L]) {
+    // The same for a ball, where everything meets at the top and bottom, so it is already closed there
+
+    const key = `${H}|${R}|${L}|globe`
+    if (this.topologies.has(key)) {
+      return this.topologies.get(key)
+    }
+    const at = (h, r, l) => ((h % H) * (R + 1) + r) * (L + 1) + l
+    const faces = []
+    const wire = []
+    const even = (count, size) => new Set(Array.from({length: count}, (_, i) => Math.round(i * size / count)))
+    const [upright, level] = [even(12, H), even(8, L)]
+    for (let h = 0; h < H; h++) {
+      for (let l = 0; l < L; l++) {
+        const [a, b, c, d] = [at(h, R, l), at(h + 1, R, l), at(h + 1, R, l + 1), at(h, R, l + 1)]
+        faces.push(a, b, c, a, c, d)
+        if (upright.has(h)) {
+          wire.push(a, d)
+        }
+        if (l && level.has(l)) {
+          wire.push(a, b)
+        }
+      }
+    }
+    return this.connected(key, {at, faces, wire})
+  }
+
+  connected(key, {at, faces, wire}) {
+    // Remember how points connect
     const {gl} = this
     const elements = gl.createBuffer()
     gl.bindVertexArray(null)
@@ -439,21 +471,25 @@ export class Renderer {
     this.sift(table)
     this.background = background
 
-    const topology = this.topology(detail, layout.shell)
-    const shown = scene.layers
-      .map((layer, i) => {
-        const {tint, thickness: thick, slice: at} = plots[i]
-        return {layer, model: models[i], tint, thick, key: keys[i], at}
+    const shown = scene.layers.flatMap((layer, i) => {
+      const {tint, thickness: thick, slice: at} = plots[i]
+      // Most layers have a single solid, or none, and others have one for each surface
+      const given = [models[i]].flat()
+      return given.filter(Boolean).map((model, n) => {
+        const {grid} = model
+        const topology = grid ? this.globe(grid) : this.topology(detail, layout.shell)
+        const key = grid ? `${keys[i]}|surface|${n}` : keys[i]
+        return {layer, model, tint, thick, at, topology, key, detail: grid || detail}
       })
-      .filter(s => s.model)
+    })
     // All the colors of a slice, mapped
     this.fields = plots.map((p, i) => p.field && {...p.field, layer: scene.layers[i]}).filter(Boolean)
     const points = plots.flatMap(
       p => [...p.marks.map(m => m.point), ...p.lines.flatMap(l => l.points), ...p.field?.corners || []]
     )
-    this.fit = this.measure(shown.map(s => s.model), topology, points)
+    this.fit = this.measure(shown, points)
 
-    const shapes = shown.map(({layer, model, tint, thick, key, at}) => {
+    const shapes = shown.map(({layer, model, tint, thick, key, at, topology, detail: grid}) => {
       const position = this.pose(model.position)
       const volume = this.volume(position, topology.faces)
       return {
@@ -465,7 +501,8 @@ export class Renderer {
         position,
         volume,
         topology,
-        detail,
+        detail: grid,
+        round: Boolean(model.grid),
         color: model.color,
         full: model.full,
         size: Math.abs(volume)
@@ -506,7 +543,7 @@ export class Renderer {
     before.slices.forEach(s => ['cap', 'contour'].forEach(n => this.release(s[n])))
     before.lines.forEach(l => this.release(l.buffer))
     for (const s of solids) {
-      const {was} = s
+      const {was, topology} = s
       const wire = (p, c) => s.layer.style === 'wire' ? this.segments(topology.wire, p, c) : new Float32Array(0)
       s.mesh = this.buffer('solid', this.weave(s.position, s.color), was && this.weave(was.position, was.color))
       s.wire = this.buffer('line', wire(s.position, s.color), was && wire(was.position, was.color))
@@ -649,13 +686,13 @@ export class Renderer {
     return data
   }
 
-  measure(models, topology, points) {
+  measure(shapes, points) {
     // Decide how the units of the color space fit into the scene
 
     const {kind} = this.layout
     let clipped = false
     const values = [[], [], [], []]
-    for (const {position} of models) {
+    for (const {model: {position}, topology} of shapes) {
       for (const i of topology.surface) {
         const p = AXES.map(d => position[i * 3 + d])
         p.forEach((v, d) => values[d].push(v))
@@ -1127,7 +1164,7 @@ export class Renderer {
       const {data, was} = n.set
       const at = data.slice(n.at, n.at + 3)
       return [...this.view.project(was ? blend(was.slice(n.at, n.at + 3), at, this.morph) : at), n]
-    }).filter(([x, y, z, n]) => z > 0.1 && (!n.middle || this.flat.shows(x, y)))
+    }).filter(([x, y, z, n]) => z > 0.1 && (!n.middle || !this.is2D || this.flat.shows(x, y)))
       .sort((a, b) => a[1] - b[1])
     for (let i = 0, k = 1; k <= places.length; k++) {
       // Those that are as good as level keep the order that they were given in
@@ -1377,12 +1414,18 @@ export class Renderer {
 
     // Draw what is seen through from back to front
     gl.enable(gl.CULL_FACE)
-    for (const [order, inside] of [[clear, true], [[...clear].reverse(), false]]) {
-      for (const s of order) {
-        gl.cullFace((s.volume > 0) === inside ? gl.FRONT : gl.BACK)
-        paint(s.mesh, {elements: s.topology, shade, alpha: s.layer.opacity, write: false, tint: tint(s)})
-      }
+    const halves = (list, inside) => list.forEach(s => {
+      gl.cullFace((s.volume > 0) === inside ? gl.FRONT : gl.BACK)
+      paint(s.mesh, {elements: s.topology, shade, alpha: s.layer.opacity, write: false, tint: tint(s)})
+    })
+    // Gamuts are around each other, and around surfaces, which are next to each other, or around the same color
+    const around = clear.filter(s => !s.round)
+    halves(around, true)
+    for (const list of this.nested(clear.filter(s => s.round))) {
+      halves(list, true)
+      halves([...list].reverse(), false)
     }
+    halves([...around].reverse(), false)
     gl.disable(gl.CULL_FACE)
 
     for (const s of wires) {
@@ -1393,6 +1436,22 @@ export class Renderer {
     }
     gl.bindVertexArray(null)
     gl.depthMask(true)
+  }
+
+  nested(surfaces) {
+    // Group surfaces by the color that they are around, from back to front, with the largest of each first
+    const {back} = this.view
+    const groups = new Map()
+    for (const s of surfaces) {
+      // The first point of the lattice is in the middle
+      const middle = s.position.slice(0, 3)
+      const key = middle.join()
+      if (!groups.has(key)) {
+        groups.set(key, {depth: dot(back, middle), list: []})
+      }
+      groups.get(key).list.push(s)
+    }
+    return [...groups.values()].sort((a, b) => a.depth - b.depth).map(g => g.list)
   }
 
   drawClouds(clouds, paint, tint) {
