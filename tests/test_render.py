@@ -43,6 +43,19 @@ LINE = {'type': 'interpolate', 'colors': ['cyan', 'red'], 'thickness': 3}
 SCENES = {
     'solid': {'layers': [GAMUT], 'shading': False},
     'light': {'layers': [GAMUT], 'theme': 'light'},
+    'light-2d': {'view': '2d', 'theme': 'light'},
+    'light-cie': {**CIE, 'theme': 'light', 'layers': []},
+    'light-easing': {'view': 'easing', 'theme': 'light'},
+    'light-own': {'theme': 'light', 'background': '#d6d6d6'},
+    **{
+        f'{side}{suffix}': {
+            'space': 'srgb', 'theme': 'light', 'title': title, 'camera': {'azimuth': 45, 'elevation': elevation}
+        } for side, elevation in (('above', 30), ('below', -30)) for suffix, title in (('', ''), ('-title', 'M' * 40))
+    },
+    'below-solid': {
+        'space': 'srgb', 'theme': 'light', 'camera': {'azimuth': 45, 'elevation': -60},
+        'layers': [{'type': 'gamut', 'color': 'blue'}], 'shading': False
+    },
     'empty': {},
     'cut': {'layers': [GAMUT], 'cut': {'channel': 'h', 'at': 30}},
     'cut-wire': {'space': 'oklab', 'layers': [{**GAMUT, 'style': 'wire'}], 'cut': {'channel': 'l', 'at': 0.6}},
@@ -186,7 +199,40 @@ class TestRender(unittest.TestCase):
 
         self.assertEqual(self.images['large'].getpixel((2, 2)), (102, 51, 153))
         self.assertLess(max(self.images['solid'].getpixel((2, 2))), 80)
-        self.assertGreater(min(self.images['light'].getpixel((2, 2))), 170)
+        self.assertEqual(self.images['light'].getpixel((2, 2)), (255, 255, 255))
+
+    def test_board(self):
+        """Test that plots of the light theme are on a color of their own, unless the background was chosen."""
+
+        def board(*rgb):
+            return rgb == (229, 236, 246)
+
+        for name in ('light', 'light-2d', 'light-cie', 'light-easing'):
+            with self.subTest(name=name):
+                self.assertGreater(self.share(name, board), 0.03)
+        for name in ('solid', 'light-own'):
+            with self.subTest(name=name):
+                self.assertEqual(self.share(name, board), 0)
+
+    def test_below(self):
+        """Test that the grid is always on the other side of what is shown."""
+
+        def middle(name):
+            pixels = self.images[name].load()
+            rows = [y for y in range(400) for x in range(400) if pixels[x, y] == (229, 236, 246)]
+            return sum(rows) / len(rows)
+
+        self.assertGreater(middle('above'), 230)
+        self.assertLess(middle('below'), 170)
+        # Nothing is in front of the solid, so the middle of it is all the same
+        middle = self.images['below-solid'].crop((180, 180, 220, 220))
+        self.assertEqual(len(middle.getcolors()), 1)
+
+    def test_title(self):
+        """Test that the title is clear of what is written around the grid when that is at the top."""
+
+        above, below = (self.images[f'{side}-title'].crop((0, 0, 400, 46)).tobytes() for side in ('above', 'below'))
+        self.assertEqual(above, below)
 
     def test_cut_wire(self):
         """Test that a cut through wires is outlined, as there is nothing else to show where it is."""

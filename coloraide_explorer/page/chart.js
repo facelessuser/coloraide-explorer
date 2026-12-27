@@ -215,9 +215,14 @@ export class Chart {
       const span = (y[1] - y[0]) / Math.max(2, h / room)
       const values = ticks(y, Math.max(2, h / (chart.equal ? 80 : room)), whole ? angleStep(span, whole) : undefined)
       write(name, left, top - 13, 'left', `700 14px ${MONO}`)
-      pen.strokeStyle = gray(theme.text)
-      pen.globalAlpha = 0.18
-      pen.lineWidth = 1
+      const {fill, grid, alpha, line} = renderer.board(0.18)
+      if (fill) {
+        pen.fillStyle = fill
+        pen.fillRect(left, top, w, h)
+      }
+      pen.strokeStyle = grid
+      pen.globalAlpha = alpha
+      pen.lineWidth = line
       pen.beginPath()
       along.forEach(v => {
         pen.moveTo(this.across(v), top)
@@ -229,6 +234,7 @@ export class Chart {
       })
       pen.stroke()
       pen.globalAlpha = 1
+      pen.lineWidth = 1
       pen.strokeStyle = gray(theme.muted)
       pen.strokeRect(left, top, w, h)
       values.forEach(v => write(whole ? angle(v, whole) : tidy(v), left - 9, up(v), 'right', small, theme.muted))

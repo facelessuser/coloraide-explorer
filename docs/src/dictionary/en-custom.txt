@@ -21,6 +21,7 @@ OkLab
 Okabe
 Oklab
 Oklch
+Plotly
 PyPI
 RGB
 Reflectance

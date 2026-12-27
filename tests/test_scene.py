@@ -949,7 +949,7 @@ class TestPlot(util.Case):
 
         self.assertEqual(len(scene.PALETTE['dark']), len(scene.PALETTE['light']))
         layers = [{'type': 'gamut', 'gamut': name} for name in ('srgb', 'rec2020')]
-        for theme, back in (('dark', '#242424'), ('light', '#d6d6d6')):
+        for theme, back in (('dark', '#242424'), ('light', '#e5ecf6')):
             with self.subTest(theme=theme):
                 for color in scene.PALETTE[theme]:
                     self.assertGreater(Color(color).contrast(back), 2.9)

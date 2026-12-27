@@ -36,7 +36,7 @@ Field         | Default         | Description
 `view`        | `"3d"`          | How it is looked at, see [Views](#views).
 `space`       | `"oklch"`       | Color space to show, by the name that ColorAide has for it.
 `theme`       | `"dark"`        | `dark` or `light`.
-`background`  | `""`            | Color of the background, if not that of the theme.
+`background`  | `""`            | Color of the background, if not that of the theme. In the light theme, plots are then on it as well.
 `display`     | `"srgb"`        | Space that images are created in, `srgb` or `display-p3`.
 `fit`         | `"raytrace"`    | Gamut mapping method that brings colors into `display`.
 `detail`      | `"normal"`      | How closely shapes follow their actual form: `draft`, `normal`, or `fine`.

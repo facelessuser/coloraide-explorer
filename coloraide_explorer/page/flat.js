@@ -892,9 +892,21 @@ export class Flat {
     write(about, [24, scene.title ? 58 : 34], 'left')
 
     pen.save()
-    pen.strokeStyle = css([theme.text, theme.text, theme.text])
-    pen.globalAlpha = 0.25
-    pen.lineWidth = 1
+    const {fill, grid, alpha, line} = renderer.board(0.25)
+    if (fill) {
+      pen.fillStyle = fill
+      pen.beginPath()
+      if (whole) {
+        const [ox, oy] = place([0, 0])
+        pen.arc(ox, oy, place([this.extent.x[1], 0])[0] - ox, 0, TAU)
+      } else {
+        pen.rect(left, top, w, h)
+      }
+      pen.fill()
+    }
+    pen.strokeStyle = grid
+    pen.globalAlpha = alpha
+    pen.lineWidth = line
     pen.beginPath()
     if (!whole) {
       pen.rect(left, top, w, h)

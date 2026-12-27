@@ -7,6 +7,8 @@ import {Flat} from '/flat.js'
 
 // How long shapes take to move to where they belong, in milliseconds
 const DURATION = 900
+// How much room the title takes at the top
+const TITLE = 56
 
 // Browsers smooth edges with only a few samples for each pixel, and not at all where a shader decides what to leave out. So
 // what is still is drawn this many times, a fraction of a pixel apart, and averaged. With up to 8, sums are always exact, as
@@ -244,7 +246,6 @@ export class Renderer {
     this.scene = null
     this.fit = null
     this.view = null
-    this.floor = this.buffer('line')
     this.marks = this.buffer('mark')
     this.markSets = []
     this.names = []
@@ -580,7 +581,6 @@ export class Renderer {
     this.names.push(...plots.flatMap(p => p.labels.map(({text, point}) => (
       {text, set: {data: new Float32Array(this.toScene(point))}, at: 0, size: 0, middle: true}
     ))))
-    this.buildFloor()
     this.flat.reset()
   }
 
@@ -1029,11 +1029,13 @@ export class Renderer {
       rows.push([...back.map(v => -v * k), distance * k - 2 * far * near / (far - near)], [...back.map(v => -v), distance])
     }
     rows.forEach(r => { r[3] -= dot(r, target) })
+    let lift = 0
+    const raise = by => {
+      lift += by
+      rows[1] = rows[1].map((v, i) => v + by * rows[3][i])
+    }
     // Move it up to the middle of what is left of the height
-    const lift = this.foot / height
-    rows[1] = rows[1].map((v, i) => v + lift * rows[3][i])
-    const matrix = new Float32Array(16)
-    rows.forEach((r, i) => r.forEach((v, j) => { matrix[j * 4 + i] = v }))
+    raise(this.foot / height)
     const project = p => {
       const w = dot(rows[3], p) + rows[3][3]
       return [((dot(rows[0], p) + rows[0][3]) / w + 1) / 2 * width, (1 - (dot(rows[1], p) + rows[1][3]) / w) / 2 * height, w]
@@ -1045,7 +1047,17 @@ export class Renderer {
         [eye.map((v, d) => v + (right[d] * nx + up[d] * ny) * distance), back.map(v => -v)] :
         [eye, right.map((v, d) => v * nx + up[d] * ny - back[d])]
     }
-    this.view = {width, height, matrix, back, right, eye: flat ? back.map(v => v * 1000) : eye, project, ray}
+    this.view = {width, height, back, right, eye: flat ? back.map(v => v * 1000) : eye, project, ray}
+    if (this.scene.title && camera.elevation < 0) {
+      // The grid is on top, so keep what is written around it out of the title, unless it takes more than a bit
+      const highest = Math.min(...this.signs().map(({point}) => project(point))
+        .filter(([, , w]) => w > 0.1)
+        .map(([, y]) => y))
+      raise(-clamp(TITLE - highest, 0, TITLE * 1.5) / height * 2)
+    }
+    const matrix = new Float32Array(16)
+    rows.forEach((r, i) => r.forEach((v, j) => { matrix[j * 4 + i] = v }))
+    this.view.matrix = matrix
   }
 
   // ---- Axes ----
@@ -1057,54 +1069,85 @@ export class Renderer {
   }
 
   ground() {
-    return this.along(this.fit.lo[2], 2) - 0.08
+    // The grid is always behind everything, which is above it when seen from below
+    const {fit: {lo, hi}, scene: {camera}} = this
+    return camera.elevation < 0 ? this.along(hi[2], 2) + 0.08 : this.along(lo[2], 2) - 0.08
   }
 
   edges() {
     return [0, 1].map(d => [this.along(this.fit.lo[d], d), this.along(this.fit.hi[d], d)])
   }
 
-  buildFloor() {
-    const z = this.ground()
-    const data = []
-    const add = (x0, y0, x1, y1) => data.push(x0, y0, z, 0, 0, 0, x1, y1, z, 0, 0, 0)
-    if (this.fit.kind === 'polar') {
-      const reach = this.along(this.fit.hi[0], 0)
-      for (const t of this.ticks(0).filter(v => v > 0)) {
-        const r = this.along(t, 0)
-        for (let k = 0; k < 120; k++) {
-          const [a, b] = [k / 120 * TAU, (k + 1) / 120 * TAU]
-          add(r * Math.cos(a), r * Math.sin(a), r * Math.cos(b), r * Math.sin(b))
-        }
-      }
-      for (let k = 0; k < 12; k++) {
-        const a = k / 12 * TAU
-        add(0, 0, reach * Math.cos(a), reach * Math.sin(a))
-      }
-    } else {
-      const [[x0, x1], [y0, y1]] = this.edges()
-      this.ticks(0).forEach(t => add(this.along(t, 0), y0, this.along(t, 0), y1))
-      this.ticks(1).forEach(t => add(x0, this.along(t, 1), x1, this.along(t, 1)))
-    }
-    this.upload(this.floor, data)
+  board(alpha, line = 1.5) {
+    // What plots are on, and how to draw their grid. What belongs to a theme may not suit any other background.
+    const {text, plot} = THEMES[this.scene.theme]
+    return plot && !this.background ? {fill: plot, grid: gray(1), alpha: 1, line} :
+      {fill: null, grid: gray(text), alpha, line: 1}
   }
 
-  drawAxes(pen) {
-    const theme = THEMES[this.scene.theme]
-    const {project, back, right} = this.view
-    const {fit, layout: {names, turn}} = this
+  drawGrid(pen) {
+    const {fit, view: {project}} = this
     const z = this.ground()
-    const write = (text, point, strong = false) => {
-      pen.font = strong ? `700 15px ${MONO}` : `12px ${MONO}`
-      pen.fillStyle = gray(strong ? theme.text : theme.muted)
-      pen.textAlign = 'center'
-      const [x, y, w] = project(point)
-      if (w > 0.1) {
-        pen.fillText(text, x, y)
+    const NEAR = 0.1
+    const trace = (points, joined = false) => {
+      // Leave out what is behind the camera
+      let last = null
+      let drawing = joined
+      for (const p of points) {
+        const [x, y, w] = project(p)
+        if (last && (w > NEAR) !== (last.w > NEAR)) {
+          const t = (NEAR - last.w) / (w - last.w)
+          const [cx, cy] = project(blend(last.p, p, t))
+          pen[drawing ? 'lineTo' : 'moveTo'](cx, cy)
+          drawing = joined || w > NEAR
+        }
+        if (w > NEAR) {
+          pen[drawing ? 'lineTo' : 'moveTo'](x, y)
+          drawing = true
+        }
+        last = {p, w}
       }
     }
+    const lines = []
+    const outline = []
+    if (fit.kind === 'polar') {
+      const reach = this.along(fit.hi[0], 0)
+      const at = (a, r) => [r * Math.cos(a), r * Math.sin(a), z]
+      const ring = r => Array.from({length: 121}, (_, k) => at(k / 120 * TAU, r))
+      lines.push(...this.ticks(0).filter(v => v > 0)
+        .map(t => ring(this.along(t, 0))))
+      lines.push(...Array.from({length: 12}, (_, k) => [at(0, 0), at(k / 12 * TAU, reach)]))
+      outline.push(...ring(reach))
+    } else {
+      const [[x0, x1], [y0, y1]] = this.edges()
+      lines.push(...this.ticks(0).map(t => [[this.along(t, 0), y0, z], [this.along(t, 0), y1, z]]))
+      lines.push(...this.ticks(1).map(t => [[x0, this.along(t, 1), z], [x1, this.along(t, 1), z]]))
+      outline.push([x0, y0, z], [x1, y0, z], [x1, y1, z], [x0, y1, z], [x0, y0, z])
+    }
+    const {fill, grid, alpha, line} = this.board(0.35, 2)
+    pen.save()
+    if (fill) {
+      pen.fillStyle = fill
+      pen.beginPath()
+      trace(outline, true)
+      pen.fill()
+    }
+    pen.strokeStyle = grid
+    pen.globalAlpha = alpha
+    pen.lineWidth = line
+    pen.beginPath()
+    lines.forEach(l => trace(l))
+    pen.stroke()
+    pen.restore()
+  }
 
-    let corner = null
+  signs() {
+    // Everything that is written around the grid, and where
+
+    const {fit, layout: {names, turn}, view: {back}} = this
+    const z = this.ground()
+    const list = []
+    const write = (text, point, strong = false) => list.push({text, point, strong})
     if (fit.kind === 'polar') {
       const reach = this.along(fit.hi[0], 0)
       const ring = (a, r) => [Math.cos(a) * r, Math.sin(a) * r, z]
@@ -1119,7 +1162,6 @@ export class Renderer {
         .slice(0, -1)
         .forEach(t => write(tidy(t), ring(spoke, this.along(t, 0))))
       write(names[1], ring(spoke + 0.13, reach * 0.93), true)
-      corner = [-right[0] * reach * 1.2, -right[1] * reach * 1.2]
     } else {
       const [x, y] = this.edges()
       const near = [x, y].map((side, d) => side[back[d] > 0 ? 1 : 0])
@@ -1128,13 +1170,39 @@ export class Renderer {
       this.ticks(1).forEach(t => write(tidy(t), [near[0] + out[0] * 0.12, this.along(t, 1), z]))
       write(names[0], [(x[0] + x[1]) / 2, near[1] + out[1] * 0.32, z], true)
       write(names[1], [near[0] + out[0] * 0.32, (y[0] + y[1]) / 2, z], true)
+    }
+    return list
+  }
+
+  drawAxes(pen) {
+    const theme = THEMES[this.scene.theme]
+    const {project, right} = this.view
+    const {fit, layout: {names}} = this
+    const z = this.ground()
+    this.drawGrid(pen)
+    pen.textAlign = 'center'
+    for (const {text, point, strong} of this.signs()) {
+      const [x, y, w] = project(point)
+      if (w > 0.1) {
+        pen.font = strong ? `700 15px ${MONO}` : `12px ${MONO}`
+        pen.fillStyle = gray(strong ? theme.text : theme.muted)
+        pen.fillText(text, x, y)
+      }
+    }
+
+    let corner = null
+    if (fit.kind === 'polar') {
+      const reach = this.along(fit.hi[0], 0)
+      corner = [-right[0] * reach * 1.2, -right[1] * reach * 1.2]
+    } else {
+      const [x, y] = this.edges()
       // The corner that is furthest left, where it can't cover the solid
       corner = x.flatMap(a => y.map(b => [a, b])).sort((a, b) => project([...a, 0])[0] - project([...b, 0])[0])[0]
     }
 
-    const top = this.along(fit.hi[2], 2)
-    const [x0, y0] = project([...corner, z])
-    const [x1, y1] = project([...corner, top])
+    const [bottom, top] = [this.along(fit.lo[2], 2), this.along(fit.hi[2], 2)]
+    const [x0, y0] = project([...corner, Math.min(z, bottom)])
+    const [x1, y1] = project([...corner, Math.max(z, top)])
     // Looking straight down, there is no height to label
     if (Math.hypot(x1 - x0, y1 - y0) > 60) {
       const marks = this.ticks(2).map(t => [t, ...project([...corner, this.along(t, 2)])])
@@ -1155,7 +1223,8 @@ export class Renderer {
       pen.font = `700 15px ${MONO}`
       pen.fillStyle = gray(theme.text)
       pen.textAlign = 'center'
-      pen.fillText(names[2], x1, y1 - 16)
+      // On the side that is away from the grid
+      pen.fillText(names[2], z > top ? x0 : x1, z > top ? y0 + 16 : y1 - 16)
     }
   }
 
@@ -1420,7 +1489,6 @@ export class Renderer {
     const shade = scene.shading ? 1 : 0
     const tint = s => s.tint ? [...s.tint, 1] : null
 
-    paint(this.floor, {line: 1, alpha: 0.35, tint: ink, clip: false})
     opaque.forEach(s => paint(s.mesh, {elements: s.topology, shade, tint: tint(s)}))
     clouds.filter(s => s.layer.opacity === 1).forEach(s => paint(s.mesh, {mode: gl.POINTS, size: 2.6, tint: tint(s)}))
 
