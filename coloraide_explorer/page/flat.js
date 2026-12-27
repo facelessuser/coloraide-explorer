@@ -240,7 +240,7 @@ export class Flat {
         solid,
         data,
         fill: renderer.buffer('solid', data),
-        outline: renderer.buffer('line', lay(outline, 2, true))
+        outline: renderer.buffer('line', this.enclose(outline, lay(outline, 2, true)))
       }
     })
     this.lights = this.way.chart ? this.shine(seen) : []
@@ -257,6 +257,69 @@ export class Flat {
     }
     renderer.upload(this.marks, marks)
     this.measure(seen)
+  }
+
+  enclose(outline, laid) {
+    // An outline goes around all of a cut. If only half of it is shown, or if hue has an axis, it is open where the
+    // rest of it would be, so add what is missing.
+
+    const {along, both, unrolled} = this.way
+    const missing = unrolled ? this.hueEnds(laid) : along && !both ? this.middle(outline) : []
+    if (!missing.length) {
+      return laid
+    }
+    const all = new Float32Array(laid.length + missing.length * 12)
+    all.set(laid)
+    missing.forEach(([[u, v], [p, q]], i) => all.set([u, v, 0, 0, 0, 0, p, q, 0, 0, 0, 0], laid.length + i * 12))
+    return all
+  }
+
+  hueEnds(laid) {
+    // Get the lines that are missing where hue starts and ends, and the one along the bottom if the middle is inside
+
+    const {turn} = this.renderer.layout
+    const found = []
+    for (let i = 0; i < laid.length; i += 12) {
+      const [u, v, p, q] = [laid[i], laid[i + 1], laid[i + 6], laid[i + 7]]
+      if (u !== p && Math.min(u, p) <= 0 && Math.max(u, p) >= 0) {
+        found.push(v + (q - v) * u / (u - p))
+      }
+    }
+    found.sort((a, b) => a - b)
+    // Two pieces can meet right where hue starts
+    const spots = found.filter((v, i) => !i || v - found[i - 1] > 1e-4 * found[found.length - 1])
+    const lines = []
+    if (!this.way.tube && spots.length % 2) {
+      spots.unshift(0)
+      lines.push([[0, 0], [turn, 0]])
+    }
+    for (let i = 0; i + 1 < spots.length; i += 2) {
+      lines.push(...[0, turn].map(u => [[u, spots[i]], [u, spots[i + 1]]]))
+    }
+    return lines
+  }
+
+  middle(outline) {
+    // Get the line through the middle that is missing if only the colors on one side of it are shown
+
+    const {along: [x, y]} = this.way
+    let low = null
+    let high = null
+    for (let i = 0; i < outline.length; i += 12) {
+      const a = outline[i] * x + outline[i + 1] * y
+      const b = outline[i + 6] * x + outline[i + 7] * y
+      // Black and white are often right in the middle, but not exactly
+      if (a > 0 === b > 0 && Math.min(Math.abs(a), Math.abs(b)) > 1e-5) {
+        continue
+      }
+      const t = Math.abs(a - b) < 1e-9 ? 0 : clamp(a / (a - b), 0, 1)
+      const spot = this.flatten(this.renderer.fromScene(
+        [0, 1, 2].map(d => outline[i + d] + (outline[i + 6 + d] - outline[i + d]) * t)
+      ))
+      low = !low || spot[1] < low[1] ? spot : low
+      high = !high || spot[1] > high[1] ? spot : high
+    }
+    return low ? [[low, high]] : []
   }
 
   shine(seen) {
@@ -464,28 +527,35 @@ export class Flat {
       Math.round((left - extra) * px), Math.round((height - top - h - extra) * px),
       Math.round((w + extra * 2) * px), Math.round((h + extra * 2) * px)
     )
-    gl.disable(gl.DEPTH_TEST)
-    gl.enable(gl.SCISSOR_TEST)
-    if (this.way.unrolled) {
-      // There are no hues past the end
-      const [a, b] = [0, renderer.layout.turn].map(u => clamp(this.place([u, 0])[0], left, left + w))
+    const {unrolled} = this.way
+    const hues = extra => {
+      // There are no hues past the end, only half of a line that is right on it
+      const [a, b] = [0, renderer.layout.turn].map((u, i) => clamp(
+        this.place([u, 0])[0] + (i ? extra : -extra), left - Math.min(extra, 1), left + w + Math.min(extra, 1)
+      ))
       gl.scissor(
         Math.round(a * px), Math.round((height - top - h - 1) * px), Math.round((b - a) * px), Math.round((h + 2) * px)
       )
-    } else {
-      within(1)
     }
+    const shown = () => unrolled ? hues(0) : within(1)
+    gl.disable(gl.DEPTH_TEST)
+    gl.enable(gl.SCISSOR_TEST)
+    shown()
     this.drawLights(paint, ink)
     for (const {solid: s, fill} of this.fills) {
       paint(fill, {alpha: s.layer.opacity, tint: tint(s)})
     }
     for (const {solid: s, outline} of this.fills) {
+      if (unrolled) {
+        hues(s.thick)
+      }
       if (s.layer.style === 'wire') {
         paint(outline, {line: 2 * s.thick, round: 1, tint: tint(s) || ink})
       } else if (s.layer.style === 'solid') {
         paint(outline, {line: 1.5 * s.thick, round: 1, tint: ink})
       }
     }
+    shown()
     // Paths are often on top of their very own colors, and would be lost if they were drawn in them. So use what stands out
     // from everything, and leave it to marks to show the colors.
     const [core, edge] = text > back ? [1, 0] : [0, 1]

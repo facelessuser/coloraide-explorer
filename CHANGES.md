@@ -7,6 +7,8 @@
 -   **NEW**: Colors of `gamut-map` that are outside of the gamut are diamonds instead of hollow, so that their color can be
     seen. Those that are inside no longer look as if they were outside.
 -   **NEW**: Colors of `delta-e` that are not on the slice are pentagons instead of hollow.
+-   **FIX**: Outline slices all the way around in 2D. They were open along gray if only one hue was shown, and where hue
+    starts and ends if it had an axis.
 
 ## 0.1.0a5
 

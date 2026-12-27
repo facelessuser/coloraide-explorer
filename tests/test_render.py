@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from itertools import pairwise
 from pathlib import Path
 from PIL import Image
 from coloraide.everything import ColorAll as Color
@@ -79,6 +80,19 @@ SCENES = {
     'off': {
         'view': '2d', 'space': 'oklab', 'cut': {'channel': 'l', 'at': 0.8}, 'size': [400, 400], 'scale': 2,
         'layers': [{'type': 'delta-e', 'colors': ['#a03020'], 'distances': [40], 'labels': False}]
+    },
+    # Slices with room around them, so that all of their outline can be seen
+    'half': {
+        'view': '2d', 'space': 'oklch', 'cut': {'channel': 'h', 'at': 150}, 'size': [500, 400],
+        'plane': {'x': [-0.06, 0.32], 'y': [-0.1, 1.1]}, 'layers': [{'type': 'gamut'}]
+    },
+    'unrolled': {
+        'view': '2d', 'space': 'oklch', 'cut': {'channel': 'l', 'at': 0.6}, 'size': [500, 400],
+        'plane': {'polar': False, 'x': [-40, 400], 'y': [-0.06, 0.32]}, 'layers': [{'type': 'gamut'}]
+    },
+    'tube': {
+        'view': '2d', 'space': 'oklch', 'cut': {'channel': 'c', 'at': 0.08}, 'size': [500, 400],
+        'plane': {'x': [-40, 400], 'y': [-0.1, 1.1]}, 'layers': [{'type': 'gamut'}]
     },
     'lines': {'view': '2d', 'space': 'oklab', 'layers': [
         {'type': 'interpolate'}, {'type': 'harmony'}, {'type': 'gamut-map', 'trace': True}, {'type': 'delta-e'}
@@ -219,6 +233,22 @@ class TestRender(unittest.TestCase):
         self.assertLess(width[0], widest * 0.5)
         self.assertLess(width.index(widest), len(width) / 2)
         self.assertTrue(widest * 0.4 < width[-1] < widest * 0.85, width)
+
+    def test_closed(self):
+        """Test that slices are outlined all the way around."""
+
+        def crossed(name, across, at):
+            image = self.images[name]
+            pixels = image.load()
+            # Only what is in the frame
+            spots = [(x, at) for x in range(80, 470)] if across else [(at, y) for y in range(85, 340)]
+            bright = [min(pixels[spot]) > 190 for spot in spots]
+            return sum(b and not a for a, b in pairwise([False, *bright]))
+
+        self.assertEqual(crossed('half', True, 250), 2)
+        self.assertEqual(crossed('unrolled', True, 270), 2)
+        self.assertEqual(crossed('unrolled', False, 230), 2)
+        self.assertEqual(crossed('tube', True, 160), 2)
 
     def test_cube(self):
         """Test that a space that is narrow in one direction fills the image, unless told otherwise."""
