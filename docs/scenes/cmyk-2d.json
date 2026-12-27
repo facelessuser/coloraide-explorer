@@ -1,0 +1,12 @@
+{
+  "title": "Cyan and Magenta With Some Black",
+  "view": "2d",
+  "space": "cmyk",
+  "cut": {"channel": "k", "at": 0.2},
+  "plane": {
+    "fixed": {"y": 0.5}
+  },
+  "layers": [
+    {"type": "gamut", "gamut": "srgb"}
+  ]
+}

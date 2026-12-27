@@ -1,15 +1,42 @@
 jobs: 8
 
 matrix:
-- name: markdown
+- name: site
   sources:
-  - README.md
-  - CHANGES.md
+  - site/**/*.html
   aspell:
     lang: en
   dictionary:
     wordlists:
-    - dictionary/en-custom.txt
+    - docs/src/dictionary/en-custom.txt
+    output: build/dictionary/site.dic
+  pipeline:
+  - pyspelling.filters.html:
+      comments: false
+      attributes:
+      - title
+      - alt
+      ignores:
+      - 'code, pre, a.magiclink, span.keys'
+      - '.md-nav__link, .md-footer-custom-text, .md-source__repository, .headerlink, .md-icon'
+      - '.md-social__link'
+      - 'div.footer-status'
+  - pyspelling.filters.context:
+      context_visible_first: true
+      delimiters:
+      # Ignore possessive endings
+      - open: '(?<=\w)''s(?!\w)'
+        close: '\b'
+  - pyspelling.filters.url:
+
+- name: markdown
+  sources:
+  - README.md
+  aspell:
+    lang: en
+  dictionary:
+    wordlists:
+    - docs/src/dictionary/en-custom.txt
     output: build/dictionary/markdown.dic
   pipeline:
   - pyspelling.filters.markdown:
@@ -37,12 +64,12 @@ matrix:
 - name: python
   sources:
   - hatch_build.py
-  - "{coloraide_explorer,tests}/**/*.py"
+  - "{coloraide_explorer,tests,docs}/**/*.py"
   aspell:
     lang: en
   dictionary:
     wordlists:
-    - dictionary/en-custom.txt
+    - docs/src/dictionary/en-custom.txt
     output: build/dictionary/python.dic
   pipeline:
   - pyspelling.filters.python:

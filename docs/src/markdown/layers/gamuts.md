@@ -1,0 +1,52 @@
+# Gamuts
+
+## Gamut
+
+`gamut` shows all the colors of a gamut.
+
+![Three gamuts, each with a different style](../images/cut-3d.png#only-dark)
+![Three gamuts, each with a different style](../images/cut-3d-light.png#only-light)
+
+
+```json
+{"type": "gamut", "gamut": "display-p3", "style": "wire"}
+```
+
+Field       | Default   | Description
+----------- | --------- | -----------
+`gamut`     | `"srgb"`  | Gamut to show, by the name that ColorAide has for it.
+`style`     | `"solid"` | `solid`, `wire`, or `cloud`.
+`face`      | `false`   | Fill in where a `wire` is cut, in 3D. Without it, there is only an outline.
+`opacity`   | `1`       | How opaque it is, from 0 to 1. In CIE diagrams, this is what is inside of it.
+`color`     | `""`      | A single color to draw it in, which can be [different for each theme](index.md#colors-for-each-theme).
+`within`    | `""`      | Another gamut to bring it into, in 3D and 2D. Only what is outside of it moves.
+`lightness` | `[]`      | CIE lightnesses to outline it at, in CIE diagrams.
+`luminance` | `[]`      | The same for values of luminance from 0 to 1.
+
+In 2D, a `solid` is filled in and outlined, a `wire` is only the outline, and a `cloud` is only filled in, so the window calls
+it `fill`.
+
+Besides those of RGB spaces, there are `pointer-gamut`, `macadam-limits`, and `visible-spectrum`.
+
+## Slice
+
+`slice` shows a gamut only where it is cut. It is not affected by the `cut` of the scene, and there can be several, so it can
+be inside of a `gamut` that is still whole, but is a `wire` or has a low `opacity`.
+
+![Two slices of sRGB inside of Display P3](../images/slices-3d.png#only-dark)
+![Two slices of sRGB inside of Display P3](../images/slices-3d-light.png#only-light)
+
+```json
+--8<-- "slices-3d.json"
+```
+
+
+Field     | Default  | Description
+--------- | -------- | -----------
+`gamut`   | `"srgb"` | Gamut to show.
+`channel` | `""`     | Channel to cut along. Without one, it is what goes up, such as lightness.
+`at`      | `null`   | Where to cut, in the units of the channel.
+`through` | `""`     | Color to cut through, instead of `at`.
+`opacity` | `1`      | How opaque it is, from 0 to 1.
+`color`   | `""`     | A single color to draw it in.
+`within`  | `""`     | Another gamut to bring it into. Only what is outside of it moves.

@@ -1,0 +1,11 @@
+{
+  "title": "Mapping Display P3 Green",
+  "space": "oklch",
+  "cut": {"channel": "h", "at": 30},
+  "camera": {"azimuth": 300, "elevation": 20},
+  "layers": [
+    {"type": "gamut", "gamut": "srgb"},
+    {"type": "gamut", "gamut": "display-p3", "style": "wire"},
+    {"type": "gamut-map", "colors": ["color(display-p3 0 1 0)"], "methods": ["clip", "raytrace"]}
+  ]
+}

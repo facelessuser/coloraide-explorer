@@ -1,0 +1,10 @@
+{
+  "title": "Average of Three Colors",
+  "view": "2d",
+  "space": "oklab",
+  "cut": {"channel": "l", "at": 0.7},
+  "layers": [
+    {"type": "gamut", "gamut": "srgb", "style": "wire"},
+    {"type": "average", "colors": ["red", "yellow", "blue"]}
+  ]
+}

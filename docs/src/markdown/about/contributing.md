@@ -1,0 +1,124 @@
+---
+icon: lucide/users
+---
+# Contributing &amp; Support
+
+There are many ways to help support this project, regardless of skills and abilities. If you enjoy this project and want
+to get involved, consider checking out one of the various ways below. Feel free to get creative, there may be other ways
+to contribute in which we have not thought of!
+
+## Become a Sponsor :octicons-heart-fill-16:{: .heart-throb}
+
+Open source projects take time and money. Help support the project by becoming a sponsor. You can add your support at
+any tier you feel comfortable with. No amount is too little. We also accept one time contributions via PayPal.
+
+[:octicons-mark-github-16: GitHub Sponsors](https://github.com/sponsors/facelessuser){: .md-button .md-button--primary }
+[:fontawesome-brands-paypal: PayPal](https://www.paypal.me/facelessuser){ .md-button}
+
+## Bug Reports
+
+1. Please **read the documentation** and **search the issue tracker** to try and find the answer to your question
+  **before** posting an issue.
+
+2. When creating an issue on the repository, please provide as much info as possible:
+
+    -   Version being used.
+    -   Operating system.
+    -   Version of Python.
+    -   Errors in console.
+    -   Detailed description of the problem.
+    -   Examples for reproducing the error.  You can post pictures, but if specific text or code is required to
+        reproduce the issue, please provide the text in a plain text format for easy copy/paste.
+
+    The more info provided, the greater the chance someone will take the time to answer, implement, or fix the issue.
+
+3. Be prepared to answer questions and provide additional information if required.  Issues in which the creator refuses
+  to respond to follow up questions will be marked as stale and closed.
+
+## Reviewing Code
+
+Take part in reviewing pull requests and/or reviewing direct commits.  Make suggestions to improve the code and discuss
+solutions to overcome weakness in the algorithm.
+
+## Answer Questions in Issues
+
+Take time and answer questions and offer suggestions to people who've created issues in the issue tracker. Often people
+will have questions that you might have an answer for.  Or maybe you know how to help them accomplish a specific task
+they are asking about. Feel free to share your experience to help others out.
+
+## Pull Requests
+
+Pull requests are welcome, and a great way to help fix bugs and add new features.
+
+## Documentation Improvements
+
+A ton of time has been spent not only creating and supporting this tool and related extensions, but also spent making
+this documentation.  If you feel it is still lacking, show your appreciation for the tool and/or extensions by helping
+to improve the documentation.
+
+### Building the Documentation
+
+The project uses [Hatch][hatch]. To look at the documentation while working on it:
+
+```console
+$ hatch run docs:serve
+```
+
+To check the spelling, which needs Aspell, and that all links work:
+
+```console
+$ hatch run docs:spellcheck
+```
+
+### Diagrams
+
+Each diagram in the documentation is described by a scene in `docs/scenes`, and the image in `docs/src/markdown/images` has
+the same name as its scene. A second image, which ends with `-light`, is shown when the documentation uses its light theme.
+Run these from the root of the project to create all of them again:
+
+```console
+$ python3 -m coloraide_explorer render --all --scenes docs/scenes -o docs/src/markdown/images --theme dark
+$ python3 -m coloraide_explorer render --all --scenes docs/scenes -o docs/src/markdown/images --theme light --suffix=-light
+```
+
+In a page, add both images right after each other. The scene can be shown without repeating it:
+
+````
+![Oklab](../images/gamut-3d.png#only-dark)
+![Oklab](../images/gamut-3d-light.png#only-light)
+
+```json
+;--8<-- "gamut-3d.json"
+```
+````
+
+## Development
+
+Command                       | Description
+----------------------------- | -----------
+`hatch run dev.py3.14:tests`  | Run the tests. Those that draw need one of the [browsers](../cli.md#browsers) that `render` uses, and are skipped without one.
+`hatch run dev.py3.14:types`  | Check types.
+`hatch run dev.py3.14:lint`   | Check the Python code.
+`npm run lint`                | Check the code of the page, after `npm install`.
+
+In `coloraide_explorer`:
+
+File               | Description
+------------------ | -----------
+`scene.py`         | What a scene can contain and how it becomes geometry.
+`color.py`         | Decides which Color object everything uses.
+`commands.py`      | What the command line does.
+`server.py`        | Serves the page and does the math.
+`chromaticity.py`  | The shapes that are in CIE diagrams.
+`trace.py`         | Records what ray tracing does.
+`contours.py`      | Follows lines along which something is the same.
+`filters.py`       | Filters the colors that are shown.
+`curves.py`        | The curves that are in charts.
+`page/renderer.js` | Draws a scene, the same way for the window and for images.
+`page/flat.js`     | Arranges 2D scenes and CIE diagrams.
+`page/chart.js`    | Draws charts.
+`page/common.js`   | What the drawing code has in common.
+`page/app.js`      | The window.
+
+To add a kind of layer, describe its fields in `LAYERS`, in `scene.py`, and add a function to `PLOTS`. The window creates the
+controls. A test makes sure that its fields are in the documentation.

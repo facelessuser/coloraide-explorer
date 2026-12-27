@@ -1,0 +1,9 @@
+{
+  "title": "Pointer's Gamut",
+  "view": "cie",
+  "diagram": {"chromaticity": "uv-1976"},
+  "layers": [
+    {"type": "gamut", "gamut": "srgb"},
+    {"type": "gamut", "gamut": "pointer-gamut", "style": "wire", "lightness": [30, 60, 90]}
+  ]
+}

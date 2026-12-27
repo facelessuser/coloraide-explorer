@@ -1,0 +1,8 @@
+{
+  "title": "sRGB in Oklab",
+  "space": "oklab",
+  "camera": {"azimuth": 300, "elevation": 25},
+  "layers": [
+    {"type": "gamut", "gamut": "srgb"}
+  ]
+}

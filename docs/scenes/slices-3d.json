@@ -1,0 +1,10 @@
+{
+  "title": "Slices of sRGB Inside Display P3",
+  "space": "oklch",
+  "camera": {"azimuth": -50, "elevation": 22},
+  "layers": [
+    {"type": "gamut", "gamut": "display-p3", "style": "wire", "opacity": 0.6},
+    {"type": "slice", "channel": "h", "through": "orange"},
+    {"type": "slice", "channel": "l", "at": 0.45, "opacity": 0.85}
+  ]
+}

@@ -35,6 +35,7 @@ dynamic = [
 
 [project.urls]
 Homepage = "https://github.com/facelessuser/coloraide-explorer"
+Documentation = "https://facelessuser.github.io/coloraide-explorer"
 
 [project.scripts]
 coloraide-explorer = "coloraide_explorer.__main__:main"
@@ -52,12 +53,17 @@ include = [
 include = [
     "/coloraide_explorer/**/*.py",
     "/coloraide_explorer/page/*",
-    "/dictionary/*.txt",
+    "/docs/scenes/*.json",
+    "/docs/src/dictionary/*.txt",
+    "/docs/src/markdown/**/*.md",
+    "/docs/src/markdown/**/*.png",
+    "/docs/src/py/*.py",
+    "/docs/theme/**/*.html",
     "/examples/*.json",
     "/tests/**/*.py",
-    "/CHANGES.md",
     "/hatch_build.py",
     "/.pyspelling.yml",
+    "/zensical.yml",
     "/eslint.config.js",
     "/stylelint.config.js",
     "/package.json"
@@ -143,7 +149,10 @@ dependencies = [
 
 [tool.hatch.envs.docs]
 dependencies = [
+    "zensical",
+    "markdown",
     "pymdown-extensions",
+    "zensical-pymdownx @ git+https://github.com/facelessuser/pymdownx-zensical-theme.git",
     "pyspelling"
 ]
 
@@ -156,4 +165,7 @@ tests = "pytest --cov coloraide_explorer --cov-append --cov-report term-missing 
 lint = 'ruff check .'
 
 [tool.hatch.envs.docs.scripts]
-spellcheck = "pyspelling -j 8"
+spellcheck = "python -m zensical.main build -f zensical.yml --clean --strict; pyspelling -j 8"
+clean = "python -m zensical.main build -f zensical.yml --clean"
+serve = "python -m zensical.main serve -f zensical.yml"
+build = "python -m zensical.main build -f zensical.yml --clean"

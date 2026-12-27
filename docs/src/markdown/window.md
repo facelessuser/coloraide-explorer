@@ -1,0 +1,61 @@
+# The Window
+
+```console
+$ coloraide-explorer explore
+```
+
+![The window, with an interpolation from blue to yellow in 3D and its controls](images/window.png)
+
+The scene is on one side, and everything that can be changed is on the other. Changes are shown right away.
+
+## Looking Around
+
+View            | Drag   | Scroll | Double-click
+--------------- | ------ | ------ | ------------
+3D              | Rotate | Zoom   |
+2D, CIE, charts | Move   | Zoom   | Show everything again
+
+After clicking on the scene, the arrow keys do the same as dragging, and ++plus++ and ++minus++ zoom.
+
+Point at something to see which color it is. In a chart, this shows the values of all the curves.
+
+## Files
+
+Scenes work like files in an editor. Whatever is opened, from the command line or from the list, is what "Save scene"
+writes to. "Save scene as…" creates another file, and from then on, that is the one being worked on. A new scene has no file
+until it is saved. Names without a folder go next to the current scene, or in `scenes` if it is new.
+
+The list has every scene in the folder `scenes` of where the command is run from. Use `--scenes` for another folder:
+
+```console
+$ coloraide-explorer explore --scenes path/to/folder
+```
+
+## Controls
+
+-   **Scene** has the title, the view, the color space, and more of what is the same for all layers.
+
+-   **Layers** is what is drawn. Each can be hidden, or removed. Some of them report what they found, such as the difference
+    between a color and what it was mapped to.
+
+-   **Cut open** is where solids are cut in 3D. In 2D, this is the slice that is shown.
+
+-   **Drawing** is how it is drawn, such as the size of images and the thickness of lines.
+
+-   **Scene as JSON** is the full scene, including everything that has its default. Edit it, or paste another one, and use
+    "Apply JSON".
+
+What every value does is described in [Scenes](scenes/index.md) and [Layers](layers/index.md).
+
+A color that is only there to tell things apart, such as that of an outline, has "Per theme" next to it. Turn it on to have
+one for the light theme and one for the dark theme.
+
+## Images
+
+"Save image" creates an image of what is shown, using the `size` and `scale` of the scene. "Copy command" copies the command
+that creates it, see [Command Line](cli.md).
+
+## Large Screens
+
+"Upscale" draws lines and text larger, which otherwise get lost on a large screen. It normally follows the size of the
+window. It belongs to the browser, not to the scene, so it has no effect on images.

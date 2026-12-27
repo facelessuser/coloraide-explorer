@@ -1,3 +1,6 @@
+---
+icon: lucide/scroll-text
+---
 # Changelog
 
 ## 0.1.0a6
@@ -11,6 +14,9 @@
     gamut, as they are once they are mapped to it.
 -   **NEW**: Curves in charts use the same colors as gamuts, which are easier to tell apart with color vision
     deficiencies.
+-   **NEW**: Lines in CIE diagrams are gray by default if the background is at full strength, as white ones could not be
+    seen near white.
+-   **NEW**: Add documentation.
 -   **FIX**: Outline slices all the way around in 2D. They were open along gray if only one hue was shown, and where hue
     starts and ends if it had an axis.
 

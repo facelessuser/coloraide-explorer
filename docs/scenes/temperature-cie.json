@@ -1,0 +1,10 @@
+{
+  "title": "Correlated Color Temperature",
+  "view": "cie",
+  "diagram": {"chromaticity": "uv-1960"},
+  "plane": {"x": [0.15, 0.35], "y": [0.25, 0.42]},
+  "layers": [
+    {"type": "black-body", "isotherms": [2000, 3000, 4000, 6000, 10000], "duv": 0.02},
+    {"type": "temperature", "temperatures": [], "colors": ["orange", "#ffe8d0"]}
+  ]
+}

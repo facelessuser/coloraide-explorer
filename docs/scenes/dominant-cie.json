@@ -1,0 +1,8 @@
+{
+  "title": "Dominant Wavelength",
+  "view": "cie",
+  "layers": [
+    {"type": "gamut", "gamut": "srgb", "style": "wire"},
+    {"type": "dominant-wavelength", "colors": ["cyan", "orange"]}
+  ]
+}

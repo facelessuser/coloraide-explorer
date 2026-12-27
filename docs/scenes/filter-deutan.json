@@ -1,0 +1,10 @@
+{
+  "title": "Deuteranopia",
+  "view": "2d",
+  "space": "oklch",
+  "cut": {"channel": "l", "at": 0.7},
+  "filter": {"name": "deutan"},
+  "layers": [
+    {"type": "gamut", "gamut": "srgb"}
+  ]
+}

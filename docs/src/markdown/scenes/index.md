@@ -1,0 +1,78 @@
+# Scenes
+
+A scene is a JSON file that describes everything there is to see. Anything that is left out gets a default, so most of them
+are short:
+
+```json
+--8<-- "gamut-3d.json"
+```
+
+![sRGB in Oklab](../images/gamut-3d.png#only-dark)
+![sRGB in Oklab](../images/gamut-3d-light.png#only-light)
+
+
+At the top level is what is the same for all of the scene, and `layers` is a list of what to draw, see
+[Layers](../layers/index.md). The window shows the full JSON of what it is drawing, including all the defaults.
+
+## Views
+
+`view` is how a scene is looked at.
+
+View          | Description
+------------- | -----------
+`3d`          | [Solids in a color space](3d.md).
+`2d`          | [A slice of a color space](2d.md), looked at straight on.
+`cie`         | [A chromaticity diagram](cie.md).
+`channels`    | [What every channel does](charts.md#channels) along an interpolation.
+`mapping`     | [What gamut mapping does](charts.md#mapping) to a whole row of colors.
+`reflectance` | [The curves](charts.md#reflectance) that spectral mixing uses.
+`easing`      | [How far along something is](charts.md#easing) over time.
+
+## Scene
+
+Field         | Default         | Description
+------------- | --------------- | -----------
+`title`       | `""`            | Text above the scene.
+`view`        | `"3d"`          | How it is looked at, see [Views](#views).
+`space`       | `"oklch"`       | Color space to show, by the name that ColorAide has for it.
+`theme`       | `"dark"`        | `dark` or `light`.
+`background`  | `""`            | Color of the background, if not that of the theme.
+`display`     | `"srgb"`        | Space that images are created in, `srgb` or `display-p3`.
+`fit`         | `"raytrace"`    | Gamut mapping method that brings colors into `display`.
+`detail`      | `"normal"`      | How closely shapes follow their actual form: `draft`, `normal`, or `fine`.
+`projection`  | `"perspective"` | `perspective` or `orthographic`, in 3D.
+`proportions` | `"cube"`        | How axes compare in 3D, see [Proportions](3d.md#proportions).
+`shading`     | `true`          | Whether light falls on solids in 3D.
+`thickness`   | `1`             | How many times thicker than usual lines are, from 0.25 to 10.
+`casing`      | `false`         | A thin border around lines that keeps them apart from what is behind them.
+`size`        | `[800, 800]`    | Width and height of images.
+`scale`       | `1`             | How many pixels there are for each one in `size`, up to 8.
+
+There are also a few groups of fields: [`camera`](3d.md#camera), [`cut`](#cut), [`plane`](2d.md#plane),
+[`diagram`](cie.md#diagram), and [`filter`](filters.md#filter).
+
+## Cut
+
+A `cut` opens solids up in 3D. In 2D, it is the slice that is shown.
+
+Field     | Default | Description
+--------- | ------- | -----------
+`channel` | `""`    | Channel to cut along. Without one, there is no cut in 3D, and 2D uses the first that works.
+`at`      | `null`  | Where to cut, in the units of the channel.
+`through` | `""`    | Color to cut through, instead of `at`.
+`flip`    | `false` | Take away the other side.
+
+## Defaults
+
+`defaults.json`, in the folder that the command is run from, holds what is used when a scene leaves something out, both in
+the window and when creating images. It can have anything from [Scene](#scene):
+
+```json
+{
+  "theme": "light",
+  "detail": "fine"
+}
+```
+
+Restart the window after changing it. New scenes are saved with every value, so they stay as they are when the defaults
+change. Saving a scene that left something out keeps it that way unless it was changed.

@@ -4,7 +4,7 @@ import stylistic from "@stylistic/eslint-plugin"
 
 export default [
   {
-    ignores: ["node_modules/**", "build/**", "dist/**", ".cov/**"]
+    ignores: ["node_modules/**", "build/**", "dist/**", "site/**", ".cov/**"]
   },
   js.configs.recommended,
   {

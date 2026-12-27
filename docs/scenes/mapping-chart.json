@@ -1,0 +1,7 @@
+{
+  "title": "Mapping Every Hue",
+  "view": "mapping",
+  "layers": [
+    {"type": "gamut-sweep", "methods": ["clip", "minde-chroma", "raytrace"]}
+  ]
+}

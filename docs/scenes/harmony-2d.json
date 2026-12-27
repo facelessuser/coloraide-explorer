@@ -1,0 +1,11 @@
+{
+  "title": "Triadic Harmony",
+  "view": "2d",
+  "space": "oklch",
+  "cut": {"channel": "l", "through": "red"},
+  "plane": {"even": true},
+  "layers": [
+    {"type": "gamut", "gamut": "srgb"},
+    {"type": "harmony", "color": "red", "spokes": true, "within": "srgb"}
+  ]
+}

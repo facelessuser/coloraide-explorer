@@ -1,0 +1,10 @@
+{
+  "title": "Mixing by Weight",
+  "view": "2d",
+  "space": "oklab",
+  "cut": {"channel": "l", "at": 0.7},
+  "layers": [
+    {"type": "gamut", "gamut": "srgb", "style": "wire"},
+    {"type": "mix", "colors": ["orange", "purple", "white"], "weights": [3, 2, 1], "labels": true}
+  ]
+}

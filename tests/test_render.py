@@ -32,6 +32,7 @@ GAMUT = {'type': 'gamut'}
 SLICE = {'view': '2d', 'space': 'oklab', 'cut': {'channel': 'l', 'at': 0.7}, 'layers': [GAMUT]}
 XYB = {'space': 'xyb', 'layers': [GAMUT], 'camera': {'azimuth': 45, 'elevation': 45}}
 CIE = {'view': 'cie', 'diagram': {'wavelengths': False, 'border': False}}
+LINE = {'type': 'interpolate', 'colors': ['cyan', 'red'], 'thickness': 3}
 SCENES = {
     'solid': {'layers': [GAMUT], 'shading': False},
     'light': {'layers': [GAMUT], 'theme': 'light'},
@@ -65,6 +66,11 @@ SCENES = {
         'layers': [GAMUT], 'shading': False
     },
     'cie': CIE,
+    'cie-line': {**CIE, 'layers': [LINE]},
+    'cie-line-light': {**CIE, 'theme': 'light', 'layers': [LINE]},
+    'cie-line-stroke': {**CIE, 'layers': [{**LINE, 'stroke': 'white'}]},
+    'cie-line-dim': {**CIE, 'layers': [GAMUT, LINE]},
+    'cie-line-empty': {**CIE, 'diagram': {**CIE['diagram'], 'fill': False}, 'layers': [LINE]},
     'cie-filter': {**CIE, 'filter': {'name': 'grayscale'}},
     'channels': {'view': 'channels', 'layers': [{'type': 'interpolate'}]},
     'reflectance': {'view': 'reflectance', 'layers': [{'type': 'reflectance'}]},
@@ -293,6 +299,16 @@ class TestRender(unittest.TestCase):
             with self.subTest(channel='rgb'[i]):
                 found = self.share('cie', lambda *rgb, i=i: rgb[i] > 200 and sum(rgb) - rgb[i] < 120)
                 self.assertGreater(found, 0.0005)
+
+    def test_cie_lines(self):
+        """Test that lines are only gray where they are in front of all colors, and have none of their own."""
+
+        for name, gray in (
+            ('', True), ('-light', True), ('-stroke', False), ('-dim', False), ('-empty', False)
+        ):
+            with self.subTest(name=name):
+                found = self.share(f'cie-line{name}', lambda *rgb: rgb == (96, 96, 96))
+                self.assertEqual(found > 0.003, gray, found)
 
     def test_filters(self):
         """Test that no color is left without color, whether filtered here or by the graphics card."""

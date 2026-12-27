@@ -22,6 +22,9 @@ const inside = (points, x, y) => {
   return result
 }
 
+// For lines in front of all the colors of a CIE diagram, `#606060`
+const GRAY = 96 / 255
+
 // Black or white, whichever stands out more
 const contrast = ([r, g, b]) => r * 0.3 + g * 0.6 + b * 0.1 > 0.4 ? 0 : 1
 
@@ -631,7 +634,9 @@ export class Flat {
     shown()
     // Paths are often on top of their very own colors, and would be lost if they were drawn in them. So use what stands out
     // from everything, and leave it to marks to show the colors.
-    const [core, edge] = text > back ? [1, 0] : [0, 1]
+    // Nothing stands out from every color, but gray is still seen next to white, where white itself would not be.
+    const core = this.bright ? GRAY : text > back ? 1 : 0
+    const edge = contrast([core, core, core])
     for (const {buffer, width: line, thick, casing, plain, tint: own} of this.paths) {
       const size = (plain ? 1.5 : clamp(line / 2, 1.5, 3)) * thick
       const around = own ? contrast(own) : edge
@@ -652,6 +657,12 @@ export class Flat {
     // How opaque the background of a CIE diagram is. Unless told otherwise, gamuts stand out from it.
     const {scene, diagram} = this.renderer
     return scene?.diagram.opacity ?? (diagram?.regions.some(r => r.style !== 'wire') ? 0.3 : 1)
+  }
+
+  get bright() {
+    // Whether there is a CIE diagram with all of its colors behind everything
+    const {scene, diagram} = this.renderer
+    return Boolean(diagram) && scene.diagram.fill && this.backing === 1
   }
 
   drawLights(paint, ink) {

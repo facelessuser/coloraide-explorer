@@ -1,0 +1,16 @@
+{
+  "title": "How Ray Tracing Works",
+  "view": "2d",
+  "space": "oklch",
+  "cut": {"channel": "h", "at": 265},
+  "layers": [
+    {"type": "gamut"},
+    {
+      "type": "gamut-map",
+      "colors": ["oklch(85% 0.4 265)"],
+      "trace": true,
+      "options": {"adaptive": 0.5},
+      "labels": false
+    }
+  ]
+}

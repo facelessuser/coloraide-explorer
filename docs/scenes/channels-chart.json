@@ -1,0 +1,28 @@
+{
+  "title": "Interpolation Methods",
+  "view": "channels",
+  "space": "oklab",
+  "size": [800, 900],
+  "layers": [
+    {
+      "type": "interpolate",
+      "colors": [
+        "orange",
+        "rebeccapurple",
+        "lime",
+        "teal"
+      ],
+      "method": "linear"
+    },
+    {
+      "type": "interpolate",
+      "colors": [
+        "orange",
+        "rebeccapurple",
+        "lime",
+        "teal"
+      ],
+      "method": "natural"
+    }
+  ]
+}

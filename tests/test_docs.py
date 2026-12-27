@@ -1,0 +1,81 @@
+"""Test that the documentation matches what it describes."""
+import json
+import re
+import unittest
+from pathlib import Path
+from coloraide_explorer import scene
+
+DOCS = Path(__file__).parents[1] / 'docs'
+PAGES = DOCS / 'src' / 'markdown'
+COMMON = ('thickness', 'casing', 'stroke')
+
+
+def tables(page):
+    """Get the fields, and their defaults, that are in a table below each heading."""
+
+    found = {}
+    heading = ''
+    for line in (PAGES / page).read_text('utf-8').splitlines():
+        if line.startswith('#'):
+            heading = line.strip('# ').lower().replace(' ', '-')
+        m = re.match(r'`([\w-]+)`\s*\| `(.+?)`\s*\|', line)
+        if m:
+            found.setdefault(heading, {})[m[1]] = json.loads(m[2])
+    return found
+
+
+@unittest.skipUnless(PAGES.exists(), 'Needs the documentation')
+class TestDocs(unittest.TestCase):
+    """Test the documentation."""
+
+    def defaults(self, fields):
+        """Get the default of every field."""
+
+        return {name: default for name, (_, default, *_) in fields.items()}
+
+    def test_layers(self):
+        """Test that all layers have all of their fields, with the right defaults."""
+
+        found = {}
+        for page in (PAGES / 'layers').glob('*.md'):
+            if page.name != 'index.md':
+                found.update(tables(page.relative_to(PAGES)))
+        for name, fields in scene.LAYERS.items():
+            with self.subTest(layer=name):
+                own = {k: v for k, v in self.defaults(fields).items() if k not in COMMON}
+                self.assertEqual(found.pop(name, {}), own)
+        self.assertEqual(found, {})
+        self.assertEqual(
+            tables('layers/index.md')['common-fields'], {'visible': True, 'thickness': 1, 'casing': False, 'stroke': ''}
+        )
+
+    def test_overview(self):
+        """Test that the list of layers has all of them, and where they work."""
+
+        text = (PAGES / 'layers' / 'index.md').read_text('utf-8')
+        rows = re.findall(r'^\[`([\w-]+)`\]\(\S+\)\s*\| (.+?)\s*\|', text, re.M)
+        names = {'3D': '3d', '2D': '2d', 'CIE': 'cie'}
+        views = {name: [names.get(v, v.strip('`')) for v in where.split(', ')] for name, where in rows}
+        self.assertEqual(views, {name: scene.VIEWS[name] for name in scene.LAYERS})
+
+    def test_scene(self):
+        """Test that everything else in a scene has all of its fields."""
+
+        for page, heading, fields in (
+            ('index', 'scene', scene.SCENE), ('index', 'cut', scene.CUT), ('3d', 'camera', scene.CAMERA),
+            ('2d', 'plane', scene.PLANE), ('cie', 'diagram', scene.DIAGRAM), ('filters', 'filter', scene.FILTER)
+        ):
+            with self.subTest(part=heading):
+                self.assertEqual(tables(f'scenes/{page}.md')[heading], self.defaults(fields))
+
+    def test_diagrams(self):
+        """Test that every diagram has a scene that works, images for both themes, and a place where it is shown."""
+
+        text = '\n'.join(p.read_text('utf-8') for p in PAGES.rglob('*.md'))
+        for path in (DOCS / 'scenes').glob('*.json'):
+            with self.subTest(scene=path.name):
+                result = scene.plot(scene.normalize(json.loads(path.read_text('utf-8'))))
+                self.assertFalse([p['error'] for p in result['plots'] if 'error' in p])
+                for name in (path.stem, f'{path.stem}-light'):
+                    self.assertTrue((PAGES / 'images' / f'{name}.png').exists())
+                    self.assertIn(f'images/{name}.png', text)
