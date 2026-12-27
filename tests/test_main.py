@@ -79,6 +79,35 @@ class TestOutputs(util.FolderCase):
                 self.outputs(sources, output)
 
 
+class TestDress(util.Case):
+    """Test drawing scenes in another theme."""
+
+    def dress(self, theme, *paths):
+        """Get the themes that are drawn, and where to."""
+
+        given = [scene.normalize({'title': p, 'theme': 'light'}) for p in paths]
+        jobs, images = main.dress(theme, given, [Path(p) for p in paths])
+        self.assertEqual([job['theme'] for job in given], ['light'] * len(paths))
+        return [(job['title'], job['theme'], path.as_posix()) for job, path in zip(jobs, images, strict=True)]
+
+    def test_one(self):
+        """Test that images keep their name with a single theme, which is that of the scene if there is none."""
+
+        self.assertEqual(self.dress(None, 'a.png'), [('a.png', 'light', 'a.png')])
+        self.assertEqual(self.dress('light', 'a.png'), [('a.png', 'light', 'a.png')])
+        self.assertEqual(
+            self.dress('dark', 'a.png', 'x/b.png'), [('a.png', 'dark', 'a.png'), ('x/b.png', 'dark', 'x/b.png')]
+        )
+
+    def test_both(self):
+        """Test that there is an image for each theme."""
+
+        self.assertEqual(self.dress('both', 'x/a.b.png', 'c.png'), [
+            ('x/a.b.png', 'dark', 'x/a.b-dark.png'), ('x/a.b.png', 'light', 'x/a.b-light.png'),
+            ('c.png', 'dark', 'c-dark.png'), ('c.png', 'light', 'c-light.png')
+        ])
+
+
 class FakeBrowser:
     """Something that asks for scenes like the page does. After drawing so many of them, it loses its graphics card."""
 
@@ -245,6 +274,23 @@ class TestMain(util.FolderCase):
         self.assertEqual(code, 0)
         self.assertIn(f'ColorAide {coloraide.__version__} from {Path(coloraide.__file__).parent}\n', out)
         self.assertEqual([f['name'] for f in found], ['a'])
+
+    def test_theme(self):
+        """Test that the theme that was asked for is the one that is used."""
+
+        name = self.write('a.json', {'theme': 'dark'})
+        for options, expected in (
+            ([], {'a.png': 'dark'}),
+            (['--theme', 'light'], {'a.png': 'light'}),
+            (['--theme', 'light', '--set', 'theme=dark'], {'a.png': 'light'}),
+            (['--theme', 'both'], {'a-dark.png': 'dark', 'a-light.png': 'light'}),
+            (['--theme', 'both', '-o', 'b.png'], {'b-dark.png': 'dark', 'b-light.png': 'light'})
+        ):
+            with self.subTest(options=options), mock.patch.object(main, 'draw', return_value=0) as draw:
+                self.assertEqual(self.run_main('render', name, '--browser', 'any', *options)[0], 0)
+                _, jobs, paths, _ = draw.call_args.args
+                self.assertEqual({str(p): job['theme'] for p, job in zip(paths, jobs, strict=True)}, expected)
+        self.assertEqual(self.run_main('render', name, '--theme', 'nope')[0], 2)
 
     def test_browser(self):
         """Test a browser that isn't there."""

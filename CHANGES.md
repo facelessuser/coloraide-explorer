@@ -3,6 +3,7 @@
 ## 0.1.0a3
 
 -   **NEW**: Allow `stroke`, and the `color` of `gamut` and `delta-e`, to be different for each theme.
+-   **NEW**: Add `--theme` to `render`, which draws images in a `light` or `dark` theme, or in `both`.
 
 ## 0.1.0a2
 

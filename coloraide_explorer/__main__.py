@@ -182,6 +182,18 @@ def outputs(args, sources):
     return paths
 
 
+def dress(theme, jobs, paths):
+    """Give all scenes a theme. With both, there are two images of each, which are named after their theme."""
+
+    if theme != 'both':
+        return [{**job, 'theme': theme} for job in jobs] if theme else jobs, paths
+    themes = ('dark', 'light')
+    return (
+        [{**job, 'theme': t} for job in jobs for t in themes],
+        [path.with_name(f'{path.stem}-{t}{path.suffix}') for path in paths for t in themes]
+    )
+
+
 def render(args):
     """Draw scenes without opening a window."""
 
@@ -198,6 +210,7 @@ def render(args):
             if 'error' in result:
                 raise SceneError(f"{source}: Layer {i} ({job['layers'][i - 1]['type']}): {result['error']}")
 
+    jobs, paths = dress(args.theme, jobs, paths)
     return draw(args.browser or find_browser(), jobs, paths, args.timeout)
 
 
@@ -281,6 +294,10 @@ def main(argv=None):
     image.add_argument(
         '--set', '-s', action='append', default=[], metavar='NAME=VALUE',
         help="Change something in every scene: 'space=oklab', 'camera.azimuth=30', 'layers.0.gamut=rec2020'."
+    )
+    image.add_argument(
+        '--theme', choices=['light', 'dark', 'both'],
+        help='Theme to use instead of the one of the scene. Both adds the name of the theme to that of the images.'
     )
     image.add_argument(
         '--browser', '-b', help='Chromium based browser, or Firefox, to draw with. Also: EXPLORER_BROWSER.'

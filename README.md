@@ -62,6 +62,14 @@ python3 -m coloraide_explorer explore
 coloraide-explorer render mine.json -o mine.png --set space=oklab --set camera.azimuth=30 --set layers.0.gamut=rec2020
 ```
 
+`--theme` draws in another theme, no matter which one the scene has. With `both`, there are two images of every scene, which
+have the theme added to their name, such as `mine-dark.png` and `mine-light.png`:
+
+```
+coloraide-explorer render mine.json -o mine.png --theme light
+coloraide-explorer render --all -o folder --theme both
+```
+
 It fails, with a non-zero exit code, if a scene contains anything that isn't recognized.
 
 ## Scenes
@@ -104,7 +112,7 @@ A scene is JSON, and anything that is left out gets a default. The window shows 
   only connect things have the color of the text. The colors of rays, from `trace`, stay as they are.
 - `stroke`, and the `color` of `gamut` and `delta-e`, can be different for each `theme`, such as
   `{"dark": "#a0a0a0", "light": "#606060"}`. A theme that is left out looks as if there was no color. This way, the same
-  scene can be drawn for both, using `--set theme=light`. In the window, turn on "Per theme".
+  scene can be drawn for both, using `--theme both`. In the window, turn on "Per theme".
 - `casing` is a thin border around lines that keeps them apart from what is behind them. Set it to `true` on a layer, or on
   the scene for all of them. Paths and gamuts can have it in 2D and CIE diagrams, and so can reflectance curves, where only
   those that are close to the background get it. To always have it, set it in `defaults.json`.
