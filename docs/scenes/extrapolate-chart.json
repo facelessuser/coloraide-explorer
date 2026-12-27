@@ -1,0 +1,11 @@
+{
+  "title": "Past the Ends",
+  "view": "channels",
+  "space": "oklab",
+  "size": [800, 900],
+  "layers": [
+    {"type": "interpolate", "colors": ["orange", "rebeccapurple", "teal"], "method": "linear", "extrapolate": true},
+    {"type": "interpolate", "colors": ["orange", "rebeccapurple", "teal"], "method": "natural", "extrapolate": true},
+    {"type": "interpolate", "colors": ["orange", "rebeccapurple", "teal"], "method": "monotone", "extrapolate": true}
+  ]
+}

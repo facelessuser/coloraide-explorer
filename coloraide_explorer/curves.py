@@ -98,7 +98,7 @@ def blend(a, b, t):
 
 
 class Path:
-    """An interpolation, from 0 to 1."""
+    """An interpolation, the first color being at 0 and the last at 1."""
 
     def __init__(self, colors, options):
         """Initialize."""
@@ -120,12 +120,12 @@ class Path:
             t = self.at.handle_domain(t)
         return alg.lerp(*self.padding, t)
 
-    def stops(self):
+    def stops(self, start=0.0, end=1.0):
         """Get the position of every color, nothing for those that are not reached."""
 
         found: list[Any] = []
         for stop in self.at.stops.values():
-            low, high = 0.0, 1.0
+            low, high = start, end
             if not self.progress(low) - 1e-9 <= stop <= self.progress(high) + 1e-9:
                 found.append(None)
                 continue

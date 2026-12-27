@@ -515,6 +515,12 @@ class TestPlot(util.Case):
             ('gamut', {'lightness': [50], 'gamut': 'hpluv'}, ('cie',)),
             ('reflectance', {'colors': ['blue', 'yellow'], 'steps': 3}, ('reflectance',)),
             ('reflectance', {'parts': True}, ('reflectance',)),
+            ('interpolate', {'extrapolate': True, 'at': [-0.5, 0.3, 1.5], 'labels': True}, (
+                '3d', '2d', 'cie', 'channels'
+            )),
+            ('interpolate', {'extrapolate': True, 'options': {'domain': [-1, 0, 3], 'padding': 0.1}}, (
+                '3d', 'channels'
+            )),
             ('easing', {'easing': 'cubic-bezier(0.68, -0.6, 0.32, 1.6)', 'extrapolate': True}, ('easing',)),
             ('temperature', {'temperatures': [], 'colors': ['white', 'orange']}, ('cie',)),
             ('dominant-wavelength', {'wavelengths': [500, 600]}, ('cie',)),
@@ -944,6 +950,95 @@ class TestCharts(util.Case):
         for panel in range(3):
             curve = self.curve(result, panel)
             self.assertClose(curve['y'][::20], [steps(x).convert('oklab')[panel] for x in curve['x'][::20]])
+
+    def test_extrapolate(self):
+        """Test that channels go on past the first and the last color, which stay where they are."""
+
+        colors = ['red', 'lime', 'blue']
+        for method in ('linear', 'natural'):
+            layer = {'type': 'interpolate', 'colors': colors, 'space': 'oklab', 'method': method, 'extrapolate': True}
+            path = Color.interpolate(colors, space='oklab', method=method, extrapolate=True)
+            with self.subTest(method=method):
+                result = self.plot({**layer, 'at': [1.25]}, view='channels', space='oklab')
+                self.assertEqual(result['chart']['x']['range'], [-0.5, 1.5])
+                curve = self.curve(result, 1)
+                self.assertClose([curve['x'][0], curve['x'][-1]], [-0.5, 1.5])
+                self.assertClose(curve['y'][::50], [path(x)[1] for x in curve['x'][::50]])
+                dots = [d for d in result['chart']['dots'] if d['panel'] == 1]
+                self.assertClose([d['x'] for d in dots], [1.25, 0, 0.5, 1], 1e-6)
+                self.assertClose([d['y'] for d in dots], [path(d['x'])[1] for d in dots], 1e-5)
+
+                points = self.plot(layer, space='oklab')['plots'][0]['lines'][0]['points']
+                self.assertClose(points[0][:3], scene.place(path(-0.5), 'oklab'))
+                self.assertClose(points[-1][:3], scene.place(path(1.5), 'oklab'))
+
+    def test_extrapolate_range(self):
+        """Test that it can go as far as wanted."""
+
+        layer = {'type': 'interpolate', 'colors': ['red', 'blue'], 'space': 'oklab', 'extrapolate': True}
+        path = Color.interpolate(['red', 'blue'], space='oklab', extrapolate=True)
+        for low, high in ((-1, 2), (0.25, 0.5), (1, 3), (-500, 500)):
+            with self.subTest(low=low, high=high):
+                options = {**layer, 'range': [low, high], 'at': [high]}
+                points = self.plot(options, space='oklab')['plots'][0]['lines'][0]['points']
+                self.assertClose(points[0][:3], scene.place(path(low), 'oklab'))
+                self.assertClose(points[-1][:3], scene.place(path(high), 'oklab'))
+                self.assertLess(len(points), 2000)
+                chart = self.plot(options, view='channels', space='oklab')['chart']
+                self.assertClose(chart['x']['range'], [low, high])
+                dots = [d for d in chart['dots'] if d['panel'] == 1]
+                self.assertClose([d['y'] for d in dots], [path(d['x'])[1] for d in dots], 1e-5)
+                self.assertTrue(all(low <= d['x'] <= high for d in dots))
+
+        # There is nothing to go on to otherwise
+        chart = self.plot({**layer, 'extrapolate': False, 'range': [-1, 2]}, view='channels')['chart']
+        self.assertEqual(chart['x']['range'], [0, 1])
+        chart = self.plot({**layer, 'range': [-1, 2]}, layer, view='channels')['chart']
+        self.assertEqual({c['label'] for c in chart['curves']}, {'-1 to 2', '-0.5 to 1.5'})
+        self.assertIn('-1 to 2', self.failed({**layer, 'range': [-1, 2], 'at': [2.5]}, '3d'))
+        self.fails('range', {'layers': [{**layer, 'range': [2, -1]}]})
+
+    def test_extrapolate_option(self):
+        """Test that the option of ColorAide does the same, and that paths can be told apart by it."""
+
+        layer = {'type': 'interpolate'}
+        a, b = self.plot(
+            {**layer, 'extrapolate': True}, {**layer, 'options': {'extrapolate': True}}
+        )['plots']
+        self.assertEqual(a['lines'], b['lines'])
+        chart = self.plot({**layer, 'extrapolate': True}, layer, view='channels')['chart']
+        self.assertEqual({c['label'] for c in chart['curves']}, {'extrapolated', 'not extrapolated'})
+
+    def test_at(self):
+        """Test that exact positions are marked, if there is something."""
+
+        layer = {'type': 'interpolate', 'colors': ['red', 'blue'], 'space': 'oklab', 'at': [0.3], 'labels': True}
+        found = self.plot(layer, space='oklab')['plots'][0]['marks']
+        self.assertEqual([m['label'] for m in found], ['0.3', 'red', 'blue'])
+        self.assertClose(found[0]['point'][:3], scene.place(Color('red').mix('blue', 0.3, space='oklab'), 'oklab'))
+        for given, view in (
+            (layer, '3d'), (layer, 'channels'), ({'type': 'reflectance', 'colors': ['red', 'blue']}, 'reflectance')
+        ):
+            with self.subTest(view=view):
+                self.assertIn('0 to 1', self.failed({**given, 'at': [1.2]}, view))
+        self.assertIn('-0.5 to 1.5', self.failed({**layer, 'extrapolate': True, 'at': [1.6]}, '3d'))
+
+    def failed(self, layer, view):
+        """Get what is wrong with a layer."""
+
+        return scene.plot(scene.normalize({'view': view, 'layers': [layer]}))['plots'][0]['error']
+
+    def test_reflectance_at(self):
+        """Test that exact mixes are named, unlike those that are only steps."""
+
+        layer = {'type': 'reflectance', 'colors': ['blue', 'yellow'], 'steps': 1, 'at': [0.25]}
+        chart = self.plot(layer, view='reflectance')['chart']
+        self.assertEqual([k['label'] for k in chart['keys']], ['mix 25%', 'blue', 'yellow'])
+        self.assertEqual(len(chart['curves']), 4)
+
+        layer = {'type': 'reflectance', 'colors': ['blue', 'yellow', 'red'], 'at': [0.25]}
+        labels = [k['label'] for k in self.plot(layer, view='reflectance')['chart']['keys']]
+        self.assertEqual(labels[:2], ['mix 25% of blue and yellow', 'mix 25% of yellow and red'])
 
     def test_easing(self):
         """Test the progress of an easing."""

@@ -105,7 +105,10 @@ LAYERS: dict[str, dict[str, Any]] = {
         'method': ('choice', 'linear', 'interpolations'),
         'hue': ('choice', 'shorter', 'hues'),
         'easing': ('easing', ''),
+        'extrapolate': ('bool', False),
+        'range': ('range', None),
         'steps': ('count', 0),
+        'at': ('numbers', []),
         'options': ('options', {}),
         'labels': ('bool', False),
     },
@@ -177,6 +180,7 @@ LAYERS: dict[str, dict[str, Any]] = {
         'colors': ('colors', ['orange']),
         'parts': ('bool', False),
         'steps': ('count', 0),
+        'at': ('numbers', []),
     },
     'easing': {
         'easing': ('easing', 'ease'),
@@ -257,6 +261,8 @@ TITLES = {
     'easing': 'an easing chart', 'mapping': 'a gamut mapping chart'
 }
 CHARTS = {'channels': 'interpolate', 'reflectance': 'reflectance', 'easing': 'easing', 'mapping': 'gamut-sweep'}
+# How far interpolations go if they are extrapolated, which is the same as what easings show
+BEYOND = (-0.5, 1.5)
 # How many colors there are in a row
 SWEEP = 240
 # How many steps there are across and up if all of a slice is mapped
@@ -1054,24 +1060,54 @@ def plot_colors(layer, scene):
     }
 
 
+def spots(layer, low=0, high=1):
+    """Get the exact positions to mark."""
+
+    for t in layer['at']:
+        if not low <= t <= high:
+            raise SceneError(f"There is nothing at {t:g}, 'at' can only have positions from {low:g} to {high:g}")
+    return layer['at']
+
+
+def along(low, high, count):
+    """Get positions to draw a path at, `count` being how many steps there are from 0 to 1, within reason."""
+
+    steps = max(count, math.ceil(count * min(high - low, 10)))
+    return [alg.lerp(low, high, i / steps) for i in range(steps + 1)]
+
+
 def plot_interpolate(layer, scene):
     """Plot the path of an interpolation."""
 
     colors = [parse(c) for c in layer['colors']]
     if len(colors) < 2:
         raise SceneError('Interpolation needs at least two colors')
-    options = {'space': layer['space'], 'method': layer['method'], 'hue': layer['hue'], **layer['options']}
+    options = {
+        'space': layer['space'], 'method': layer['method'], 'hue': layer['hue'], 'extrapolate': layer['extrapolate'],
+        **layer['options']
+    }
     if layer['easing'].strip():
         options['progress'] = curves.ease(layer['easing'])
+    low, high = (layer['range'] or BEYOND) if options['extrapolate'] else (0, 1)
+    marked = spots(layer, low, high)
     if scene['view'] == 'channels':
-        return plot_channels(colors, options, int(layer['steps']), scene)
-    steps = Color.steps(colors, steps=100 * (len(colors) - 1) + 1, **options)
+        return plot_channels(colors, options, (low, high), int(layer['steps']), marked, scene)
+    count = 100 * (len(colors) - 1)
+    if options['extrapolate']:
+        path = curves.Path(colors, options)
+        steps = [path.at(t) for t in along(low, high, count)]
+    else:
+        steps = Color.steps(colors, steps=count + 1, **options)
     # Evenly spaced along the interpolation, which is not to say that they look that way
     between = Color.steps(colors, steps=int(layer['steps']) + 2, **options)[1:-1]
     outside = sum(not c.in_gamut(scene['display']) for c in steps) / len(steps)
     return {
         'marks': [
             *(mark(c, scene) for c in between),
+            *(
+                mark(c, scene, label=f'{t:g}' if layer['labels'] else '')
+                for t, c in zip(marked, map(curves.Path(colors, options).at, marked) if marked else [])
+            ),
             *(
                 mark(c, scene, label=t if layer['labels'] else '')
                 for c, t in zip(alike(colors, steps[0], scene), layer['colors'])
@@ -1085,12 +1121,12 @@ def plot_interpolate(layer, scene):
     }
 
 
-def plot_channels(colors, options, steps, scene):
+def plot_channels(colors, options, span, steps, places, scene):
     """Plot every channel of the scene's space along an interpolation."""
 
     path = curves.Path(colors, options)
-    count = 200 * (len(colors) - 1)
-    across = [i / count for i in range(count + 1)]
+    low, high = span
+    across = along(low, high, 200 * (len(colors) - 1))
     found = [path.at(t) for t in across]
     values = curves.channels(found, scene['space'])
     outside = [not c.in_gamut(scene['display']) for c in found]
@@ -1098,11 +1134,12 @@ def plot_channels(colors, options, steps, scene):
     dots = []
     marked = [
         *(((i + 1) / (steps + 1), None, 7) for i in range(steps)),
-        *((t, c, 11) for t, c in zip(path.stops(), colors) if t is not None)
+        *((t, None, 9) for t in places),
+        *((t, c, 11) for t, c in zip(path.stops(low, high), colors) if t is not None)
     ]
     for t, color, size in marked:
         # Hues can only be told apart from those that are a turn away by what is around them
-        i = round(t * count)
+        i = round((t - low) / (high - low) * (len(across) - 1))
         here = path.at(t)
         exact = curves.channels([found[i], here], scene['space'])
         for panel, (near, own) in enumerate(zip(values, exact)):
@@ -1247,18 +1284,26 @@ def plot_reflectance(layer, scene):
     if not colors:
         raise SceneError('Reflectance needs at least one color')
     lines, keys, report = [], [], []
+    marked = spots(layer)
 
-    def add(curve, color, label, width=4.5, dash=False):
+    def add(curve, color, label, width=4.5, dash=False, key=True):
         lines.append({
             'panel': 0, 'x': curves.WAVES, 'y': curves.smooth(curve), 'color': color, 'label': label,
             'width': width, 'dash': dash
         })
+        if key:
+            keys.append({'label': label, 'color': color, 'dash': dash})
 
     for a, b in pairwise(colors):
         for i in range(int(layer['steps'])):
             t = (i + 1) / (layer['steps'] + 1)
             curve, color = curves.blend(a, b, t)
-            add(curve, show(color, scene), f'mix {t:.0%}', 3)
+            add(curve, show(color, scene), f'mix {t:.0%}', 3, key=False)
+    for (a, first), (b, second) in pairwise(zip(colors, layer['colors'])):
+        between = f' of {first} and {second}' if len(colors) > 2 else ''
+        for t in marked:
+            curve, color = curves.blend(a, b, t)
+            add(curve, show(color, scene), f'mix {t * 100:.3g}%{between}')
     for color, text in zip(colors, layer['colors']):
         if layer['parts']:
             for curve, name in zip(curves.parts(color), ('red', 'lime', 'blue')):
@@ -1267,7 +1312,6 @@ def plot_reflectance(layer, scene):
         add(curves.reflectance(color), show(color, scene), text)
         if not color.in_gamut('srgb'):
             report.append({'text': f'{text} is outside srgb, so its curve only comes close', 'rgb': show(color, scene)})
-    keys = [{k: c[k] for k in ('label', 'color', 'dash')} for c in lines if not c['label'].startswith('mix ')]
     return {'curves': lines, 'keys': keys, 'report': report}
 
 
@@ -1316,10 +1360,14 @@ def tell_apart(scene):
             return ', '.join(f'{k}: {v}' for k, v in value.items())
         if name == 'easing':
             return value.strip() or 'linear'
+        if name == 'extrapolate':
+            return 'extrapolated' if value else 'not extrapolated'
+        if name == 'range':
+            return '{:g} to {:g}'.format(*(value or BEYOND)) if layer['extrapolate'] else ''
         return f'{value} hue' if name == 'hue' else value
 
     differ = [
-        name for name in ('method', 'space', 'hue', 'colors', 'easing', 'options')
+        name for name in ('method', 'space', 'hue', 'colors', 'easing', 'extrapolate', 'range', 'options')
         if any(layer[name] != layers[0][1][name] for _, layer in layers)
     ] or ['method']
     # Colors stay with a layer when others are hidden
@@ -1436,10 +1484,11 @@ def graph(plots, scene):
         ]
         if all(v == 1 for p in plots for c in p.get('curves', []) if c['panel'] == len(panels) - 1 for v in c['y']):
             panels.pop()
+        ends = [v for p in plots for c in p.get('curves', []) for v in (c['x'][0], c['x'][-1])] or [0, 1]
         away = any(any(s['outside']) for p in plots for s in p.get('strips', []))
         result.update(
             name=scene['space'] + (f" · underlined colors are outside {scene['display']}" if away else ''),
-            x={'name': 'position', 'unit': '', 'range': [0, 1]},
+            x={'name': 'position', 'unit': '', 'range': [min(ends), max(ends)]},
             panels=panels
         )
         names = tell_apart(scene)

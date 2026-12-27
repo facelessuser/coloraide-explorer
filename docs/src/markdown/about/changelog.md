@@ -7,6 +7,9 @@ icon: lucide/scroll-text
 
 -   **NEW**: Show `delta-e` in 3D, as surfaces that have everything that is just as different from a color.
 -   **NEW**: Add `style`, `face`, `opacity`, and `resolution` to `delta-e`, which are for these surfaces.
+-   **NEW**: Add `extrapolate` to `interpolate`, which shows what comes before the first and after the last color, and
+    `range`, which is how far that goes.
+-   **NEW**: Add `at` to `interpolate` and `reflectance`, which marks exact positions.
 
 ## 0.1.0a6
 

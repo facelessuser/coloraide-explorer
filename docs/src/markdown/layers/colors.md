@@ -29,16 +29,30 @@ which shows how different the ways are.
 ```
 
 
-Field     | Default              | Description
---------- | -------------------- | -----------
-`colors`  | `["blue", "yellow"]` | Colors to interpolate.
-`space`   | `"oklab"`            | Space to interpolate in.
-`method`  | `"linear"`           | Interpolation method.
-`hue`     | `"shorter"`          | How to go around: `shorter`, `longer`, `increasing`, `decreasing`, or `specified`.
-`easing`  | `""`                 | [Easing](curves.md#easing) to use between each color and the next.
-`steps`   | `0`                  | Mark that many colors, evenly spaced along the way.
-`options` | `{}`                 | Other options of `Color.interpolate`.
-`labels`  | `false`              | Name the colors.
+Field         | Default              | Description
+------------- | -------------------- | -----------
+`colors`      | `["blue", "yellow"]` | Colors to interpolate.
+`space`       | `"oklab"`            | Space to interpolate in.
+`method`      | `"linear"`           | Interpolation method.
+`hue`         | `"shorter"`          | How to go around: `shorter`, `longer`, `increasing`, `decreasing`, or `specified`.
+`easing`      | `""`                 | [Easing](curves.md#easing) to use between each color and the next.
+`extrapolate` | `false`              | Show what comes before the first and after the last color.
+`range`       | `null`               | How far to go with `extrapolate`, from -0.5 to 1.5 if left out.
+`steps`       | `0`                  | Mark that many colors, evenly spaced along the way.
+`at`          | `[]`                 | Mark the colors at exactly these positions.
+`options`     | `{}`                 | Other options of `Color.interpolate`.
+`labels`      | `false`              | Name the colors, and the positions of `at`.
+
+The first color is at 0, and the last at 1. With `extrapolate`, the way goes on to both ends of `range`, such as `[-1, 2]`,
+and `at` can be anything in between. How it goes on depends on the method:
+
+![Three interpolation methods going past their first and last color](../images/diagrams/extrapolate-chart.png#only-dark)
+![Three interpolation methods going past their first and last color](../images/diagrams/extrapolate-chart-light.png#only-light)
+
+```json
+--8<-- "extrapolate-chart.json"
+```
+
 
 To see what every channel does, set the `view` to [`channels`](../scenes/charts.md#channels). ColorAide's documentation
 describes the [methods][interpolation].

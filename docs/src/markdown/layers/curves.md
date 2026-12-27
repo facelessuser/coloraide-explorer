@@ -20,6 +20,7 @@ Field    | Default      | Description
 `colors` | `["orange"]` | Colors to show the curves of.
 `parts`  | `false`      | Split colors into red, green, and blue.
 `steps`  | `0`          | How many mixes to show between each color and the next.
+`at`     | `[]`         | Show exactly these mixes as well, 0.25 being a quarter of the way to the next color.
 
 Reflectance is known every 10 nm, and is smooth in between only to be easier to look at. Transparency is ignored. Curves can
 only be exact for colors that are in sRGB.

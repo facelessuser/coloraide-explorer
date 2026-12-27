@@ -521,7 +521,8 @@ function widget(name, {kind, choices}, target, apply) {
     box.setAttribute('list', list.id)
     box.append(list)
   }
-  box.placeholder = {colors: 'red; blue', options: '{"name": value}'}[kind] || hints[name] || ''
+  const hint = target.type === 'interpolate' && name === 'range' ? '-0.5; 1.5' : hints[name]
+  box.placeholder = hint || {colors: 'red; blue', options: '{"name": value}', numbers: 'none'}[kind] || ''
   box.onchange = () => {
     try {
       apply(read(box.value))
