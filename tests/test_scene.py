@@ -415,6 +415,36 @@ class TestPlot(util.Case):
             p = self.plot(layer, casing=bool(whole), view='2d')['plots'][0]
             self.assertEqual(p['casing'], bool(expected))
 
+    def test_stroke(self):
+        """Test giving lines a color, which rays already have."""
+
+        gray = list(Color('gray').coords())
+        for kind, view in (
+            ('interpolate', '3d'), ('harmony', '2d'), ('gamut-map', '2d'), ('black-body', 'cie'),
+            ('dominant-wavelength', 'cie')
+        ):
+            with self.subTest(kind=kind):
+                lines = self.plot({'type': kind, 'stroke': 'gray'}, view=view)['plots'][0]['lines']
+                self.assertTrue(lines)
+                for entry in lines:
+                    self.assertClose(entry['tint'], gray)
+                lines = self.plot({'type': kind}, view=view)['plots'][0]['lines']
+                self.assertFalse(any(entry.get('tint') for entry in lines))
+        layer = {'type': 'gamut-map', 'trace': True}
+        lines = self.plot({**layer, 'stroke': 'gray'})['plots'][0]['lines']
+        self.assertEqual(
+            [e['tint'] for e in lines if e['tint'] != lines[0]['tint']],
+            [e['tint'] for e in self.plot(layer)['plots'][0]['lines'] if e.get('tint')]
+        )
+
+    def test_stroke_bad(self):
+        """Test that a color that isn't one is reported by the layer."""
+
+        layers = [{'type': 'interpolate', 'stroke': 'nope'}, {'type': 'gamut'}]
+        plots = scene.plot(scene.normalize({'layers': layers}))['plots']
+        self.assertIn('nope', plots[0]['error'])
+        self.assertNotIn('error', plots[1])
+
     def test_thickness(self):
         """Test that the thickness of a layer is on top of that of the scene."""
 

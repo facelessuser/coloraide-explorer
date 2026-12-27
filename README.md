@@ -87,6 +87,8 @@ A scene is JSON, and anything that is left out gets a default. The window shows 
 - `options`, on the layers that have it, is passed on to ColorAide as is.
 - `thickness`, on the scene and on layers with lines, is how many times thicker than usual lines are. The one of a layer is
   on top of that of the scene, which can also be set in `defaults.json`. Marks and grids don't change.
+- `stroke`, on layers with lines, is a color for all of them. Otherwise, paths have their own colors in 3D, and lines that
+  only connect things have the color of the text. The colors of rays, from `trace`, stay as they are.
 - `casing` is a thin border around lines that keeps them apart from what is behind them. Set it to `true` on a layer, or on
   the scene for all of them. Paths and gamuts can have it in 2D and CIE diagrams, and so can reflectance curves, where only
   those that are close to the background get it. To always have it, set it in `defaults.json`.
@@ -191,7 +193,7 @@ what someone with that color vision deficiency sees.
 - `amount` is how strong it is, `null` being the filter's own default. `options` is passed on to the filter as is.
 - Colors are filtered after they were brought into the `display`, as that is what someone would be looking at.
 - Only what is seen changes. Positions, values, and reports are those of the actual colors.
-- Text, and colors that only tell things apart, such as those of curves, legends, and a layer's own `color`, are not
+- Text, and colors that only tell things apart, such as those of curves, legends, and a layer's own `color` or `stroke`, are not
   filtered.
 - `opacity` is missing, as there is nothing behind the colors.
 

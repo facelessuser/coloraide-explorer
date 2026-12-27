@@ -372,7 +372,7 @@ function widget(name, {kind, choices}, target, apply) {
     box.setAttribute('list', list.id)
     box.append(list)
   }
-  box.placeholder = {colors: 'red; blue', options: '{"name": value}'}[kind] || (target.type === 'delta-e' && name === 'color' ? 'automatic' : hints[name]) || ''
+  box.placeholder = {colors: 'red; blue', options: '{"name": value}'}[kind] || (name === 'stroke' || target.type === 'delta-e' && name === 'color' ? 'automatic' : hints[name]) || ''
   box.onchange = () => {
     try {
       apply(read(box.value))

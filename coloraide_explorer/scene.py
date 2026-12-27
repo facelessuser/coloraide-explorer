@@ -177,17 +177,25 @@ LAYERS: dict[str, dict[str, Any]] = {
         'labels': ('bool', True),
     },
 }
+# Layers with lines that can be given a color. Others are either charts, or have a `color` that does the same.
+STROKED = (
+    'colors', 'interpolate', 'mix', 'average', 'harmony', 'gamut-map', 'spectral-locus', 'black-body', 'temperature',
+    'dominant-wavelength'
+)
 # Everything that has lines can have thicker ones, with or without a border around them
 for _name, _fields in LAYERS.items():
     if _name != 'white-points':
         _fields['thickness'] = ('times', 1)
         _fields['casing'] = ('bool', False)
+    if _name in STROKED:
+        _fields['stroke'] = ('text', '')
 # What only makes sense in some views
 SOLID = ['3d', '2d', 'cie']
 VIEWS = {
     **dict.fromkeys(('gamut', 'colors', 'mix', 'average', 'harmony', 'gamut-map'), SOLID),
     'interpolate': [*SOLID, 'channels'],
     'interpolate.labels': SOLID,
+    'interpolate.stroke': SOLID,
     'delta-e': ['2d', 'cie'],
     'gamut-sweep': ['mapping'],
     'reflectance': ['reflectance'],
@@ -1601,7 +1609,13 @@ def plot(scene):
             plots.append(tidy({'report': [{'text': text}]}))
             continue
         try:
-            plots.append(tidy(PLOTS[layer['type']](layer, scene)))
+            stroke = tell(parse(layer['stroke']), scene) if layer.get('stroke') else None
+            result = tidy(PLOTS[layer['type']](layer, scene))
+            if stroke:
+                for entry in result['lines']:
+                    # Rays already have colors that say what they are
+                    entry['tint'] = entry.get('tint') or stroke
+            plots.append(result)
         except Exception as e:
             # Options are handed to ColorAide as is, so anything can come back
             plots.append({**tidy({}), 'error': str(e) or type(e).__name__})
