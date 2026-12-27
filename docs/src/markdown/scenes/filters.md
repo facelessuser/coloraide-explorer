@@ -27,3 +27,23 @@ Field     | Default | Description
     are not filtered.
 
 -   The filter `opacity` is missing, as there is nothing behind the colors.
+
+## Several Filters
+
+`filter` can also be a list, in which case each filter is applied to what the one before it gave. `protan-correct`,
+`deutan-correct`, and `tritan-correct` change colors to make them easier to tell apart with a color vision deficiency.
+Following one with `protan`, `deutan`, or `tritan` shows whether that helps those it is for:
+
+![A corrected color wheel as seen with deuteranopia](../images/diagrams/filter-corrected.png#only-dark)
+![A corrected color wheel as seen with deuteranopia](../images/diagrams/filter-corrected-light.png#only-light)
+
+```json
+--8<-- "filter-corrected.json"
+```
+
+-   Colors are limited to the `display` after every filter, as what was corrected has to be shown before anyone can see it.
+
+-   In the window, there is always room for one more after the last filter. Setting a filter to "none" removes it.
+
+-   On the command line, filters are known by their position, starting from 0: `--set filter.1.name=protan`. This only works
+    if the scene already has a list. To set all of them, use `--set 'filter=[{"name": "sepia"}, {"name": "protan"}]'`.

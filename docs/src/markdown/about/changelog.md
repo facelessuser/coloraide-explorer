@@ -10,6 +10,7 @@ icon: lucide/scroll-text
 -   **NEW**: Add `extrapolate` to `interpolate`, which shows what comes before the first and after the last color, and
     `range`, which is how far that goes.
 -   **NEW**: Add the `munsell` layer, which shows how well a space follows the Munsell color system, and measures it.
+-   **NEW**: Allow `filter` to be a list, such as to see what a correction looks like to someone it is for.
 -   **NEW**: Add `at` to `interpolate` and `reflectance`, which marks exact positions.
 
 ## 0.1.0a6

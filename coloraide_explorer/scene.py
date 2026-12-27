@@ -481,6 +481,24 @@ def check(where, given, fields, others=()):
     return result
 
 
+def check_filter(given):
+    """Check a filter, or a list of them. It is only still a list if there are several that do something."""
+
+    several = isinstance(given, list)
+    found = []
+    for i, one in enumerate(given if several else [given], 1):
+        where = f'Filter {i}' if several else 'Filter'
+        checked = check(where, one, FILTER)
+        try:
+            filters.look([0.5] * 3, 'srgb', checked)
+        except (ValueError, TypeError) as e:
+            raise SceneError(f'{where}: {e}') from e
+        found.append(checked)
+    if several:
+        found = filters.chain(found) or [check('Filter', {}, FILTER)]
+    return found if len(found) > 1 else found[0]
+
+
 def normalize(scene):
     """Check a scene and fill in the defaults."""
 
@@ -525,11 +543,7 @@ def normalize(scene):
         if free and not fixed:
             plane['fixed'] = {free[-1]: 0}
     result['diagram'] = check('Diagram', scene.get('diagram', {}), DIAGRAM)
-    result['filter'] = check('Filter', scene.get('filter', {}), FILTER)
-    try:
-        filters.look([0.5] * 3, 'srgb', result['filter'])
-    except (ValueError, TypeError) as e:
-        raise SceneError(f'Filter: {e}') from e
+    result['filter'] = check_filter(scene.get('filter', {}))
 
     layers = scene.get('layers', [])
     if not isinstance(layers, list):
@@ -563,7 +577,17 @@ def trim(scene, base):
     parts = ('camera', 'cut', 'plane', 'diagram', 'filter', 'layers')
     complete = normalize(base)
     result = keep({k: v for k, v in scene.items() if k not in parts}, base, complete)
-    for name in ('camera', 'cut', 'plane', 'diagram', 'filter'):
+    several = isinstance(scene['filter'], list) or isinstance(base.get('filter'), list)
+    if several:
+        # There is no telling which one was which, so it is either all the same, or all new
+        left = [
+            {k: v for k, v in f.items() if v != FILTER[k][1]} for f in filters.chain(scene['filter'])
+        ]
+        if scene['filter'] == complete['filter']:
+            result['filter'] = base['filter']
+        elif left:
+            result['filter'] = left if len(left) > 1 else left[0]
+    for name in ('camera', 'cut', 'plane', 'diagram', *([] if several else ['filter'])):
         part = keep(scene[name], base.get(name, {}), complete[name])
         if part or name in base:
             result[name] = part

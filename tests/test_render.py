@@ -62,6 +62,7 @@ SCENES = {
     'cloud-clear': {'layers': [{'type': 'gamut', 'style': 'cloud', 'opacity': 0.1}]},
     'slice': SLICE,
     'slice-filter': {**SLICE, 'filter': {'name': 'grayscale'}},
+    'slice-filters': {**SLICE, 'filter': [{'name': 'invert'}, {'name': 'grayscale'}]},
     'inks': {
         'view': '2d', 'space': 'cmyk', 'cut': {'channel': 'k', 'at': 0}, 'plane': {'fixed': {'y': 1}}, 'layers': [GAMUT]
     },
@@ -79,6 +80,7 @@ SCENES = {
     'cie-line-dim': {**CIE, 'layers': [GAMUT, LINE]},
     'cie-line-empty': {**CIE, 'diagram': {**CIE['diagram'], 'fill': False}, 'layers': [LINE]},
     'cie-filter': {**CIE, 'filter': {'name': 'grayscale'}},
+    'cie-filters': {**CIE, 'filter': [{'name': 'invert'}, {'name': 'grayscale'}]},
     'channels': {'view': 'channels', 'layers': [{'type': 'interpolate'}]},
     'reflectance': {'view': 'reflectance', 'layers': [{'type': 'reflectance'}]},
     'easing': {'view': 'easing', 'layers': [{'type': 'easing'}]},
@@ -354,6 +356,9 @@ class TestRender(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertGreater(self.share(name, self.vivid), 0.1)
                 self.assertEqual(self.share(f'{name}-filter', self.vivid), 0)
+                self.assertEqual(self.share(f'{name}-filters', self.vivid), 0)
+                # Both were used
+                self.assertNotEqual(self.images[f'{name}-filter'], self.images[f'{name}-filters'])
 
     def test_lines(self):
         """Test that everything else shows up."""

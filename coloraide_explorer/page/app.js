@@ -27,12 +27,15 @@ let renderer = null
 
 const models = new Map()
 
+// Everything that colors are filtered with, one after the other. Only several of them are a list.
+const filtersOf = scene => [scene.filter].flat().filter(f => f.name)
+
 function model(scene, index, layout) {
   // The inside of a solid is only of interest if something reveals it
 
   const layer = scene.layers[index]
   const full = layer.type === 'slice' || layer.style === 'cloud' || (faced(layer) && Boolean(scene.cut.channel))
-  const key = [scene.space, layer.gamut, layer.within, scene.display, scene.fit, scene.detail, scene.filter.name && JSON.stringify(scene.filter), layout.flat && [layout.order, layout.fixed]].join('|')
+  const key = [scene.space, layer.gamut, layer.within, scene.display, scene.fit, scene.detail, filtersOf(scene).length && JSON.stringify(scene.filter), layout.flat && [layout.order, layout.fixed]].join('|')
   const found = models.get(`${key}|true`) || models.get(`${key}|${full}`)
   if (found) {
     return found
@@ -978,6 +981,28 @@ function leaveSpace() {
   })
 }
 
+function buildFilters() {
+  // Create the controls of every filter, and of one more that does nothing yet
+
+  const all = [...filtersOf(state), {name: '', amount: null, options: {}}]
+  return all.flatMap((filter, i) => {
+    const id = i ? `filter-${i + 1}` : 'filter'
+    const made = controls(filter, info.filter, filter.name ? Object.keys(info.filter) : ['name'], name => {
+      if (name === 'name') {
+        // What is an amount for one filter is something else for another
+        Object.assign(filter, {amount: null, options: {}})
+        const left = all.filter(f => f.name)
+        state.filter = left.length > 1 ? left : left[0] || filter
+        build()
+        $(id).focus()
+      }
+      refresh()
+    }, {name: i ? 'Then filter' : 'Filter', amount: 'Filter amount', options: 'Filter options'})
+    made[0].htmlFor = made[1].id = id
+    return made
+  })
+}
+
 function build() {
   // Create all the controls
 
@@ -1011,19 +1036,7 @@ function build() {
         .focus()
     }
     refresh()
-  }), ...controls(
-    state.filter, info.filter, state.filter.name ? Object.keys(info.filter) : ['name'], name => {
-      if (name === 'name') {
-        // What is an amount for one filter is something else for another
-        Object.assign(state.filter, {amount: null, options: {}})
-        build()
-        $('filter').focus()
-      }
-      refresh()
-    }, {name: 'Filter', amount: 'Filter amount', options: 'Filter options'}
-  ))
-  const [filter] = $('basics').querySelectorAll('select[data-choices="filters"]')
-  filter.previousSibling.htmlFor = filter.id = 'filter'
+  }), ...buildFilters())
   buildLayers()
   buildCut()
   buildDrawing()
@@ -1107,7 +1120,7 @@ function complete(scene) {
     cut: fill(scene.cut, info.cut),
     plane: fill(scene.plane, info.plane),
     diagram: fill(scene.diagram, info.diagram),
-    filter: fill(scene.filter, info.filter),
+    filter: Array.isArray(scene.filter) ? scene.filter.map(f => fill(f, info.filter)) : fill(scene.filter, info.filter),
     layers: (scene.layers || []).map(l => ({type: l.type, visible: l.visible !== false, ...fill(l, info.layers[l.type])}))
   })
 }

@@ -315,6 +315,35 @@ class TestShow(util.Case):
         self.assertTrue(r == g == b)
         self.assertClose(scene.tell(Color('red'), given), [1, 0, 0])
 
+    def test_filter_list(self):
+        """Test that filters are only a list if there are several."""
+
+        def given(*names):
+            return scene.normalize({'filter': [{'name': n} for n in names]})['filter']
+
+        self.assertEqual([f['name'] for f in given('deutan-correct', 'deutan')], ['deutan-correct', 'deutan'])
+        self.assertEqual(given('', 'deutan'), scene.normalize({'filter': {'name': 'deutan'}})['filter'])
+        for names in ((), ('', '')):
+            self.assertEqual(given(*names), scene.normalize({})['filter'])
+        for bad in ([{'name': 'deutan'}, {'name': 'nope'}], [{}, {'name': 'deutan', 'options': {'method': 'nope'}}]):
+            with self.assertRaisesRegex(scene.SceneError, '^Filter 2: '):
+                scene.normalize({'filter': bad})
+        with self.assertRaises(scene.SceneError):
+            scene.normalize({'filter': 'deutan'})
+
+    def test_filter_trim(self):
+        """Test that saving filters leaves out what doesn't have to be there."""
+
+        one, two = {'name': 'sepia'}, [{'name': 'deutan-correct', 'options': {}}, {'name': 'deutan'}]
+        short = [{'name': 'deutan-correct'}, {'name': 'deutan'}]
+        for base, new, expected in (
+            (two, two, two), (one, two, short), ({}, two, short), (two, one, one), (two, {}, None),
+            (two, [two[1], two[0]], [short[1], short[0]])
+        ):
+            with self.subTest(base=base, new=new):
+                saved = scene.trim(scene.normalize({'filter': new}), {'filter': base})
+                self.assertEqual(saved.get('filter'), expected)
+
     def test_filter_keeps_places(self):
         """Test that a filter does not move anything, nor change what is reported."""
 
