@@ -379,14 +379,16 @@ class TestRender(unittest.TestCase):
     def test_scores(self):
         """Test that scores are below everything else, which makes room for them."""
 
-        def bright(name, rows):
+        def written(name):
+            # At the start of the last line, where there is hardly anything else. How much it is depends on the font.
             pixels = self.images[name].load()
-            return sum(min(pixels[x, y]) > 200 for x in range(400) for y in rows)
+            return sum(min(pixels[x, y]) > 120 for x in range(20, 120) for y in range(362, 384))
 
         for view in ('2d', '3d'):
             with self.subTest(view=view):
-                self.assertGreater(bright(f'scores-{view}', range(300, 400)), 300)
-                self.assertLess(bright(f'scores-{view}-off', range(360, 400)), 50)
+                there, without = written(f'scores-{view}'), written(f'scores-{view}-off')
+                self.assertGreater(there, 50)
+                self.assertLess(without, there / 5)
         # The whole plot is still there, only that it is smaller
         frame = [self.images[name].load() for name in ('scores-2d', 'scores-2d-off')]
         ends = [next(y for y in range(100, 400) if min(pixels[72, y]) < 100) for pixels in frame]
