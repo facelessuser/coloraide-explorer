@@ -31,6 +31,9 @@ export class Flat {
     this.marks = renderer.buffer('mark')
     this.fills = []
     this.paths = []
+    // Slices of which every color is mapped, and what those were created from
+    this.fields = []
+    this.source = null
     // What a CIE diagram has: everything that can be seen, followed by gamuts
     this.lights = []
     this.key = ''
@@ -244,6 +247,7 @@ export class Flat {
       }
     })
     this.lights = this.way.chart ? this.shine(seen) : []
+    this.spread(seen)
     const paths = renderer.lines.map(
       l => this.way.unrolled ? this.unroll(l.data, 2, seen, l.plain) : this.moved(l.data, 6, seen)
     )
@@ -257,6 +261,72 @@ export class Flat {
     }
     renderer.upload(this.marks, marks)
     this.measure(seen)
+  }
+
+  spread(seen) {
+    // Fill in everything that was mapped. That is a lot, so only do it again if there is a need to.
+
+    const {renderer, edge, way: {d, wheel, unrolled}} = this
+    if (this.source !== renderer.fields || edge || this.bent) {
+      this.fields.forEach(f => renderer.release(f.buffer))
+      this.source = renderer.fields
+      this.bent = Boolean(edge)
+      // Until there are new colors, those of another kind of slice have no place in this one
+      const fitting = renderer.fields.filter(({options: {lay, channel, unrolled: flat}}) => (
+        channel === renderer.scene.cut.channel && lay.slices[channel] === d && flat === Boolean(unrolled)
+      ))
+      this.fields = fitting.map(field => this.weave(field, wheel))
+    }
+    this.fields.forEach(({x, y, far}) => {
+      // The corners around a color wheel are empty
+      seen[0].push(...wheel ? [far, 0] : x)
+      seen[1].push(...wheel ? [0, far] : y)
+    })
+  }
+
+  weave(field, wheel) {
+    // Turn rows of colors into triangles
+
+    const {places, color, options: {grid: [cols], lay: {turn}, wheel: round}} = field
+    const count = places.length / 2
+    const flat = new Float32Array(count * 6)
+    const [x, y] = [[Infinity, -Infinity], [Infinity, -Infinity]]
+    let far = 0
+    for (let i = 0; i < count; i++) {
+      let [u, v] = [places[i * 2], places[i * 2 + 1]]
+      if (round) {
+        const a = u / turn * TAU
+        ;[u, v] = [v * Math.cos(a), v * Math.sin(a)]
+      }
+      if (this.edge) {
+        const k = 1 / this.reach(wheel ? Math.atan2(v, u) : u / turn * TAU)
+        ;[u, v] = [wheel ? u * k : u, v * k]
+      }
+      x[0] = Math.min(x[0], u)
+      x[1] = Math.max(x[1], u)
+      y[0] = Math.min(y[0], v)
+      y[1] = Math.max(y[1], v)
+      far = Math.max(far, Math.hypot(u, v))
+      flat.set([u, v, 0, color[i * 3], color[i * 3 + 1], color[i * 3 + 2]], i * 6)
+    }
+    const across = cols + 1
+    const rows = count / across - 1
+    const data = new Float32Array(cols * rows * 36)
+    let size = 0
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const i = r * across + c
+        const corners = [i, i + 1, i + across + 1, i, i + across + 1, i + across]
+        // Colors that could not be resolved leave a hole
+        if (corners.every(k => Number.isFinite(flat[k * 6 + 3]))) {
+          for (const k of corners) {
+            data.set(flat.subarray(k * 6, k * 6 + 6), size)
+            size += 6
+          }
+        }
+      }
+    }
+    return {field, x, y, far, buffer: this.renderer.buffer('solid', data.subarray(0, size))}
   }
 
   enclose(outline, laid) {
@@ -542,6 +612,9 @@ export class Flat {
     gl.enable(gl.SCISSOR_TEST)
     shown()
     this.drawLights(paint, ink)
+    for (const {field, buffer} of this.fields) {
+      paint(buffer, {alpha: field.layer.opacity, tint: null})
+    }
     for (const {solid: s, fill} of this.fills) {
       paint(fill, {alpha: s.layer.opacity, tint: tint(s)})
     }
@@ -933,6 +1006,30 @@ export class Flat {
         }
       }
     }
+    for (const {field} of [...this.fields].reverse()) {
+      const rgb = this.mappedAt(field, x, y)
+      if (rgb) {
+        return {point: this.unflatten([x, y]), color: css(rgb, this.renderer.scene.display)}
+      }
+    }
     return null
+  }
+
+  mappedAt({color, options: {grid: [cols], lay: {turn}, wheel, x: [x0, x1], y: [y0, y1]}}, x, y) {
+    // Find what the color at a position is mapped to
+    let [u, v] = [x, y]
+    if (wheel) {
+      const a = Math.atan2(y, x)
+      ;[u, v] = [(a < 0 ? a + TAU : a) / TAU * turn, Math.hypot(x, y) * (this.edge ? this.reach(a) : 1)]
+    } else if (this.edge) {
+      v *= this.reach(x / turn * TAU)
+    }
+    const rows = color.length / 3 / (cols + 1) - 1
+    const [c, r] = [Math.round((u - x0) / (x1 - x0) * cols), Math.round((v - y0) / (y1 - y0) * rows)]
+    if (!(c >= 0 && c <= cols && r >= 0 && r <= rows)) {
+      return null
+    }
+    const i = (r * (cols + 1) + c) * 3
+    return Number.isFinite(color[i]) ? [...color.subarray(i, i + 3)] : null
   }
 }

@@ -62,7 +62,37 @@ function model(scene, index, layout) {
   return promise
 }
 
-async function prepare(raw) {
+const mapped = new Map()
+
+function mapColors(scene, index, field, quick) {
+  // Get all the colors of a slice once they were mapped, which can be a rough version while something is dragged
+
+  const key = JSON.stringify({...field.options, grid: null})
+  const fine = `${key}|${scene.detail}`
+  const found = mapped.get(fine)
+  if (found) {
+    return found
+  }
+  const promise = (async () => {
+    const response = await post('/mapped', {scene, layer: index, quick})
+    if (!response.ok) {
+      throw new Error((await response.json()).error)
+    }
+    const values = new Float32Array(await response.arrayBuffer())
+    const count = values.length / 5
+    return {places: values.subarray(0, count * 2), color: values.subarray(count * 2)}
+  })()
+  if (!quick) {
+    mapped.set(fine, promise)
+    promise.catch(() => mapped.delete(fine))
+    if (mapped.size > 8) {
+      mapped.delete(mapped.keys().next().value)
+    }
+  }
+  return promise
+}
+
+async function prepare(raw, quick = false) {
   // Get everything that is needed to draw a scene
 
   const plotted = await ask('/plot', raw)
@@ -77,6 +107,17 @@ async function prepare(raw) {
       return shaped && layer.visible && !plots[i].error ? model(scene, i, layout) : null
     }
   ))
+  await Promise.all(plots.map(async (p, i) => {
+    if (p.field) {
+      try {
+        Object.assign(p.field, await mapColors(scene, i, p.field, quick))
+      } catch (e) {
+        // Options are only known to be wrong once a color has to be mapped
+        p.error = e.message
+        p.field = null
+      }
+    }
+  }))
   if (plotted.at !== null) {
     scene.cut.at = plotted.at
   }
@@ -732,8 +773,8 @@ function buildCut() {
       renderer.scene.cut = {...cut}
       if (flat) {
         moved()
-        if (state.layers.some(l => l.visible && l.type === 'delta-e')) {
-          // What is just as different depends on where the slice is
+        if (state.layers.some(l => l.visible && ['delta-e', 'mapped'].includes(l.type))) {
+          // What is just as different, and what colors are mapped, depends on where the slice is
           refresh({dragging: true})
         }
         return
@@ -850,12 +891,19 @@ function fillSlices(scene) {
   return scene
 }
 
+let filling = 0
+
 function moved() {
   // Something changed that only takes drawing it again
   looking++
   $('probe').hidden = true
   remember()
   redraw()
+  if (state.view === '2d' && state.layers.some(l => l.visible && l.type === 'mapped')) {
+    // Mapped colors are only those that were in sight, so get the others once this comes to rest
+    clearTimeout(filling)
+    filling = setTimeout(() => refresh({animate: false}), 250)
+  }
 }
 
 function leaveSpace() {
@@ -941,7 +989,7 @@ async function refresh({animate = true, dragging = false} = {}) {
   // There is nothing in between two slices
   const still = state.view !== '3d' || renderer.is2D
   try {
-    const ready = {...await prepare(state), keys, animate: animate && !still && !calm.matches}
+    const ready = {...await prepare(state, dragging), keys, animate: animate && !still && !calm.matches}
     if (id !== latest) {
       return
     }

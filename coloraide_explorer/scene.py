@@ -139,6 +139,12 @@ LAYERS: dict[str, dict[str, Any]] = {
         'options': ('options', {}),
         'labels': ('bool', True),
     },
+    'mapped': {
+        'gamut': ('choice', 'srgb', 'gamuts'),
+        'method': ('choice', 'raytrace', 'methods'),
+        'options': ('options', {}),
+        'opacity': ('unit', 1),
+    },
     'gamut-sweep': {
         'color': ('text', 'oklch(70% 0.25 0)'),
         'space': ('choice', 'oklch', 'any-space'),
@@ -200,7 +206,7 @@ STROKED = (
 )
 # Everything that has lines can have thicker ones, with or without a border around them
 for _name, _fields in LAYERS.items():
-    if _name != 'white-points':
+    if _name not in ('white-points', 'mapped'):
         _fields['thickness'] = ('times', 1)
         # Slices are only in 3D, where there are no borders
         if _name != 'slice':
@@ -213,6 +219,7 @@ VIEWS = {
     **dict.fromkeys(('gamut', 'colors', 'mix', 'average', 'harmony', 'gamut-map'), SOLID),
     # In 2D, a slice is all there is
     'slice': ['3d'],
+    'mapped': ['2d'],
     'interpolate': [*SOLID, 'channels'],
     'interpolate.labels': SOLID,
     'interpolate.stroke': SOLID,
@@ -243,6 +250,8 @@ TITLES = {
 CHARTS = {'channels': 'interpolate', 'reflectance': 'reflectance', 'easing': 'easing', 'mapping': 'gamut-sweep'}
 # How many colors there are in a row
 SWEEP = 240
+# How many steps there are across and up if all of a slice is mapped
+GRID = {'draft': (120, 90), 'normal': (320, 240), 'fine': (400, 300)}
 # What ray tracing does: the rays, and bringing what they hit back to where it should be
 RAYS = {'dark': {'ray': '#ff9a3c', 'fix': '#4cc9f0'}, 'light': {'ray': '#b8480f', 'fix': '#1b64be'}}
 # Tells gamuts apart when there are several, and none of them was given a color. Hues are similar in both themes.
@@ -645,9 +654,17 @@ def locate(scene):
     """Get where the cut has to be to go through the color it was given."""
 
     channel, through = scene['cut']['channel'], aim(scene)
-    if not channel or not through or scene['view'] not in ('3d', '2d'):
+    if not channel or scene['view'] not in ('3d', '2d'):
         return None
-    return reach(channel, through, scene['space'], laid(scene))
+    if through:
+        return reach(channel, through, scene['space'], laid(scene))
+    if scene['cut']['at'] is None and any(la['visible'] and la['type'] == 'mapped' for la in scene['layers']):
+        # Usually, this is up to the gamuts, but here there is more than those
+        lay = laid(scene)
+        axis = lay['slices'][channel]
+        c = Color.CS_MAP[scene['space']].channels[lay['order'][axis]]
+        return 0.0 if axis < 0 else (c.low + c.high) / 2
+    return None
 
 
 def reach(channel, through, space, lay=None):
@@ -829,6 +846,103 @@ def sample(options, start, stop):
                 positions.extend(values[:3])
                 colors.extend(values[3:])
     return positions.tobytes(), colors.tobytes()
+
+
+def lattice(layer, scene):
+    """
+    Decide which colors of a slice are mapped.
+
+    Everything in the range that is shown, or if there is none, as far as channels usually go. A color wheel is walked
+    by hue and radius, unless only a part of it is shown.
+    """
+
+    lay, cut, plane = laid(scene), scene['cut'], scene['plane']
+    axis, polar = lay['slices'][cut['channel']], lay['kind'] == 'polar'
+    at = locate(scene)
+    limits = [[c.low, c.high] for c in (Color.CS_MAP[scene['space']].channels[i] for i in lay['order'])]
+    far = max(abs(v) for v in (limits[1] if polar else [*limits[0], *limits[1]]))
+    hues = [0.0, lay['turn']]
+    wheel = False
+    if axis < 0:
+        x, y = [-far if not polar or plane['opposite'] else 0.0, far], limits[2]
+        lowest = -math.inf if x[0] else 0.0
+    elif polar:
+        wheel = axis == 2 and plane['polar'] and (plane['even'] or not (plane['x'] and plane['y']))
+        x, y = hues, limits[2] if axis == 1 else [0.0, far]
+        if axis == 2 and plane['polar'] and not wheel:
+            x = y = [-far, far]
+        lowest = -math.inf
+    else:
+        x, y = (limits[n] for n in range(3) if n != axis)
+        lowest = -math.inf
+    whole = [x, y]
+
+    if not wheel:
+        flat = axis == 2 and (lay['kind'] == 'lab' or (polar and plane['polar']))
+        x, y = plane['x'] or x, plane['y'] or y
+        if plane['x'] and plane['y'] and (flat or (scene['proportions'] == 'true' and not (polar and axis >= 0))):
+            # Both have the same scale, so one of them shows more than it was asked to
+            half = max(b - a for a, b in (x, y)) * max(scene['size']) / min(scene['size']) * 0.6
+            x, y = ([(a + b) / 2 - half, (a + b) / 2 + half] for a, b in (x, y))
+        # Nothing has less chroma than gray, goes around more than once, or is darker than black
+        x = [max(x[0], lowest), max(x[1], lowest)]
+        if polar and axis >= 0 and not flat:
+            x = [alg.clamp(v, *hues) for v in x]
+            if axis == 2:
+                y = [max(v, 0.0) for v in y]
+        if lay['kind'] != 'rect' and axis != 2:
+            y = [alg.clamp(v, *limits[2]) for v in y]
+
+    return {
+        **{k: scene[k] for k in ('space', 'display', 'fit', 'filter')},
+        **{k: layer[k] for k in ('gamut', 'method', 'options')},
+        'lay': lay, 'channel': cut['channel'], 'at': cut['at'] if at is None else at, 'wheel': wheel,
+        'unrolled': polar and (axis == 1 or (axis == 2 and not plane['polar'])),
+        'x': [*x], 'y': [*y], 'whole': [[*v] for v in whole], 'grid': [*GRID[scene['detail']]]
+    }
+
+
+def spread(options, u, v):
+    """Get the position of what is somewhere on a slice."""
+
+    lay, at = options['lay'], options['at']
+    axis = lay['slices'][options['channel']]
+    if axis < 0:
+        a = at / lay['turn'] * math.tau
+        return [u * math.cos(a), u * math.sin(a), v]
+    if options['wheel'] or options['unrolled']:
+        a = u / lay['turn'] * math.tau
+        r, z = (at, v) if axis == 1 else (v, at)
+        return [r * math.cos(a), r * math.sin(a), z]
+    p = [u, v]
+    p.insert(axis, at)
+    return p
+
+
+def sample_mapped(options, start, stop):
+    """
+    Map the colors of some rows of a slice, returning the bytes of where they are on it, and of the colors.
+
+    Colors that a color space cannot resolve are NaN.
+    """
+
+    (x0, x1), (y0, y1), (cols, rows) = options['x'], options['y'], options['grid']
+    gamut = options['gamut']
+    places, colors = array('f'), array('f')
+    for r in range(start, stop):
+        v = alg.lerp(y0, y1, r / rows)
+        for c in range(cols + 1):
+            u = alg.lerp(x0, x1, c / cols)
+            places.extend((u, v))
+            try:
+                color = unplace(spread(options, u, v), options['space'], options['lay'])
+                if gamut in Color.CS_MAP:
+                    color.convert(gamut, in_place=True)
+                rgb = show(color.fit(gamut, method=options['method'], **options['options']), options)
+            except (ValueError, ArithmeticError):
+                rgb = [math.nan] * 3
+            colors.extend(rgb)
+    return places.tobytes(), colors.tobytes()
 
 
 # ---- Everything that is drawn with points and lines ----
@@ -1455,6 +1569,20 @@ def plot_rays(runs, labels, scene):
     return {'marks': marks, 'lines': lines, 'report': report}
 
 
+def plot_mapped(layer, scene):
+    """All colors are mapped separately, all that is needed is which ones, and how far they usually go."""
+
+    options = lattice(layer, scene)
+    x, y = options['whole']
+    if options['wheel']:
+        x = [options['lay']['turn'] * v for v in (0, 0.25, 0.5, 0.75)]
+    # This is also how far the slice can be moved
+    corners = [spread(options, u, v) for u in x for v in y]
+    # Later on, a color that fails is only a hole. If the method, or its options, are at fault, this fails right away.
+    Color('oklch', [0.7, 0.4, 150]).fit(layer['gamut'], method=layer['method'], **layer['options'])
+    return {'field': {'options': options, 'corners': corners}}
+
+
 def plot_gamut_map(layer, scene):
     """Plot where each method takes a color. Lines connect the start and the end, unless rays are to be shown."""
 
@@ -1761,6 +1889,7 @@ PLOTS = {
     'average': plot_average,
     'harmony': plot_harmony,
     'gamut-map': plot_gamut_map,
+    'mapped': plot_mapped,
     'gamut-sweep': plot_gamut_sweep,
     'delta-e': plot_delta_e,
     'reflectance': plot_reflectance,

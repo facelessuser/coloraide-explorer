@@ -166,6 +166,11 @@ filled in, without a border, so the window calls it `fill`.
 - The red, green, and blue of Prismatic always add up to 1, so holding one channel is enough.
 - `plane.x` and `plane.y` are the range to show, everything if `null`. In the window, drag to move, scroll to zoom, and
   double-click to see everything again.
+- `mapped` is a layer that shows every color of a slice after it was mapped to `gamut` with `method`, and `options` such as
+  `{"adaptive": 0.5}`. Colors that are inside stay the same. It goes as far as channels usually do, such as a chroma of 0.4
+  in Oklch, or fills all of `plane.x` and `plane.y` if they are set. Add a `gamut` that is a `wire` after it to see where the
+  gamut ends, or a `gamut-map` to see where single colors go. If the `display` can't show all of the gamut, colors are
+  brought into it with `fit`, just like all the others. `detail` is how closely colors are looked at.
 - Paths are drawn in white, or black in the light theme, as they would disappear in front of their own colors. `steps`, on
   `interpolate`, marks that many colors along the way, evenly spaced along the interpolation. It works in 3D as well.
 - Colors that are not on the slice are still shown, as if looking straight through it. For slices through hue in

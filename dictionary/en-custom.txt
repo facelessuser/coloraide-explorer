@@ -12,6 +12,7 @@ JSON
 Luminance
 NaN
 Oklab
+Oklch
 PyPI
 RGB
 Reflectance

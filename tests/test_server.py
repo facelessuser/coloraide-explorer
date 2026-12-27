@@ -205,6 +205,23 @@ class TestServer(util.FolderCase):
         positions, colors = scene.sample({**options, 'gamut': 'srgb', 'full': False}, 0, scene.DETAIL['draft'][0])
         self.assertTrue(body == positions + colors)
 
+    def test_mapped(self):
+        """Test that a slice that is mapped in parts is the same as one that is not, and that it can be a rough one."""
+
+        given = scene.normalize({'view': '2d', 'space': 'oklch', 'layers': [{'type': 'mapped'}]})
+        sizes = []
+        for quick in (True, False):
+            status, kind, body = self.request(
+                'POST', '/mapped', json.dumps({'scene': given, 'layer': 0, 'quick': quick}), **{'X-Explorer': '1'}
+            )
+            self.assertEqual((status, kind), (200, 'application/octet-stream'))
+            sizes.append(len(body))
+            if quick:
+                options = scene.lattice(given['layers'][0], {**given, 'detail': 'draft'})
+                places, colors = scene.sample_mapped(options, 0, options['grid'][1] + 1)
+                self.assertTrue(body == places + colors)
+        self.assertLess(sizes[0], sizes[1])
+
     def test_probe(self):
         """Test looking something up."""
 

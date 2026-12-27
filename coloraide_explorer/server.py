@@ -106,7 +106,7 @@ class Files:
 
 
 class Models:
-    """Sample solids using all available processors, remembering the most recent."""
+    """Sample solids and slices using all available processors, remembering the most recent."""
 
     def __init__(self, size=24):
         """Initialize."""
@@ -117,16 +117,16 @@ class Models:
         self.size = size
         self.lock = threading.Lock()
 
-    def get(self, options):
-        """Get the positions, followed by the colors, of a solid."""
+    def get(self, options, work=scenes.sample, count=0):
+        """Get the positions, followed by the colors, of a solid, or of what else there is a certain count of."""
 
         key = json.dumps(options, sort_keys=True)
         with self.lock:
             future = self.cache.get(key)
             if future is None:
-                hues = scenes.DETAIL[options['detail']][0]
-                edges = sorted({hues * i // (self.workers * 2) for i in range(self.workers * 2 + 1)})
-                future = [self.pool.submit(scenes.sample, options, a, b) for a, b in pairwise(edges)]
+                count = count or scenes.DETAIL[options['detail']][0]
+                edges = sorted({count * i // (self.workers * 2) for i in range(self.workers * 2 + 1)})
+                future = [self.pool.submit(work, options, a, b) for a, b in pairwise(edges)]
                 self.cache[key] = future
                 while len(self.cache) > self.size:
                     self.cache.popitem(last=False)
@@ -272,6 +272,14 @@ class Handler(BaseHTTPRequestHandler):
             if scene['view'] == '2d':
                 options['lay'] = scenes.laid(scene)
             self.respond(server.models.get(options), 'application/octet-stream')
+        elif path == '/mapped':
+            scene = scenes.normalize(data['scene'])
+            if data.get('quick'):
+                scene['detail'] = 'draft'
+            options = scenes.lattice(scene['layers'][data['layer']], scene)
+            self.respond(
+                server.models.get(options, scenes.sample_mapped, options['grid'][1] + 1), 'application/octet-stream'
+            )
         elif path == '/probe':
             if data.get('light'):
                 white = chromaticity.WHITES[data['white']]

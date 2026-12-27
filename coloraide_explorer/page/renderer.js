@@ -446,7 +446,11 @@ export class Renderer {
         return {layer, model: models[i], tint, thick, key: keys[i], at}
       })
       .filter(s => s.model)
-    const points = plots.flatMap(p => [...p.marks.map(m => m.point), ...p.lines.flatMap(l => l.points)])
+    // All the colors of a slice, mapped
+    this.fields = plots.map((p, i) => p.field && {...p.field, layer: scene.layers[i]}).filter(Boolean)
+    const points = plots.flatMap(
+      p => [...p.marks.map(m => m.point), ...p.lines.flatMap(l => l.points), ...p.field?.corners || []]
+    )
     this.fit = this.measure(shown.map(s => s.model), topology, points)
 
     const shapes = shown.map(({layer, model, tint, thick, key, at}) => {

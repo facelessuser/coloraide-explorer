@@ -94,6 +94,15 @@ SCENES = {
         'view': '2d', 'space': 'oklch', 'cut': {'channel': 'c', 'at': 0.08}, 'size': [500, 400],
         'plane': {'x': [-40, 400], 'y': [-0.1, 1.1]}, 'layers': [{'type': 'gamut'}]
     },
+    'mapped': {
+        'view': '2d', 'space': 'oklch', 'cut': {'channel': 'h', 'at': 150},
+        'layers': [{'type': 'mapped'}, {'type': 'gamut', 'style': 'wire'}]
+    },
+    'unmapped': {
+        'view': '2d', 'space': 'oklch', 'cut': {'channel': 'h', 'at': 150},
+        'plane': {'x': [0, 0.416], 'y': [-0.04, 1.04]},
+        'layers': [{'type': 'gamut'}]
+    },
     'lines': {'view': '2d', 'space': 'oklab', 'layers': [
         {'type': 'interpolate'}, {'type': 'harmony'}, {'type': 'gamut-map', 'trace': True}, {'type': 'delta-e'}
     ]}
@@ -233,6 +242,17 @@ class TestRender(unittest.TestCase):
         self.assertLess(width[0], widest * 0.5)
         self.assertLess(width.index(widest), len(width) / 2)
         self.assertTrue(widest * 0.4 < width[-1] < widest * 0.85, width)
+
+    def test_mapped(self):
+        """Test that colors outside of a gamut are filled in, and that those on the inside are the same as always."""
+
+        image, other = (self.images[name].load() for name in ('mapped', 'unmapped'))
+        # Upwards, chroma is about a tenth and the most
+        for x, y, inside in ((140, 160, True), (340, 200, False)):
+            self.assertTrue(self.vivid(*image[x, y]))
+            self.assertEqual(self.vivid(*other[x, y]), inside)
+            if inside:
+                self.assertTrue(all(abs(a - b) < 6 for a, b in zip(image[x, y], other[x, y])))
 
     def test_closed(self):
         """Test that slices are outlined all the way around."""

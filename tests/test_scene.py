@@ -1,6 +1,7 @@
 """Test describing scenes, and turning them into geometry."""
 import json
 import math
+from array import array
 from pathlib import Path
 from coloraide.everything import ColorAll as Color
 from coloraide_explorer import scene
@@ -409,6 +410,9 @@ class TestPlot(util.Case):
                     if (name == 'gamut' and view in ('3d', '2d')) or (name == 'slice' and view == '3d'):
                         # Solids are sampled separately
                         self.assertEqual(p['report'], [])
+                    elif (name, view) == ('mapped', '2d'):
+                        # And so is what is mapped
+                        self.assertTrue(p['field'])
                     else:
                         self.assertEqual(drawn, view in scene.VIEWS.get(name, [view]))
                         self.assertTrue(drawn or p['report'])
@@ -530,6 +534,78 @@ class TestPlot(util.Case):
         )
         self.assertGreater(len(traced['lines']), len(plain['lines']))
         self.assertTrue(any('hit 1' in m['label'] for m in traced['marks']))
+
+    def map_slice(self, layer=None, **options):
+        """Get where the colors of a slice are, and what they are mapped to."""
+
+        given = scene.normalize({
+            'view': '2d', 'space': 'oklch', 'detail': 'draft',
+            'layers': [{'type': 'mapped', **(layer or {})}],
+            **options
+        })
+        lattice = scene.lattice(given['layers'][0], given)
+        places, colors = (array('f', b) for b in scene.sample_mapped(lattice, 0, lattice['grid'][1] + 1))
+        return lattice, [*zip(*[iter(places)] * 2)], [*zip(*[iter(colors)] * 3)]
+
+    def test_mapped(self):
+        """Test that colors of a slice are what ColorAide maps them to, no matter if they were inside."""
+
+        for method, options in (('raytrace', {'adaptive': 0.5}), ('clip', {}), ('oklch-chroma', {})):
+            with self.subTest(method=method):
+                _, places, colors = self.map_slice(
+                    {'method': method, 'options': options}, cut={'channel': 'h', 'at': 150}
+                )
+                for (c, l), rgb in [*zip(places, colors)][::97]:
+                    color = Color('oklch', [l, c, 150]).convert('srgb').fit('srgb', method=method, **options)
+                    for a, b in zip(rgb, color.coords(nans=False)):
+                        self.assertAlmostEqual(a, b, 4)
+
+    def test_mapped_range(self):
+        """Test how much of a slice is mapped."""
+
+        def reach(plane, channel='h', space='oklch'):
+            lattice = self.map_slice(plane=plane, cut={'channel': channel}, space=space)[0]
+            return lattice['x'], lattice['y']
+
+        # As far as channels go
+        self.assertEqual(reach({}), ([0, 0.4], [0, 1]))
+        self.assertEqual(reach({'opposite': True}), ([-0.4, 0.4], [0, 1]))
+        self.assertEqual(reach({}, 'l'), ([0, 360], [0, 0.4]))
+        self.assertEqual(reach({}, 'c'), ([0, 360], [0, 1]))
+        self.assertEqual(reach({}, 'b', 'srgb'), ([0, 1], [0, 1]))
+        # All that is asked for, but there is no less chroma than none, and nothing is darker than black
+        self.assertEqual(reach({'x': [-1, 2], 'y': [-1, 0.5]}), ([0, 2], [0, 0.5]))
+        self.assertEqual(reach({'x': [-90, 90], 'y': [-1, 2], 'polar': False}, 'l'), ([0, 90], [0, 2]))
+        self.assertEqual(reach({'x': [-1, 2], 'y': [-1, 2]}, 'b', 'srgb'), ([-1, 2], [-1, 2]))
+        # A color wheel that is seen up close is not walked around anymore, and covers at least what is asked for
+        x, y = reach({'x': [0.1, 0.2], 'y': [0, 0.1]}, 'l')
+        self.assertTrue(x[0] <= 0.1 and x[1] >= 0.2 and y[0] <= 0 and y[1] >= 0.1)
+
+    def test_mapped_spaces(self):
+        """Test that all slices of every kind of space can be mapped."""
+
+        for space in ('oklch', 'lab-d65', 'hsl', 'hwb', 'srgb', 'cmyk', 'prismatic'):
+            for channel in scene.SPACES[space]['slices']:
+                with self.subTest(space=space, channel=channel):
+                    lattice, places, colors = self.map_slice(space=space, cut={'channel': channel})
+                    self.assertEqual(len(places), math.prod(n + 1 for n in lattice['grid']))
+                    self.assertTrue(all(0 <= v <= 1 for rgb in colors for v in rgb))
+
+    def test_mapped_failure(self):
+        """Test that options which can't work are reported, instead of all colors being missing."""
+
+        layer = {'type': 'mapped', 'options': {'adaptive': 'nope'}}
+        plots = scene.plot(scene.normalize({'view': '2d', 'space': 'oklch', 'layers': [layer]}))['plots']
+        self.assertTrue(plots[0]['error'])
+        self.fails("'method' cannot be 'nope'", {'view': '2d', 'layers': [{'type': 'mapped', 'method': 'nope'}]})
+
+    def test_mapped_at(self):
+        """Test that a slice that was not told where to be has a place, as there may not be a gamut to go by."""
+
+        layer = {'type': 'mapped'}
+        self.assertEqual(self.plot(layer, view='2d', space='oklch', cut={'channel': 'l'})['at'], 0.5)
+        self.assertEqual(self.plot(layer, view='2d', space='oklch', cut={'channel': 'h'})['at'], 0)
+        self.assertIsNone(self.plot({'type': 'gamut'}, view='2d', space='oklch', cut={'channel': 'l'})['at'])
 
     def test_outside(self):
         """Test that only colors that are outside of the gamut are diamonds."""
