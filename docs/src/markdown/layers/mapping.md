@@ -8,8 +8,8 @@ a row of colors changes. ColorAide's documentation describes the [methods][gamut
 `gamut-map` shows where each method takes a color. Colors that are outside of the gamut are diamonds, and where they end up is
 a circle. Those that cannot be shown have the closest color that can.
 
-![A green being mapped with two methods](../images/first-scene.png#only-dark)
-![A green being mapped with two methods](../images/first-scene-light.png#only-light)
+![A green being mapped with two methods](../images/diagrams/first-scene.png#only-dark)
+![A green being mapped with two methods](../images/diagrams/first-scene-light.png#only-light)
 
 
 ```json
@@ -31,8 +31,8 @@ for. Other methods, and colors that need no rays, only have a line to where they
 
 `trace` shows what ray tracing does instead of only where it ends up:
 
-![The rays that bring a blue into sRGB](../images/trace-2d.png#only-dark)
-![The rays that bring a blue into sRGB](../images/trace-2d-light.png#only-light)
+![The rays that bring a blue into sRGB](../images/diagrams/trace-2d.png#only-dark)
+![The rays that bring a blue into sRGB](../images/diagrams/trace-2d-light.png#only-light)
 
 ```json
 --8<-- "trace-2d.json"
@@ -48,8 +48,8 @@ is aimed. Everything is recorded while ColorAide maps the color, so `rays`, `psp
 `mapped` shows every color of a slice after it was mapped to a gamut, including all of those outside of it. Colors that are
 inside stay the same.
 
-![A slice through hue with everything mapped to sRGB](../images/mapped-2d.png#only-dark)
-![A slice through hue with everything mapped to sRGB](../images/mapped-2d-light.png#only-light)
+![A slice through hue with everything mapped to sRGB](../images/diagrams/mapped-2d.png#only-dark)
+![A slice through hue with everything mapped to sRGB](../images/diagrams/mapped-2d-light.png#only-light)
 
 ```json
 --8<-- "mapped-2d.json"
@@ -76,8 +76,8 @@ scene is how closely colors are looked at.
 `gamut-sweep` takes a color, moves one `channel` of it from one end to the other, and maps every color on the way with each of
 `methods`. It is shown with the `view` [`mapping`](../scenes/charts.md#mapping).
 
-![How three methods change every hue](../images/mapping-chart.png#only-dark)
-![How three methods change every hue](../images/mapping-chart-light.png#only-light)
+![How three methods change every hue](../images/diagrams/mapping-chart.png#only-dark)
+![How three methods change every hue](../images/diagrams/mapping-chart-light.png#only-light)
 
 ```json
 --8<-- "mapping-chart.json"

@@ -6,8 +6,8 @@ ColorAide Explorer is an environment to explore color spaces with [ColorAide][co
 harmonies, gamut mapping, and more, either in a window where everything can be changed as you look at it, or straight to
 images from the command line.
 
-![sRGB and Display P3 in OkLCh, with a green being mapped into sRGB](images/first-scene.png#only-dark)
-![sRGB and Display P3 in OkLCh, with a green being mapped into sRGB](images/first-scene-light.png#only-light)
+![sRGB and Display P3 in OkLCh, with a green being mapped into sRGB](images/diagrams/first-scene.png#only-dark)
+![sRGB and Display P3 in OkLCh, with a green being mapped into sRGB](images/diagrams/first-scene-light.png#only-light)
 
 
 -   [x] Look at any of ColorAide's color spaces in 3D, as 2D slices, and in CIE diagrams.

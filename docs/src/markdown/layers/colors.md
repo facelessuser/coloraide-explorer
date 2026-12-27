@@ -21,8 +21,8 @@ Field     | Default                   | Description
 `interpolate` draws the way from color to color. The space that it interpolates in doesn't have to be the one of the scene,
 which shows how different the ways are.
 
-![Blue to yellow, interpolated in Oklab and in OkLCh](../images/interpolate-3d.png#only-dark)
-![Blue to yellow, interpolated in Oklab and in OkLCh](../images/interpolate-3d-light.png#only-light)
+![Blue to yellow, interpolated in Oklab and in OkLCh](../images/diagrams/interpolate-3d.png#only-dark)
+![Blue to yellow, interpolated in Oklab and in OkLCh](../images/diagrams/interpolate-3d-light.png#only-light)
 
 ```json
 --8<-- "interpolate-3d.json"
@@ -47,8 +47,8 @@ describes the [methods][interpolation].
 
 `mix` is a mix of colors by weight. Colors are as large as their share.
 
-![Orange, purple, and white mixed with different weights](../images/mix-2d.png#only-dark)
-![Orange, purple, and white mixed with different weights](../images/mix-2d-light.png#only-light)
+![Orange, purple, and white mixed with different weights](../images/diagrams/mix-2d.png#only-dark)
+![Orange, purple, and white mixed with different weights](../images/diagrams/mix-2d-light.png#only-light)
 
 ```json
 --8<-- "mix-2d.json"
@@ -72,8 +72,8 @@ Thick lines are where the mix goes as each color takes over.
 
 `average` is the average of colors, and connects each of them to it.
 
-![The average of red, yellow, and blue](../images/average-2d.png#only-dark)
-![The average of red, yellow, and blue](../images/average-2d-light.png#only-light)
+![The average of red, yellow, and blue](../images/diagrams/average-2d.png#only-dark)
+![The average of red, yellow, and blue](../images/diagrams/average-2d-light.png#only-light)
 
 ```json
 --8<-- "average-2d.json"
@@ -92,8 +92,8 @@ Field     | Default                     | Description
 
 `harmony` shows the colors of a color harmony.
 
-![A triadic harmony](../images/harmony-2d.png#only-dark)
-![A triadic harmony](../images/harmony-2d-light.png#only-light)
+![A triadic harmony](../images/diagrams/harmony-2d.png#only-dark)
+![A triadic harmony](../images/diagrams/harmony-2d-light.png#only-light)
 
 ```json
 --8<-- "harmony-2d.json"

@@ -5,8 +5,8 @@
 `delta-e` draws lines through everything that is just as different from a color, in 2D and CIE diagrams. There is one for each
 of `distances` around each of `colors`.
 
-![What has a distance of 10 according to two methods](../images/delta-e-2d.png#only-dark)
-![What has a distance of 10 according to two methods](../images/delta-e-2d-light.png#only-light)
+![What has a distance of 10 according to two methods](../images/diagrams/delta-e-2d.png#only-dark)
+![What has a distance of 10 according to two methods](../images/diagrams/delta-e-2d-light.png#only-light)
 
 ```json
 --8<-- "delta-e-2d.json"

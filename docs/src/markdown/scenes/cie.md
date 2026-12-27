@@ -3,8 +3,8 @@
 With `view` set to `cie`, a scene is a chromaticity diagram, which shows colors no matter how light they are. As `space`,
 `cut`, and `camera` don't mean anything here, they are ignored.
 
-![sRGB, Display P3, and Rec. 2020 in a CIE 1931 diagram](../images/gamuts-cie.png#only-dark)
-![sRGB, Display P3, and Rec. 2020 in a CIE 1931 diagram](../images/gamuts-cie-light.png#only-light)
+![sRGB, Display P3, and Rec. 2020 in a CIE 1931 diagram](../images/diagrams/gamuts-cie.png#only-dark)
+![sRGB, Display P3, and Rec. 2020 in a CIE 1931 diagram](../images/diagrams/gamuts-cie-light.png#only-light)
 
 ```json
 --8<-- "gamuts-cie.json"
@@ -38,8 +38,8 @@ over themselves, so that colors end up outside of the border. Turn off `border` 
 The outline of a gamut in a chromaticity diagram is as far as it gets at any lightness. To see how far it gets at some of
 them, use the `lightness` or `luminance` of [`gamut`](../layers/gamuts.md#gamut):
 
-![Pointer's gamut at three lightnesses](../images/pointer-cie.png#only-dark)
-![Pointer's gamut at three lightnesses](../images/pointer-cie-light.png#only-light)
+![Pointer's gamut at three lightnesses](../images/diagrams/pointer-cie.png#only-dark)
+![Pointer's gamut at three lightnesses](../images/diagrams/pointer-cie-light.png#only-light)
 
 ```json
 --8<-- "pointer-cie.json"
