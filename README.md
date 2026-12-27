@@ -82,6 +82,9 @@ A scene is JSON, and anything that is left out gets a default. The window shows 
   thin line is the path that chroma should be reduced along. Orange lines are the rays, which are only straight in the
   linear RGB space of the gamut, and blue lines are how what they hit is brought back to the path, which is where the next
   ray is aimed. Everything is recorded while ColorAide maps the color, so `rays`, `pspace`, and `adaptive` work in `options`.
+- `path`, on `gamut-map`, goes on from where ray tracing ends up until there is no chroma left, which shows the lightness
+  that `adaptive` aims for. Other methods, and colors that need no rays, only have a line to where they end up.
+- `within`, on `gamut`, brings a solid into another gamut, in 3D and 2D. Only what is outside of it moves.
 - `delta-e` draws lines through everything that is just as different from a color, according to `method`. See
   [below](#equal-differences).
 - `options`, on the layers that have it, is passed on to ColorAide as is.
@@ -142,7 +145,8 @@ A scene with `view` set to `cie` is a chromaticity diagram, which shows colors n
   `border` if it gets in the way.
 - Gamuts that are a `wire` are not filled in, and don't dim the background. Gray parts of a gamut are not colors that anyone
   can see.
-- `lightness`, on `gamut`, is a list of CIE lightnesses to outline a gamut at. Without any, all of it is outlined.
+- `lightness`, on `gamut`, is a list of CIE lightnesses to outline a gamut at, and `luminance` does the same for values of
+  luminance from 0 to 1. Without any, all of it is outlined.
 - `black-body` is the color of something that glows as it gets hotter. `isotherms` cross it at a temperature, reaching as
   far as `duv` to both sides.
 - `temperature` marks temperatures, each with a `duv` if needed, and connects `colors` to the temperature they are closest to.

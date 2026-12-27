@@ -72,7 +72,9 @@ LAYERS: dict[str, dict[str, Any]] = {
         'style': ('choice', 'solid', 'styles'),
         'opacity': ('unit', 1),
         'color': ('text', ''),
+        'within': ('choice', '', 'limits'),
         'lightness': ('numbers', []),
+        'luminance': ('numbers', []),
     },
     'colors': {
         'colors': ('colors', ['red', 'lime', 'blue']),
@@ -119,6 +121,7 @@ LAYERS: dict[str, dict[str, Any]] = {
         'colors': ('colors', ['color(display-p3 0 1 0)']),
         'gamut': ('choice', 'srgb', 'gamuts'),
         'methods': ('choices', ['raytrace'], 'methods'),
+        'path': ('bool', False),
         'trace': ('bool', False),
         'options': ('options', {}),
         'labels': ('bool', True),
@@ -205,7 +208,9 @@ VIEWS = {
     'black-body': ['cie'],
     'temperature': ['cie'],
     'dominant-wavelength': ['cie'],
+    'gamut.within': ['3d', '2d'],
     'gamut.lightness': ['cie'],
+    'gamut.luminance': ['cie'],
     # In 3D, and where lines have no color of their own, there is no need for a border
     **{f'{name}.casing': ['2d', 'cie'] for name in LAYERS},
     'gamut.casing': ['cie'],
@@ -650,14 +655,20 @@ def sample(options, start, stop):
     """
 
     hues, radii, lights = DETAIL[options['detail']]
-    space, gamut, full = options['space'], options['gamut'], options['full']
+    space, gamut, full, within = options['space'], options['gamut'], options['full'], options.get('within')
     shell = SPACES[space]['shell']
     nothing = [math.nan] * 6
 
     def resolve(h, r, l):
         r = max(r / radii, 1e-4) if shell else r / radii
         try:
-            values = point(seed(gamut, h / hues, r, l / lights, hues), options)
+            color = seed(gamut, h / hues, r, l / lights, hues)
+            if within in Color.GAMUT_MAP:
+                # These are relative to the white of the color, which has to be the one that they are shown with
+                color = color.convert('xyz-d65', norm=False)
+            if within and not color.in_gamut(within, tolerance=0):
+                color.fit(within, method=options['fit'])
+            values = point(color, options)
         except (ValueError, ArithmeticError):
             return nothing
         return values if all(abs(v) < 1e6 for v in values) else nothing
@@ -702,16 +713,21 @@ def plot_gamut(layer, scene):
         return {'tint': tint}
     diagram = scene['diagram']
     looks = diagram['chromaticity'], chromaticity.WHITES[diagram['white']], scene['display']
+    levels = [(lightness, f' L*={lightness:g}') for lightness in layer['lightness']]
+    for luminance in layer['luminance']:
+        if not 0 < luminance < 1:
+            raise SceneError(f'Luminance should be between 0 and 1, not {luminance:g}')
+        levels.append((Color('xyz-d65', [0, luminance, 0]).convert('lab-d65')['lightness'], f' Y={luminance:g}'))
     return {
         'tint': tint,
         'regions': [
             {
                 **chromaticity.region(layer['gamut'], lightness, *looks),
-                'label': layer['gamut'] + ('' if lightness is None else f' L*={lightness:g}'),
+                'label': layer['gamut'] + label,
                 'color': tint,
                 'style': layer['style'],
                 'opacity': layer['opacity']
-            } for lightness in layer['lightness'] or [None]
+            } for lightness, label in levels or [(None, '')]
         ]
     }
 
@@ -1272,6 +1288,8 @@ def plot_gamut_map(layer, scene):
             if runs and steps:
                 marks.extend(steps['marks'])
                 lines.extend(steps['lines'])
+            elif runs and layer['path']:
+                lines.extend(line(run.path(), scene, plain=True) for run in runs)
             else:
                 lines.append(line([color, mapped], scene, plain=True))
             marks.append(mark(mapped, scene, label=method if layer['labels'] else ''))

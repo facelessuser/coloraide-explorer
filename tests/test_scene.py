@@ -251,6 +251,29 @@ class TestSample(util.Case):
                 positions, _ = self.sample(gamut=gamut, space='oklab')
                 self.assertGreater(sum(map(math.isfinite, positions)), len(positions) / 10)
 
+    def test_within(self):
+        """Test that a solid can be brought into another gamut, leaving what already was inside as it is."""
+
+        for gamut, within in (
+            ('rec2020', 'macadam-limits'), ('prophoto-rgb', 'visible-spectrum'), ('display-p3', 'srgb')
+        ):
+            with self.subTest(gamut=gamut, within=within):
+                before, _ = self.sample(gamut=gamut, space='xyy', stop=6)
+                after, _ = self.sample(gamut=gamut, space='xyy', stop=6, within=within)
+                moved = 0
+                for i in range(0, len(before), 3):
+                    old, new = before[i:i + 3], after[i:i + 3]
+                    if math.isnan(old[0]):
+                        continue
+                    # What is visible has a tolerance of its own, which is right where colors are brought to
+                    allowed = {'xy_tolerance': 2e-3} if within == 'visible-spectrum' else {}
+                    self.assertTrue(scene.unplace(new, 'xyy').in_gamut(within, tolerance=1e-3, **allowed))
+                    if scene.unplace(old, 'xyy').in_gamut(within, tolerance=0):
+                        self.assertClose(old, new, 1e-5)
+                    else:
+                        moved += 1
+                self.assertGreater(moved, 0)
+
 
 class TestPlot(util.Case):
     """Test plotting layers."""
@@ -345,10 +368,12 @@ class TestPlot(util.Case):
             ('mix', {'pairs': False, 'labels': True}, ('3d', 'cie')),
             ('average', {'weights': [1, 2, 3]}, ('3d', 'cie')),
             ('colors', {'connect': True, 'labels': True}, ('3d', '2d', 'cie')),
+            ('gamut-map', {'path': True}, ('3d', '2d', 'cie')),
             ('gamut-map', {'trace': True}, ('3d', '2d', 'cie')),
             ('gamut-map', {'trace': True, 'options': {'pspace': 'lch-d65'}}, ('3d', '2d')),
             ('gamut', {'lightness': [50], 'gamut': 'pointer-gamut'}, ('cie',)),
             ('gamut', {'lightness': [20, 80], 'gamut': 'macadam-limits'}, ('cie',)),
+            ('gamut', {'luminance': [0.2, 0.8], 'gamut': 'macadam-limits'}, ('cie',)),
             ('gamut', {'gamut': 'hpluv'}, ('cie',)),
             ('gamut', {'lightness': [50], 'gamut': 'hpluv'}, ('cie',)),
             ('reflectance', {'colors': ['blue', 'yellow'], 'steps': 3}, ('reflectance',)),
@@ -373,6 +398,41 @@ class TestPlot(util.Case):
         )
         self.assertGreater(len(traced['lines']), len(plain['lines']))
         self.assertTrue(any('hit 1' in m['label'] for m in traced['marks']))
+
+    def test_reduction(self):
+        """Test that all of the path is shown if asked for, which ends at the lightness that is aimed for."""
+
+        def ends(**options):
+            layer = {'type': 'gamut-map', 'colors': ['oklch(0.9 0.4 270)'], **options}
+            points = self.plot(layer, view='2d', cut={'channel': 'h', 'at': 270})['plots'][0]['lines'][0]['points']
+            return [Color('oklch', [p[2], math.hypot(*p[:2]), 270]) for p in (points[0], points[-1])]
+
+        self.assertGreater(ends()[1]['chroma'], 0.01)
+        first, last = ends(path=True)
+        self.assertAlmostEqual(first['chroma'], 0.4)
+        self.assertAlmostEqual(last['chroma'], 0)
+        self.assertAlmostEqual(last['lightness'], 0.9)
+        last = ends(path=True, options={'adaptive': 0.5})[1]
+        self.assertAlmostEqual(last['chroma'], 0)
+        self.assertLess(last['lightness'], 0.89)
+        # Nothing but ray tracing has such a path
+        self.assertGreater(ends(path=True, methods=['clip'])[1]['chroma'], 0.01)
+
+    def test_luminance(self):
+        """Test that outlines can be at a luminance, which is the same as being at the lightness that it has."""
+
+        light = Color('xyz-d65', [0, 0.3, 0]).convert('lab-d65')['lightness']
+        by_light, by_luminance = (
+            self.plot({'type': 'gamut', **options}, view='cie')['plots'][0]['regions']
+            for options in ({'lightness': [light]}, {'luminance': [0.3]})
+        )
+        self.assertEqual(by_light[0]['outline'], by_luminance[0]['outline'])
+        self.assertEqual(by_luminance[0]['label'], 'srgb Y=0.3')
+        both = self.plot({'type': 'gamut', 'lightness': [50], 'luminance': [0.3]}, view='cie')['plots'][0]
+        self.assertEqual([r['label'] for r in both['regions']], ['srgb L*=50', 'srgb Y=0.3'])
+        for wrong in (0, 1, 30):
+            given = {'view': 'cie', 'layers': [{'type': 'gamut', 'luminance': [wrong]}]}
+            self.assertIn('Luminance', scene.plot(scene.normalize(given))['plots'][0]['error'])
 
     def test_dominant_wavelength(self):
         """Test that wavelengths are those of ColorAide."""

@@ -32,7 +32,7 @@ function model(scene, index) {
 
   const layer = scene.layers[index]
   const full = layer.style === 'cloud' || (layer.style === 'solid' && Boolean(scene.cut.channel))
-  const key = [scene.space, layer.gamut, scene.display, scene.fit, scene.detail, scene.filter.name && JSON.stringify(scene.filter)].join('|')
+  const key = [scene.space, layer.gamut, layer.within, scene.display, scene.fit, scene.detail, scene.filter.name && JSON.stringify(scene.filter)].join('|')
   const found = models.get(`${key}|true`) || models.get(`${key}|${full}`)
   if (found) {
     return found
@@ -271,6 +271,7 @@ const hints = {
   y: 'all of it',
   easing: 'linear',
   lightness: 'any',
+  luminance: 'any',
   isotherms: 'none',
   wavelengths: 'none',
   temperatures: 'none',

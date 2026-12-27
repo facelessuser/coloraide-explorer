@@ -268,7 +268,7 @@ class Handler(BaseHTTPRequestHandler):
             scene = scenes.normalize(data['scene'])
             layer = scene['layers'][data['layer']]
             options = {k: scene[k] for k in ('space', 'display', 'fit', 'detail', 'filter')}
-            options.update(gamut=layer['gamut'], full=bool(data['full']))
+            options.update(gamut=layer['gamut'], within=layer['within'], full=bool(data['full']))
             self.respond(server.models.get(options), 'application/octet-stream')
         elif path == '/probe':
             if data.get('light'):

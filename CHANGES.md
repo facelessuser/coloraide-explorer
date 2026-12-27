@@ -3,6 +3,9 @@
 ## 0.1.0a2
 
 -   **NEW**: Add `stroke` to layers with lines, which is the color to draw them in.
+-   **NEW**: Add `within` to `gamut`, which brings a solid into another gamut.
+-   **NEW**: Add `path` to `gamut-map`, which shows all of the path that ray tracing reduces chroma along.
+-   **NEW**: Add `luminance` to `gamut`, which outlines a gamut at a luminance instead of a lightness.
 -   **FIX**: Label hues that are in radians, such as the ones of `msh`, with parts of π.
 
 ## 0.1.0a1
