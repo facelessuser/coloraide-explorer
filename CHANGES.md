@@ -2,7 +2,9 @@
 
 ## 0.1.0a5
 
+-   **NEW**: Add the `slice` layer, which shows a gamut where it is cut, inside of others that are still whole.
 -   **NEW**: Add `face` to `gamut`, which fills in where a `wire` is cut in 3D.
+-   **FIX**: Apply `opacity` to a `cloud` in 3D.
 -   **FIX**: Outline where a gamut is cut when it is a `wire` and the only one.
 
 ## 0.1.0a4

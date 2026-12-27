@@ -31,7 +31,7 @@ function model(scene, index) {
   // The inside of a solid is only of interest if something reveals it
 
   const layer = scene.layers[index]
-  const full = layer.style === 'cloud' || (faced(layer) && Boolean(scene.cut.channel))
+  const full = layer.type === 'slice' || layer.style === 'cloud' || (faced(layer) && Boolean(scene.cut.channel))
   const key = [scene.space, layer.gamut, layer.within, scene.display, scene.fit, scene.detail, scene.filter.name && JSON.stringify(scene.filter)].join('|')
   const found = models.get(`${key}|true`) || models.get(`${key}|${full}`)
   if (found) {
@@ -68,7 +68,10 @@ async function prepare(raw) {
   const plotted = await ask('/plot', raw)
   const {scene, plots} = plotted
   const shapes = await Promise.all(scene.layers.map(
-    (layer, i) => !plotted.diagram && !plotted.chart && layer.type === 'gamut' && layer.visible && !plots[i].error ? model(scene, i) : null
+    (layer, i) => {
+      const shaped = layer.type === 'gamut' ? !plotted.diagram && !plotted.chart : plots[i].slice
+      return shaped && layer.visible && !plots[i].error ? model(scene, i) : null
+    }
   ))
   if (plotted.at !== null) {
     scene.cut.at = plotted.at
@@ -327,6 +330,9 @@ function shade(value, hint, apply) {
   return element('div', {className: 'shade'}, ...rows, element('label', {}, toggle, 'Per theme'))
 }
 
+// What to call a cut along a channel
+const crossing = ([name, d]) => new Option(d < 0 ? `Through ${name}` : `Across ${name}`, name)
+
 function widget(name, {kind, choices}, target, apply) {
   // Create a control, `apply` also being told if it is in the middle of being dragged
 
@@ -335,7 +341,13 @@ function widget(name, {kind, choices}, target, apply) {
     return weigh(target.colors, value, apply)
   }
   if (kind === 'shade') {
-    return shade(value, target.type === 'gamut' ? hints.color : 'automatic', apply)
+    return shade(value, ['gamut', 'slice'].includes(target.type) ? hints.color : 'automatic', apply)
+  }
+  if (target.type === 'slice' && name === 'channel') {
+    const select = element('select', {}, ...Object.entries(info.spaces[state.space].cuts).map(crossing))
+    select.value = value
+    select.onchange = () => apply(select.value)
+    return select
   }
   if (choices) {
     const several = kind === 'choices'
@@ -463,7 +475,49 @@ function suits(name) {
   return !info.views[name] || info.views[name].includes(state.view)
 }
 
+// What brings the sliders of slices up to date with what is shown
+let sliders = []
+
+function tie(layer, names, made) {
+  // A slice is either at a position or goes through a color, so changing one lets go of the other
+
+  const [at, through] = ['at', 'through'].map(name => made[names.indexOf(name) * 2 + 1])
+  const range = element('input', {type: 'range', ariaLabel: 'Position of the slice'})
+  const turns = () => info.spaces[state.space].cuts[layer.channel] < 0
+  const follow = () => {
+    const [lo, hi] = cutRange(layer.channel)
+    const found = renderer.slices.find(s => s.key === identify(layer))
+    const value = layer.at ?? (layer.through ? found?.at.at : null) ?? (turns() ? 0 : (lo + hi) / 2)
+    Object.assign(range, {min: lo, max: hi, step: Number(((hi - lo) / 500).toPrecision(2)), value})
+  }
+  const fill = () => {
+    at.value = layer.at ?? ''
+    through.value = layer.through
+    at.placeholder = layer.through ? 'where the color is' : turns() ? '0' : 'the middle'
+    follow()
+  }
+  range.oninput = () => {
+    layer.at = Number(Number(range.value).toPrecision(4))
+    layer.through = through.value = ''
+    at.value = layer.at
+    renderer.slide(identify(layer), layer.at)
+    moved()
+  }
+  made[names.indexOf('at') * 2 + 1] = element('div', {className: 'position'}, at, range)
+  sliders.push(follow)
+  fill()
+  return name => {
+    if (name === 'channel' || (name === 'through' && layer.through)) {
+      layer.at = null
+    } else if (name === 'at' && layer.at !== null) {
+      layer.through = ''
+    }
+    fill()
+  }
+}
+
 function buildLayers() {
+  sliders = []
   $('add').replaceChildren(
     new Option('Choose…', ''), ...Object.keys(info.layers).filter(suits)
       .map(n => new Option(n, n))
@@ -485,31 +539,37 @@ function buildLayers() {
     const names = Object.keys(fields).filter(
       name => suits(`${layer.type}.${name}`) && (name !== 'face' || layer.style === 'wire')
     )
+    let changed = null
+    const made = controls(layer, fields, names, (name, dragging) => {
+      changed?.(name)
+      if (name === 'colors' && fields.weights) {
+        // Every color has its own weight
+        buildLayers()
+      } else if (name === 'style') {
+        // Only wires can go without a face, which comes after the style, so what is in use stays where it is
+        const inputs = () => [...$('layers').querySelectorAll('input, select')]
+        const at = inputs().indexOf(document.activeElement)
+        buildLayers()
+        inputs()[at]?.focus()
+      }
+      refresh({animate: !dragging, dragging})
+    })
+    if (layer.type === 'slice' && names.length) {
+      changed = tie(layer, names, made)
+    }
     return element(
       'div', {className: 'layer'},
       element('header', {}, visible, element('strong', {textContent: layer.type}), remove),
-      element('div', {className: 'fields'}, ...controls(layer, fields, names, (name, dragging) => {
-        if (name === 'colors' && fields.weights) {
-          // Every color has its own weight
-          buildLayers()
-        } else if (name === 'style') {
-          // Only wires can go without a face, which comes after the style, so what is in use stays where it is
-          const inputs = () => [...$('layers').querySelectorAll('input, select')]
-          const at = inputs().indexOf(document.activeElement)
-          buildLayers()
-          inputs()[at]?.focus()
-        }
-        refresh({animate: !dragging, dragging})
-      })),
+      element('div', {className: 'fields'}, ...made),
       element('div', {className: 'results'}, ...report(i))
     )
   }))
 }
 
-function cutRange() {
+function cutRange(channel = state.cut.channel) {
   // The values that a cut can be moved through
   const {turn: whole, slices, kind} = info.spaces[state.space]
-  const d = slices[state.cut.channel]
+  const d = slices[channel]
   const {fit} = renderer
   if (fit && kind === 'polar' && d === 1) {
     return [0, fit.hi[0]]
@@ -569,7 +629,7 @@ function buildCut() {
     'select', {id: 'cut-channel'},
     ...flat ? Object.keys(slices).map(n => new Option(`${n} (shows ${others(n)})`, n)) : [
       new Option('Leave whole', ''),
-      ...Object.entries(cuts).map(([n, d]) => new Option(d < 0 ? `Through ${n}` : `Across ${n}`, n))
+      ...Object.entries(cuts).map(crossing)
     ]
   )
   select.value = cut.channel
@@ -694,11 +754,15 @@ function buildDrawing() {
   )
 }
 
-function layFlat(scene) {
+function fillSlices(scene) {
   // In 2D, there is always a slice to look at
   if (scene.view === '2d' && !scene.cut.channel) {
     scene.cut.channel = Object.keys(info.spaces[scene.space].slices)[0]
   }
+  // And one that is a layer is always across something
+  scene.layers.filter(l => l.type === 'slice' && !l.channel).forEach(l => {
+    [l.channel] = Object.keys(info.spaces[scene.space].cuts)
+  })
   return scene
 }
 
@@ -723,7 +787,14 @@ function build() {
       }
       state.cut.at = null
       state.plane.x = state.plane.y = null
-      layFlat(state)
+      state.layers.filter(l => l.type === 'slice').forEach(l => {
+        l.at = null
+        if (!(l.channel in info.spaces[state.space].cuts)) {
+          l.channel = ''
+        }
+      })
+      fillSlices(state)
+      buildLayers()
       buildCut()
     } else if (name === 'view') {
       // What was shown of one is not what is shown of the other
@@ -733,7 +804,7 @@ function build() {
         state.cut.channel = ''
         state.cut.at = null
       }
-      layFlat(state)
+      fillSlices(state)
       build()
       $('basics').querySelector('select')
         .focus()
@@ -780,11 +851,17 @@ async function refresh({animate = true, dragging = false} = {}) {
     if (id !== latest) {
       return
     }
-    // The camera and the cut can be moved while waiting
+    // The camera, the cut, and slices can be moved while waiting
     ready.scene.camera = {...state.camera}
     ready.scene.cut = {...state.cut, at: state.cut.through || state.cut.at === null ? ready.at : state.cut.at}
     ready.scene.plane = structuredClone(state.plane)
+    state.layers.forEach((layer, i) => {
+      if (ready.plots[i].slice && !layer.through) {
+        ready.plots[i].slice.at = layer.at
+      }
+    })
     renderer.update(ready)
+    sliders.forEach(follow => follow())
     results = ready.plots
     showReports()
     looking++
@@ -823,7 +900,7 @@ function complete(scene) {
   if (unknown || !(!('space' in scene) || scene.space in info.spaces)) {
     throw new Error('That scene has a layer or a space that does not exist')
   }
-  return layFlat({
+  return fillSlices({
     ...fill(scene, info.fields),
     camera: fill(scene.camera, info.camera),
     cut: fill(scene.cut, info.cut),
@@ -1207,6 +1284,7 @@ function setup() {
     if (type) {
       const fields = Object.entries(info.layers[type]).map(([n, f]) => [n, structuredClone(f.default)])
       state.layers.push({type, visible: true, ...Object.fromEntries(fields)})
+      fillSlices(state)
       buildLayers()
       refresh()
     }

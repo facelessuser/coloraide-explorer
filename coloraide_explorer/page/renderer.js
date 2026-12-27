@@ -198,7 +198,7 @@ const PICTURE = {
 const TETRAHEDRA = [[0, 1, 3, 7], [0, 3, 2, 7], [0, 2, 6, 7], [0, 6, 4, 7], [0, 4, 5, 7], [0, 5, 1, 7]]
 
 // Whether a gamut is filled in where it is cut
-export const faced = ({style, face}) => style === 'solid' || (style === 'wire' && face)
+export const faced = ({type, style, face}) => type === 'slice' || style === 'solid' || (style === 'wire' && face)
 
 export class Renderer {
   constructor(under, canvas, over) {
@@ -227,6 +227,7 @@ export class Renderer {
     this.shift = [0, 0]
     this.topologies = new Map()
     this.solids = []
+    this.slices = []
     this.lines = []
     this.scene = null
     this.fit = null
@@ -415,7 +416,7 @@ export class Renderer {
     // Take on a scene. Models are given in the same order as the layers, with nothing for those that have none. Keys, one
     // for each layer, tell which layers are the same as before, and if animated, those move from where they were.
 
-    const before = {solids: this.solids, lines: this.lines, marks: this.markSets, target: this.target}
+    const before = {solids: this.solids, slices: this.slices, lines: this.lines, marks: this.markSets, target: this.target}
     const t = this.progress()
     this.scene = scene
     this.layout = layout
@@ -428,12 +429,15 @@ export class Renderer {
 
     const topology = this.topology(detail, layout.shell)
     const shown = scene.layers
-      .map((layer, i) => ({layer, model: models[i], tint: plots[i].tint, thick: plots[i].thickness, key: keys[i]}))
+      .map((layer, i) => {
+        const {tint, thickness: thick, slice: at} = plots[i]
+        return {layer, model: models[i], tint, thick, key: keys[i], at}
+      })
       .filter(s => s.model)
     const points = plots.flatMap(p => [...p.marks.map(m => m.point), ...p.lines.flatMap(l => l.points)])
     this.fit = this.measure(shown.map(s => s.model), topology, points)
 
-    const solids = shown.map(({layer, model, tint, thick, key}) => {
+    const shapes = shown.map(({layer, model, tint, thick, key, at}) => {
       const position = this.pose(model.position)
       const volume = this.volume(position, topology.faces)
       return {
@@ -441,6 +445,7 @@ export class Renderer {
         tint,
         thick,
         key,
+        at,
         position,
         volume,
         topology,
@@ -450,6 +455,9 @@ export class Renderer {
         size: Math.abs(volume)
       }
     })
+    // A slice is all that is shown of what it is cut out of
+    const solids = shapes.filter(s => !s.at)
+    const slices = shapes.filter(s => s.at)
     const lines = plots.flatMap((p, i) => p.lines.map((l, n) => {
       const at = l.points.map(q => this.toScene(q))
       const data = []
@@ -471,7 +479,15 @@ export class Renderer {
     }
     this.moving = [...solids, ...lines, ...marks, this.target].some(m => m.was)
 
+    // Just like a cut, a slice isn't there until what it belongs to is where it should be
+    const known = [...before.slices, ...before.solids]
+    for (const s of slices) {
+      const found = this.moving && known.find(o => same(o.position, s.position))
+      s.waits = this.moving && (!found || Boolean(found.was || found.waits))
+    }
+
     before.solids.forEach(s => ['mesh', 'wire', 'cap', 'contour'].forEach(n => this.release(s[n])))
+    before.slices.forEach(s => ['cap', 'contour'].forEach(n => this.release(s[n])))
     before.lines.forEach(l => this.release(l.buffer))
     for (const s of solids) {
       const {was} = s
@@ -483,11 +499,19 @@ export class Renderer {
       s.capData = null
       s.cutKey = ''
     }
+    for (const s of slices) {
+      s.cap = this.buffer('solid')
+      s.contour = this.buffer('line')
+      s.capData = null
+      this.open(s, this.plane(s.at))
+      s.center = this.center(s.capData)
+    }
     lines.forEach(l => { l.buffer = this.buffer('line', l.data, l.was) })
     const join = get => new Float32Array(marks.flatMap(m => [...get(m)]))
     this.upload(this.marks, join(m => m.data), marks.some(m => m.was) ? join(m => m.was || m.data) : null)
 
     this.solids = solids
+    this.slices = slices.sort((a, b) => b.size - a.size)
     this.lines = lines
     this.markSets = marks
     // The largest is first
@@ -575,6 +599,7 @@ export class Renderer {
         this.still(s.mesh)
         this.still(s.wire)
       })
+      this.slices.forEach(s => { s.waits = false })
       this.lines.forEach(l => {
         l.was = null
         this.still(l.buffer)
@@ -735,10 +760,9 @@ export class Renderer {
 
   // ---- Cutting ----
 
-  plane() {
+  plane({channel, at, flip} = this.scene.cut) {
     // Everything on the positive side of the plane is removed
 
-    const {channel, at, flip} = this.scene.cut
     if (!channel) {
       return null
     }
@@ -758,14 +782,34 @@ export class Renderer {
     }
     const n = [0, 0, 0]
     n[d] = side
-    return [...n, this.along(this.level(d), d) * side]
+    return [...n, this.along(this.level(d, at), d) * side]
   }
 
-  level(d) {
+  level(d, at = this.scene.cut.at) {
     // Where a cut across a channel is, staying slightly inside so there is always something left
-    const {fit, scene: {cut: {at}}} = this
+    const {fit} = this
     const [lo, hi] = [fit.lo[d], fit.hi[d]]
     return clamp(at === null ? fit.mid[d] : at, lo + (hi - lo) * 0.002, hi - (hi - lo) * 0.002)
+  }
+
+  slide(key, at) {
+    // Move a slice, without having to get everything again
+    const slice = this.slices.find(s => s.key === key)
+    if (slice) {
+      slice.at = {...slice.at, at}
+      this.open(slice, this.plane(slice.at))
+      slice.center = this.center(slice.capData)
+    }
+  }
+
+  center(cap) {
+    // Get the middle of what fills in a cut
+    const sum = [0, 0, 0]
+    const count = (cap?.length || 0) / 6
+    for (let i = 0; i < count; i++) {
+      AXES.forEach(d => { sum[d] += cap[i * 6 + d] / count })
+    }
+    return sum
   }
 
   open(solid, cut) {
@@ -1272,7 +1316,7 @@ export class Renderer {
 
     paint(this.floor, {line: 1, alpha: 0.35, tint: ink, clip: false})
     opaque.forEach(s => paint(s.mesh, {elements: s.topology, shade, tint: tint(s)}))
-    clouds.forEach(s => paint(s.mesh, {mode: gl.POINTS, size: 2.6, tint: tint(s)}))
+    clouds.filter(s => s.layer.opacity === 1).forEach(s => paint(s.mesh, {mode: gl.POINTS, size: 2.6, tint: tint(s)}))
 
     if (cut) {
       const key = cut.join()
@@ -1298,6 +1342,8 @@ export class Renderer {
       )
     }
 
+    this.drawSlices(paint, tint, ink)
+
     // What is plotted can be seen through solids, but only faintly
     gl.enable(gl.STENCIL_TEST)
     gl.stencilOp(gl.KEEP, gl.KEEP, gl.INCR)
@@ -1311,6 +1357,7 @@ export class Renderer {
     paint(this.marks, {mode: gl.POINTS, hidden: true, alpha: 0.45})
     this.lines.forEach(l => paint(l.buffer, {line: l.width * l.thick, round: 1, clip: false, tint: own(l)}))
     paint(this.marks, {mode: gl.POINTS})
+    this.drawClouds(clouds.filter(s => s.layer.opacity > 0 && s.layer.opacity < 1).reverse(), paint, tint)
 
     // Draw what is seen through from back to front
     gl.enable(gl.CULL_FACE)
@@ -1330,6 +1377,43 @@ export class Renderer {
     }
     gl.bindVertexArray(null)
     gl.depthMask(true)
+  }
+
+  drawClouds(clouds, paint, tint) {
+    // Draw points that can be seen through, with the smallest cloud first
+
+    const {gl} = this
+    for (const s of clouds) {
+      // There are so many points that all of them together would still be solid, so only have those in front
+      const look = {mode: gl.POINTS, size: 2.6, tint: tint(s), alpha: s.layer.opacity}
+      gl.colorMask(false, false, false, false)
+      paint(s.mesh, {...look, write: true})
+      gl.colorMask(true, true, true, true)
+      // Several can be in the same place
+      gl.clear(gl.STENCIL_BUFFER_BIT)
+      gl.enable(gl.STENCIL_TEST)
+      paint(s.mesh, look)
+      gl.disable(gl.STENCIL_TEST)
+    }
+  }
+
+  drawSlices(paint, tint, ink) {
+    // Draw what is inside of everything else, which the cut of the scene has nothing to do with
+
+    const {gl, view: {back}} = this
+    const shown = this.slices.filter(s => !s.waits)
+    const depth = s => dot(back, s.center)
+    // Those that can be seen through are last, from back to front
+    const clear = shown.filter(s => s.layer.opacity < 1).sort((a, b) => depth(a) - depth(b))
+    gl.enable(gl.POLYGON_OFFSET_FILL)
+    for (const s of [...shown.filter(o => o.layer.opacity === 1), ...clear]) {
+      // Several can be in the same place, and so can the cut, so have the smallest on top
+      const i = this.solids.length + this.slices.indexOf(s)
+      gl.polygonOffset(-i, -i * 2)
+      paint(s.cap, {clip: false, tint: tint(s), alpha: s.layer.opacity, write: true})
+    }
+    gl.disable(gl.POLYGON_OFFSET_FILL)
+    shown.forEach(s => paint(s.contour, {line: 1.5 * s.thick, clip: false, tint: ink}))
   }
 
   paint(target, {
@@ -1488,6 +1572,15 @@ export class Renderer {
         if (best !== last) {
           from = s.capData
         }
+      }
+    }
+    for (const {layer, capData, waits} of this.slices) {
+      const last = best
+      for (let i = 0; !waits && layer.opacity === 1 && i < (capData?.length || 0); i += 18) {
+        test(capData, 6, i, i + 6, i + 12, false)
+      }
+      if (best !== last) {
+        from = capData
       }
     }
     if (!best) {

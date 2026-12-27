@@ -40,7 +40,17 @@ SCENES = {
     'cut-face': {
         'space': 'oklab', 'layers': [{**GAMUT, 'style': 'wire', 'face': True}], 'cut': {'channel': 'l', 'at': 0.6}
     },
+    'inside': {'space': 'oklab', 'layers': [
+        {**GAMUT, 'style': 'wire'}, {'type': 'slice', 'at': 0.6}, {'type': 'slice', 'through': 'oklab(0.3 0 0)'}
+    ]},
+    'inside-one': {'space': 'oklab', 'layers': [{**GAMUT, 'style': 'wire'}, {'type': 'slice', 'at': 0.6}]},
+    # A cut that leaves almost nothing
+    'inside-cut': {
+        'space': 'oklab', 'layers': [GAMUT, {'type': 'slice', 'at': 0.6}], 'cut': {'channel': 'l', 'at': 0.05}
+    },
+    'whole-wire': {'space': 'oklab', 'layers': [{**GAMUT, 'style': 'wire'}]},
     'cloud': {'layers': [{'type': 'gamut', 'style': 'cloud'}]},
+    'cloud-clear': {'layers': [{'type': 'gamut', 'style': 'cloud', 'opacity': 0.1}]},
     'slice': SLICE,
     'slice-filter': {**SLICE, 'filter': {'name': 'grayscale'}},
     'narrow': {**XYB, 'proportions': 'fit'},
@@ -126,6 +136,14 @@ class TestRender(unittest.TestCase):
 
         self.assertGreater(self.share('cut-face', self.vivid), self.share('cut-wire', self.vivid) * 2)
 
+    def test_inside(self):
+        """Test that slices can be inside of something whole, and that the cut of the scene leaves them alone."""
+
+        whole, one, several = (self.share(n, self.vivid) for n in ('whole-wire', 'inside-one', 'inside'))
+        self.assertGreater(one, whole * 1.5)
+        self.assertGreater(several, one * 1.05)
+        self.assertGreater(self.share('inside-cut', self.vivid), 0.03)
+
     def test_solid(self):
         """Test that a gamut has all kinds of colors, and that there are none without it."""
 
@@ -134,6 +152,12 @@ class TestRender(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertGreater(self.share(name, self.vivid), 0.03)
         self.assertGreater(self.share('cloud', self.vivid), 0.01)
+
+    def test_cloud(self):
+        """Test that clouds can be seen through, which leaves little of their color."""
+
+        self.assertLess(self.share('cloud-clear', self.vivid), self.share('cloud', self.vivid) * 0.2)
+        self.assertGreater(self.share('cloud-clear', lambda *rgb: max(rgb) - min(rgb) > 8), 0.01)
 
     def test_slice(self):
         """Test that the colors of a slice are as light as they should be."""

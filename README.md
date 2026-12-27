@@ -123,9 +123,12 @@ A scene is JSON, and anything that is left out gets a default. The window shows 
   ray is aimed. Everything is recorded while ColorAide maps the color, so `rays`, `pspace`, and `adaptive` work in `options`.
 - `path`, on `gamut-map`, goes on from where ray tracing ends up until there is no chroma left, which shows the lightness
   that `adaptive` aims for. Other methods, and colors that need no rays, only have a line to where they end up.
-- `within`, on `gamut`, brings a solid into another gamut, in 3D and 2D. Only what is outside of it moves.
+- `within`, on `gamut` and `slice`, brings a solid into another gamut, in 3D and 2D. Only what is outside of it moves.
 - `face`, on a `gamut` that is a `wire`, fills in where it is cut in 3D, like that of a `solid`. Without it, there is only an
   outline.
+- `slice` is a layer that shows a gamut only where it is cut, in 3D. It is not affected by the `cut` of the scene, and there
+  can be several, so it can be inside of a `gamut` that is still whole, but is a `wire` or has a low `opacity`. `channel` is
+  what it is cut along, which is what goes up if left out, and `at` or `through` is where, just like those of a `cut`.
 - `delta-e` draws lines through everything that is just as different from a color, according to `method`. See
   [below](#equal-differences).
 - `options`, on the layers that have it, is passed on to ColorAide as is.
@@ -133,7 +136,7 @@ A scene is JSON, and anything that is left out gets a default. The window shows 
   on top of that of the scene, which can also be set in `defaults.json`. Marks and grids don't change.
 - `stroke`, on layers with lines, is a color for all of them. Otherwise, paths have their own colors in 3D, and lines that
   only connect things have the color of the text. The colors of rays, from `trace`, stay as they are.
-- `stroke`, and the `color` of `gamut` and `delta-e`, can be different for each `theme`, such as
+- `stroke`, and the `color` of `gamut`, `slice`, and `delta-e`, can be different for each `theme`, such as
   `{"dark": "#a0a0a0", "light": "#606060"}`. A theme that is left out looks as if there was no color. This way, the same
   scene can be drawn for both, using `--theme both`. In the window, turn on "Per theme".
 - `casing` is a thin border around lines that keeps them apart from what is behind them. Set it to `true` on a layer, or on

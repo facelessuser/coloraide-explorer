@@ -310,12 +310,28 @@ class TestPlot(util.Case):
                     p = result['plots'][0]
                     curves = result['chart'] and result['chart']['curves']
                     drawn = bool(p['marks'] or p['lines'] or p['regions'] or curves)
-                    if name == 'gamut' and view in ('3d', '2d'):
+                    if (name == 'gamut' and view in ('3d', '2d')) or (name == 'slice' and view == '3d'):
                         # Solids are sampled separately
                         self.assertEqual(p['report'], [])
                     else:
                         self.assertEqual(drawn, view in scene.VIEWS.get(name, [view]))
                         self.assertTrue(drawn or p['report'])
+
+    def test_slice(self):
+        """Test that slices know where they are."""
+
+        def find(space='oklch', **options):
+            return self.plot({'type': 'slice', **options}, space=space)['plots'][0]['slice']
+
+        self.assertEqual(find(), {'channel': 'l', 'at': None})
+        self.assertEqual(find(channel='h', at=30), {'channel': 'h', 'at': 30})
+        self.assertEqual(find('srgb'), {'channel': 'b', 'at': None})
+        # A color is more specific than a position
+        color = Color('orange').convert('oklch')
+        for channel in ('l', 'h'):
+            with self.subTest(channel=channel):
+                self.assertAlmostEqual(find(channel=channel, at=0, through='orange')['at'], color[channel])
+        self.fails("Layer 1 (slice): oklch cannot be cut along 'c'", {'layers': [{'type': 'slice', 'channel': 'c'}]})
 
     def test_every_space(self):
         """Test that things can be placed in every space."""

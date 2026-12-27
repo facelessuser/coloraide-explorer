@@ -77,6 +77,15 @@ LAYERS: dict[str, dict[str, Any]] = {
         'lightness': ('numbers', []),
         'luminance': ('numbers', []),
     },
+    'slice': {
+        'gamut': ('choice', 'srgb', 'gamuts'),
+        'channel': ('text', ''),
+        'at': ('number?', None),
+        'through': ('text', ''),
+        'opacity': ('unit', 1),
+        'color': ('shade', ''),
+        'within': ('choice', '', 'limits'),
+    },
     'colors': {
         'colors': ('colors', ['red', 'lime', 'blue']),
         'connect': ('bool', False),
@@ -190,13 +199,17 @@ STROKED = (
 for _name, _fields in LAYERS.items():
     if _name != 'white-points':
         _fields['thickness'] = ('times', 1)
-        _fields['casing'] = ('bool', False)
+        # Slices are only in 3D, where there are no borders
+        if _name != 'slice':
+            _fields['casing'] = ('bool', False)
     if _name in STROKED:
         _fields['stroke'] = ('shade', '')
 # What only makes sense in some views
 SOLID = ['3d', '2d', 'cie']
 VIEWS = {
     **dict.fromkeys(('gamut', 'colors', 'mix', 'average', 'harmony', 'gamut-map'), SOLID),
+    # In 2D, a slice is all there is
+    'slice': ['3d'],
     'interpolate': [*SOLID, 'channels'],
     'interpolate.labels': SOLID,
     'interpolate.stroke': SOLID,
@@ -215,7 +228,7 @@ VIEWS = {
     'gamut.lightness': ['cie'],
     'gamut.luminance': ['cie'],
     # In 3D, and where lines have no color of their own, there is no need for a border
-    **{f'{name}.casing': ['2d', 'cie'] for name in LAYERS},
+    **{f'{name}.casing': ['2d', 'cie'] for name in LAYERS if 'casing' in LAYERS[name]},
     'gamut.casing': ['cie'],
     'reflectance.casing': ['reflectance']
 }
@@ -454,7 +467,16 @@ def normalize(scene):
             raise SceneError(f"Layer {i}: 'type' cannot be {kind!r}, only: {', '.join(LAYERS)}")
         fields = {'visible': ('bool', True), **LAYERS[kind]}
         given = {k: v for k, v in layer.items() if k != 'type'}
-        result['layers'].append({'type': kind, **check(f'Layer {i} ({kind})', given, fields)})
+        checked = check(f'Layer {i} ({kind})', given, fields)
+        if kind == 'slice':
+            cuts = SPACES[result['space']]['cuts']
+            # The first is across what goes up, such as lightness
+            checked['channel'] = channel = checked['channel'] or next(iter(cuts))
+            if channel not in cuts:
+                raise SceneError(
+                    f"Layer {i} (slice): {result['space']} cannot be cut along '{channel}', only: {', '.join(cuts)}"
+                )
+        result['layers'].append({'type': kind, **checked})
     return result
 
 
@@ -549,10 +571,14 @@ def locate(scene):
         layers = [la for la in scene['layers'] if la['visible'] and la['type'] == 'delta-e']
         # Those that are not a color are reported by their layer
         through = next((c for la in layers for c in la['colors'] if Color.match(c.strip(), fullmatch=True)), '')
-    if not channel or not through:
-        return None
-    lay = SPACES[scene['space']]
-    position = place(parse(through), scene['space'])
+    return reach(channel, through, scene['space']) if channel and through else None
+
+
+def reach(channel, through, space):
+    """Get where a cut along a channel goes through a color."""
+
+    lay = SPACES[space]
+    position = place(parse(through), space)
     axis = lay['slices'][channel]
     if axis < 0:
         return (math.atan2(position[1], position[0]) % math.tau) / math.tau * lay['turn']
@@ -771,6 +797,19 @@ def plot_gamut(layer, scene):
                 'opacity': layer['opacity']
             } for lightness, label in levels or [(None, '')]
         ]
+    }
+
+
+def plot_slice(layer, scene):
+    """Slices are cut out of a gamut that is sampled separately, all that is needed is where, and their color."""
+
+    through = layer['through']
+    return {
+        'tint': shade(layer, 'color', scene),
+        'slice': {
+            'channel': layer['channel'],
+            'at': reach(layer['channel'], through, scene['space']) if through else layer['at']
+        }
     }
 
 
@@ -1614,6 +1653,7 @@ def plot_dominant_wavelength(layer, scene):
 
 PLOTS = {
     'gamut': plot_gamut,
+    'slice': plot_slice,
     'colors': plot_colors,
     'interpolate': plot_interpolate,
     'mix': plot_mix,
