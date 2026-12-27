@@ -7,8 +7,8 @@ These layers are only for [charts](../scenes/charts.md).
 `reflectance` shows how much light a color reflects at every wavelength, which is what `spectral` mixing uses. It is shown with
 the `view` [`reflectance`](../scenes/charts.md#reflectance).
 
-![Mixing blue and yellow](../images/reflectance-chart.png#only-dark)
-![Mixing blue and yellow](../images/reflectance-chart-light.png#only-light)
+![Mixing blue and yellow](../images/diagrams/reflectance-chart.png#only-dark)
+![Mixing blue and yellow](../images/diagrams/reflectance-chart-light.png#only-light)
 
 ```json
 --8<-- "reflectance-chart.json"
@@ -28,8 +28,8 @@ only be exact for colors that are in sRGB.
 
 `easing` shows how far along something is over time. It is shown with the `view` [`easing`](../scenes/charts.md#easing).
 
-![Two easings and their handles](../images/easing-chart.png#only-dark)
-![Two easings and their handles](../images/easing-chart-light.png#only-light)
+![Two easings and their handles](../images/diagrams/easing-chart.png#only-dark)
+![Two easings and their handles](../images/diagrams/easing-chart-light.png#only-light)
 
 ```json
 --8<-- "easing-chart.json"

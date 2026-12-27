@@ -72,20 +72,27 @@ $ hatch run docs:spellcheck
 
 ### Diagrams
 
-Each diagram in the documentation is described by a scene in `docs/scenes`, and the image in `docs/src/markdown/images` has
-the same name as its scene. A second image, which ends with `-light`, is shown when the documentation uses its light theme.
-Run these from the root of the project to create all of them again:
+Each diagram in the documentation is described by a scene in `docs/scenes`. The images are not kept in the repository, but
+are drawn in `docs/src/markdown/images/diagrams` when the documentation is built, and have the same name as their scene. A
+second image, which ends with `-light`, is shown when the documentation uses its light theme. This needs one of the
+[browsers](../cli.md#browsers) that `render` uses.
+
+`docs:serve` draws images that are missing, or that are older than their scene, as small drafts. Pull requests use drafts
+as well, while the published documentation always has all images drawn in full quality. To see what they will look like, or
+to draw them again after changing how something is drawn:
 
 ```console
-$ python3 -m coloraide_explorer render --all --scenes docs/scenes -o docs/src/markdown/images --theme dark
-$ python3 -m coloraide_explorer render --all --scenes docs/scenes -o docs/src/markdown/images --theme light --suffix=-light
+$ hatch run docs:diagrams
 ```
+
+Add `--draft` to draw all of them as drafts, and `--changed` to only draw those that are missing or older than their
+scene.
 
 In a page, add both images right after each other. The scene can be shown without repeating it:
 
 ````
-![Oklab](../images/gamut-3d.png#only-dark)
-![Oklab](../images/gamut-3d-light.png#only-light)
+![Oklab](../images/diagrams/gamut-3d.png#only-dark)
+![Oklab](../images/diagrams/gamut-3d-light.png#only-light)
 
 ```json
 ;--8<-- "gamut-3d.json"

@@ -69,7 +69,7 @@ class TestDocs(unittest.TestCase):
                 self.assertEqual(tables(f'scenes/{page}.md')[heading], self.defaults(fields))
 
     def test_diagrams(self):
-        """Test that every diagram has a scene that works, images for both themes, and a place where it is shown."""
+        """Test that every diagram has a scene that works, and a place where it is shown in both themes."""
 
         text = '\n'.join(p.read_text('utf-8') for p in PAGES.rglob('*.md'))
         for path in (DOCS / 'scenes').glob('*.json'):
@@ -77,5 +77,4 @@ class TestDocs(unittest.TestCase):
                 result = scene.plot(scene.normalize(json.loads(path.read_text('utf-8'))))
                 self.assertFalse([p['error'] for p in result['plots'] if 'error' in p])
                 for name in (path.stem, f'{path.stem}-light'):
-                    self.assertTrue((PAGES / 'images' / f'{name}.png').exists())
-                    self.assertIn(f'images/{name}.png', text)
+                    self.assertIn(f'images/diagrams/{name}.png', text)

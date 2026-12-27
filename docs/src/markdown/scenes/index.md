@@ -7,8 +7,8 @@ are short:
 --8<-- "gamut-3d.json"
 ```
 
-![sRGB in Oklab](../images/gamut-3d.png#only-dark)
-![sRGB in Oklab](../images/gamut-3d-light.png#only-light)
+![sRGB in Oklab](../images/diagrams/gamut-3d.png#only-dark)
+![sRGB in Oklab](../images/diagrams/gamut-3d-light.png#only-light)
 
 
 At the top level is what is the same for all of the scene, and `layers` is a list of what to draw, see

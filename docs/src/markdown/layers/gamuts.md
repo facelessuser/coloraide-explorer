@@ -4,8 +4,8 @@
 
 `gamut` shows all the colors of a gamut.
 
-![Three gamuts, each with a different style](../images/cut-3d.png#only-dark)
-![Three gamuts, each with a different style](../images/cut-3d-light.png#only-light)
+![Three gamuts, each with a different style](../images/diagrams/cut-3d.png#only-dark)
+![Three gamuts, each with a different style](../images/diagrams/cut-3d-light.png#only-light)
 
 
 ```json
@@ -33,8 +33,8 @@ Besides those of RGB spaces, there are `pointer-gamut`, `macadam-limits`, and `v
 `slice` shows a gamut only where it is cut. It is not affected by the `cut` of the scene, and there can be several, so it can
 be inside of a `gamut` that is still whole, but is a `wire` or has a low `opacity`.
 
-![Two slices of sRGB inside of Display P3](../images/slices-3d.png#only-dark)
-![Two slices of sRGB inside of Display P3](../images/slices-3d-light.png#only-light)
+![Two slices of sRGB inside of Display P3](../images/diagrams/slices-3d.png#only-dark)
+![Two slices of sRGB inside of Display P3](../images/diagrams/slices-3d-light.png#only-light)
 
 ```json
 --8<-- "slices-3d.json"

@@ -28,8 +28,8 @@ Field    | Default          | Description
 
 `black-body` is the color of something that glows as it gets hotter.
 
-![Black body curve with isotherms, and the temperatures of two colors](../images/temperature-cie.png#only-dark)
-![Black body curve with isotherms, and the temperatures of two colors](../images/temperature-cie-light.png#only-light)
+![Black body curve with isotherms, and the temperatures of two colors](../images/diagrams/temperature-cie.png#only-dark)
+![Black body curve with isotherms, and the temperatures of two colors](../images/diagrams/temperature-cie-light.png#only-light)
 
 ```json
 --8<-- "temperature-cie.json"
@@ -59,8 +59,8 @@ Field          | Default            | Description
 
 `dominant-wavelength` draws a line through a color and a white point, to both sides of the diagram.
 
-![The dominant wavelengths of cyan and orange](../images/dominant-cie.png#only-dark)
-![The dominant wavelengths of cyan and orange](../images/dominant-cie-light.png#only-light)
+![The dominant wavelengths of cyan and orange](../images/diagrams/dominant-cie.png#only-dark)
+![The dominant wavelengths of cyan and orange](../images/diagrams/dominant-cie-light.png#only-light)
 
 ```json
 --8<-- "dominant-cie.json"

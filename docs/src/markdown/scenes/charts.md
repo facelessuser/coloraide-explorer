@@ -11,8 +11,8 @@ could be seen otherwise.
 `channels` shows what every channel of `space` does along [`interpolate`](../layers/colors.md#interpolate) layers, each
 channel with a scale of its own. That doesn't have to be the space they interpolate in.
 
-![What the channels of Oklab do with two interpolation methods](../images/channels-chart.png#only-dark)
-![What the channels of Oklab do with two interpolation methods](../images/channels-chart-light.png#only-light)
+![What the channels of Oklab do with two interpolation methods](../images/diagrams/channels-chart.png#only-dark)
+![What the channels of Oklab do with two interpolation methods](../images/diagrams/channels-chart-light.png#only-light)
 
 ```json
 --8<-- "channels-chart.json"
@@ -32,8 +32,8 @@ channel with a scale of its own. That doesn't have to be the space they interpol
 `mapping` shows what gamut mapping does to a whole row of colors, for [`gamut-sweep`](../layers/mapping.md#gamut-sweep)
 layers.
 
-![How three methods change every hue](../images/mapping-chart.png#only-dark)
-![How three methods change every hue](../images/mapping-chart-light.png#only-light)
+![How three methods change every hue](../images/diagrams/mapping-chart.png#only-dark)
+![How three methods change every hue](../images/diagrams/mapping-chart-light.png#only-light)
 
 ```json
 --8<-- "mapping-chart.json"
@@ -51,8 +51,8 @@ layers.
 
 `reflectance` shows the curves that `spectral` mixing uses, for [`reflectance`](../layers/curves.md#reflectance) layers.
 
-![Mixing blue and yellow](../images/reflectance-chart.png#only-dark)
-![Mixing blue and yellow](../images/reflectance-chart-light.png#only-light)
+![Mixing blue and yellow](../images/diagrams/reflectance-chart.png#only-dark)
+![Mixing blue and yellow](../images/diagrams/reflectance-chart-light.png#only-light)
 
 ```json
 --8<-- "reflectance-chart.json"
@@ -63,8 +63,8 @@ layers.
 
 `easing` shows [`easing`](../layers/curves.md#easing) layers: how far along something is over time, both on the same scale.
 
-![Two easings and their handles](../images/easing-chart.png#only-dark)
-![Two easings and their handles](../images/easing-chart-light.png#only-light)
+![Two easings and their handles](../images/diagrams/easing-chart.png#only-dark)
+![Two easings and their handles](../images/diagrams/easing-chart-light.png#only-light)
 
 ```json
 --8<-- "easing-chart.json"

@@ -3,8 +3,8 @@
 `filter` applies one of ColorAide's filters to the colors of a scene, in every view. `protan`, `deutan`, and `tritan` show
 what someone with that color vision deficiency sees.
 
-![A color wheel as seen with deuteranopia](../images/filter-deutan.png#only-dark)
-![A color wheel as seen with deuteranopia](../images/filter-deutan-light.png#only-light)
+![A color wheel as seen with deuteranopia](../images/diagrams/filter-deutan.png#only-dark)
+![A color wheel as seen with deuteranopia](../images/diagrams/filter-deutan-light.png#only-light)
 
 ```json
 --8<-- "filter-deutan.json"
