@@ -133,9 +133,9 @@ class TestServer(util.FolderCase):
 
         def stop():
             self.server.shutdown()
-            self.server.server_close()
-            # A folder that a process is in cannot be removed on Windows
+            # Windows cannot remove a folder that a process is in, and closing the server doesn't wait for those
             self.server.models.pool.shutdown()
+            self.server.server_close()
             thread.join()
 
         self.addCleanup(stop)
