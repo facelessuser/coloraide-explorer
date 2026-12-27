@@ -71,7 +71,7 @@ LAYERS: dict[str, dict[str, Any]] = {
         'gamut': ('choice', 'srgb', 'gamuts'),
         'style': ('choice', 'solid', 'styles'),
         'opacity': ('unit', 1),
-        'color': ('text', ''),
+        'color': ('shade', ''),
         'within': ('choice', '', 'limits'),
         'lightness': ('numbers', []),
         'luminance': ('numbers', []),
@@ -141,7 +141,7 @@ LAYERS: dict[str, dict[str, Any]] = {
         'colors': ('colors', ['#5080c0']),
         'method': ('choice', '2000', 'differences'),
         'distances': ('numbers', [5, 10, 20]),
-        'color': ('text', ''),
+        'color': ('shade', ''),
         'options': ('options', {}),
         'labels': ('bool', True),
     },
@@ -191,7 +191,7 @@ for _name, _fields in LAYERS.items():
         _fields['thickness'] = ('times', 1)
         _fields['casing'] = ('bool', False)
     if _name in STROKED:
-        _fields['stroke'] = ('text', '')
+        _fields['stroke'] = ('shade', '')
 # What only makes sense in some views
 SOLID = ['3d', '2d', 'cie']
 VIEWS = {
@@ -337,6 +337,13 @@ def is_number(value):
 
 KINDS = {
     'text': (lambda v: isinstance(v, str), 'text'),
+    # What things are drawn in, which isn't what is being looked at, and may have to differ to stand out
+    'shade': (
+        lambda v: isinstance(v, str) or (
+            isinstance(v, dict) and all(k in CHOICES['themes'] and isinstance(c, str) for k, c in v.items())
+        ),
+        'a color, or an object with a color for `dark` and `light`'
+    ),
     'easing': (lambda v: isinstance(v, str), 'the name of an easing'),
     'bool': (lambda v: isinstance(v, bool), 'true or false'),
     'number': (is_number, 'a number'),
@@ -719,10 +726,21 @@ def line(colors, scene, width=2, plain=False):
     return {'points': [point(c, scene) for c in colors], 'width': width, 'plain': plain}
 
 
+def shade(layer, name, scene):
+    """Get the color to draw something in, if it was given one for the theme."""
+
+    given = layer.get(name, '')
+    if isinstance(given, str):
+        given = {scene['theme']: given}
+    # Don't wait for the other theme to find out that something is wrong with its color
+    colors = {theme: tell(parse(text), scene) for theme, text in given.items() if text}
+    return colors.get(scene['theme'])
+
+
 def plot_gamut(layer, scene):
     """Solids are sampled separately, all that is needed is their color, if they were given one."""
 
-    tint = tell(parse(layer['color']), scene) if layer['color'] else None
+    tint = shade(layer, 'color', scene)
     if scene['view'] != 'cie':
         return {'tint': tint}
     diagram = scene['diagram']
@@ -1445,8 +1463,8 @@ def plot_delta_e(layer, scene):
                 # On top, which is where there is the most room between them
                 top = max((p for points in places for p in points), key=lambda p: height(p, scene))
                 labels.append({'text': f'{distance:g}', 'point': top})
-    if layer['color']:
-        parse(layer['color'])
+    # It is only used once all layers are known, but has to be a color
+    shade(layer, 'color', scene)
     keys = [{'label': f'ΔE {method}', 'color': None}] if layer['labels'] else []
     return {'marks': marks, 'lines': lines, 'labels': labels, 'report': report, 'keys': keys}
 
@@ -1641,7 +1659,7 @@ def plot(scene):
             plots.append(tidy({'report': [{'text': text}]}))
             continue
         try:
-            stroke = tell(parse(layer['stroke']), scene) if layer.get('stroke') else None
+            stroke = shade(layer, 'stroke', scene)
             result = tidy(PLOTS[layer['type']](layer, scene))
             if stroke:
                 for entry in result['lines']:
@@ -1689,7 +1707,9 @@ def tell_methods(scene, plots, colors):
 
     drawn = [(layer, p) for layer, p in zip(scene['layers'], plots) if layer['type'] == 'delta-e' and p['lines']]
     for layer, p in drawn:
-        color = tell(parse(layer['color'] or next(colors)), scene) if layer['color'] or len(drawn) > 1 else None
+        color = shade(layer, 'color', scene)
+        if color is None and len(drawn) > 1:
+            color = tell(parse(next(colors)), scene)
         for entry in p['lines']:
             entry['tint'] = color
         for key in p['keys']:

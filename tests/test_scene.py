@@ -525,6 +525,43 @@ class TestPlot(util.Case):
         self.assertIn('nope', plots[0]['error'])
         self.assertNotIn('error', plots[1])
 
+    def test_shade(self):
+        """Test giving things a color for every theme."""
+
+        def look(layer, theme, **options):
+            result = self.plot(layer, theme=theme, **options)['plots'][0]
+            self.assertNotIn('error', result)
+            return result['tint'] if layer['type'] == 'gamut' else result['lines'][0].get('tint')
+
+        for layer, name, options in (
+            ({'type': 'interpolate'}, 'stroke', {}),
+            ({'type': 'gamut'}, 'color', {}),
+            ({'type': 'delta-e'}, 'color', {'view': '2d', 'space': 'lab-d65', 'cut': {'channel': 'l'}})
+        ):
+            with self.subTest(layer=layer['type']):
+                plain = {t: look(layer, t, **options) for t in ('dark', 'light')}
+                red, blue = (look({**layer, name: c}, 'dark', **options) for c in ('red', 'blue'))
+                self.assertNotEqual(red, blue)
+                both = {**layer, name: {'dark': 'red', 'light': 'blue'}}
+                self.assertEqual([look(both, t, **options) for t in ('dark', 'light')], [red, blue])
+                # The one without is as if there was none at all
+                one = {**layer, name: {'light': 'blue'}}
+                self.assertEqual([look(one, t, **options) for t in ('dark', 'light')], [plain['dark'], blue])
+                empty = {**layer, name: {'dark': '', 'light': ''}}
+                self.assertEqual({t: look(empty, t, **options) for t in ('dark', 'light')}, plain)
+
+    def test_shade_bad(self):
+        """Test that a bad color is found, no matter the theme, and that there are only colors for themes."""
+
+        for kind, name in (('interpolate', 'stroke'), ('gamut', 'color')):
+            with self.subTest(layer=kind):
+                layer = {'type': kind, name: {'dark': 'red', 'light': 'nope'}}
+                result = scene.plot(scene.normalize({'theme': 'dark', 'layers': [layer]}))
+                self.assertIn('nope', result['plots'][0]['error'])
+                for bad in ({'dim': 'red'}, {'dark': 1}, ['red'], None):
+                    with self.assertRaises(scene.SceneError):
+                        scene.normalize({'layers': [{'type': kind, name: bad}]})
+
     def test_thickness(self):
         """Test that the thickness of a layer is on top of that of the scene."""
 

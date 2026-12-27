@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0a3
+
+-   **NEW**: Allow `stroke`, and the `color` of `gamut` and `delta-e`, to be different for each theme.
+
 ## 0.1.0a2
 
 -   **NEW**: Add `stroke` to layers with lines, which is the color to draw them in.

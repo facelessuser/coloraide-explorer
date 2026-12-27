@@ -295,12 +295,47 @@ function weigh(colors, weights, apply) {
   }))
 }
 
+function shade(value, hint, apply) {
+  // A color for both themes, or one for each
+
+  const each = typeof value === 'object'
+  const boxes = ['dark', 'light'].map(theme => element('input', {
+    type: 'text',
+    value: (each ? value[theme] : value) || '',
+    placeholder: hint,
+    spellcheck: false,
+    autocomplete: 'off'
+  }))
+  const [first, second] = boxes
+  const names = ['Dark', 'Light'].map(textContent => element('span', {textContent}))
+  const toggle = element('input', {type: 'checkbox', checked: each})
+  const rows = boxes.map((box, i) => element('label', {}, names[i], box))
+  const arrange = () => { names[0].hidden = rows[1].hidden = !toggle.checked }
+  const change = () => apply(toggle.checked ? {dark: first.value, light: second.value} : first.value)
+  toggle.onchange = () => {
+    // Nothing should look different until one of them is changed
+    if (toggle.checked) {
+      second.value = first.value
+    } else if (state.theme === 'light') {
+      first.value = second.value
+    }
+    arrange()
+    change()
+  }
+  boxes.forEach(box => { box.onchange = change })
+  arrange()
+  return element('div', {className: 'shade'}, ...rows, element('label', {}, toggle, 'Per theme'))
+}
+
 function widget(name, {kind, choices}, target, apply) {
   // Create a control, `apply` also being told if it is in the middle of being dragged
 
   const value = target[name]
   if (kind === 'weights') {
     return weigh(target.colors, value, apply)
+  }
+  if (kind === 'shade') {
+    return shade(value, target.type === 'gamut' ? hints.color : 'automatic', apply)
   }
   if (choices) {
     const several = kind === 'choices'
@@ -373,7 +408,7 @@ function widget(name, {kind, choices}, target, apply) {
     box.setAttribute('list', list.id)
     box.append(list)
   }
-  box.placeholder = {colors: 'red; blue', options: '{"name": value}'}[kind] || (name === 'stroke' || target.type === 'delta-e' && name === 'color' ? 'automatic' : hints[name]) || ''
+  box.placeholder = {colors: 'red; blue', options: '{"name": value}'}[kind] || hints[name] || ''
   box.onchange = () => {
     try {
       apply(read(box.value))
@@ -393,7 +428,8 @@ function controls(target, fields, names, change, called = {}) {
       target[name] = value
       change(name, dragging)
     })
-    control.id = id
+    // Some are made of several, the first being what the label belongs to
+    ;(control.querySelector('input') || control).id = id
     const label = element('label', {htmlFor: id, textContent: called[name] || name[0].toUpperCase() + name.slice(1)})
     return [label, control]
   })
