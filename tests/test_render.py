@@ -70,6 +70,11 @@ SCENES = {
     'easing': {'view': 'easing', 'layers': [{'type': 'easing'}]},
     'mapping': {'view': 'mapping', 'layers': [{'type': 'gamut-sweep'}]},
     'large': {'size': [300, 200], 'scale': 2, 'background': 'rebeccapurple'},
+    # One color on its own, right next to where it ends up
+    'outside': {
+        'view': '2d', 'space': 'oklch', 'cut': {'channel': 'h', 'at': 30}, 'size': [400, 400], 'scale': 2,
+        'layers': [{'type': 'gamut-map', 'colors': ['oklch(0.6 0.4 30)'], 'labels': False}]
+    },
     'lines': {'view': '2d', 'space': 'oklab', 'layers': [
         {'type': 'interpolate'}, {'type': 'harmony'}, {'type': 'gamut-map', 'trace': True}, {'type': 'delta-e'}
     ]}
@@ -177,6 +182,23 @@ class TestRender(unittest.TestCase):
 
         self.assertGreater(self.share('inks', lambda r, g, b: self.vivid(r, g, b) and b < 30), 0.3)
         self.assertLess(self.share('inks', lambda r, g, b: self.vivid(r, g, b) and b > 60), 0.01)
+
+    def test_outside(self):
+        """Test that a color outside of the gamut is filled in, and that it is a diamond."""
+
+        image = self.images['outside']
+        pixels = image.load()
+        spots = [(x, y) for x in range(image.width) for y in range(image.height) if self.vivid(*pixels[x, y])]
+        # The one furthest to the right is outside
+        far = max(x for x, _ in spots)
+        shape = {(x, y) for x, y in spots if x > far - 40}
+        rows = [y for _, y in shape]
+        middle = (min(rows) + max(rows)) // 2
+        width = [sum((x, y) in shape for x in range(far - 40, far + 1)) for y in range(min(rows), max(rows) + 1)]
+        at = middle - min(rows)
+        # Without a hole, and half as wide halfway to the top
+        self.assertGreater(width[at], len(width) * 0.8)
+        self.assertLess(width[at // 2], width[at] * 0.7)
 
     def test_cube(self):
         """Test that a space that is narrow in one direction fills the image, unless told otherwise."""

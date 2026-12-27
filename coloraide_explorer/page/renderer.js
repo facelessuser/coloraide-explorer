@@ -144,29 +144,33 @@ const LINE = {
 }
 
 const MARK = {
-  attributes: [['position', 3], ['color', 3], ['diameter', 1], ['hollow', 1]],
+  attributes: [['position', 3], ['color', 3], ['diameter', 1], ['shape', 1]],
   vertex: `
     uniform mat4 camera;
     uniform float px;
     out vec3 paint;
-    flat out float span, ring, dots;
+    flat out float span, ring, dots, diamond;
     void main() {
       paint = color;
       dots = px;
-      span = diameter;
-      ring = hollow;
+      // Circles are 0, those that are hollow are 1, and diamonds are -1
+      ring = max(shape, 0.0);
+      diamond = step(shape, -0.5);
+      // Diamonds cover less, so they have to be larger to look the same size
+      span = diameter * (1.0 + 0.3 * diamond);
       gl_Position = camera * vec4(position, 1.0);
       gl_Position.z -= 0.0006 * gl_Position.w;
-      gl_PointSize = diameter * px;
+      gl_PointSize = span * px;
     }`,
   fragment: `
     in vec3 paint;
-    flat in float span, ring, dots;
+    flat in float span, ring, dots, diamond;
     uniform float alpha, bold;
     out vec4 result;
     void main() {
       // Distance from the edge
-      float d = (0.5 - length(gl_PointCoord - 0.5)) * span;
+      vec2 away = abs(gl_PointCoord - 0.5);
+      float d = mix(0.5 - length(away), (0.5 - away.x - away.y) * 0.7071, diamond) * span;
       // How far past a distance this is, being in between for the one pixel that it goes through
       #define PAST(at) clamp((d - (at)) * dots + 0.5, 0.0, 1.0)
       float cover = PAST(0.0) * (1.0 - ring * PAST(4.2 * bold));
@@ -469,7 +473,7 @@ export class Renderer {
     const marks = plots.map((p, i) => ({
       key: keys[i],
       data: new Float32Array(p.marks.flatMap(
-        m => [...this.toScene(m.point), ...m.point.slice(3), m.size, m.hollow ? 1 : 0]
+        m => [...this.toScene(m.point), ...m.point.slice(3), m.size, m.diamond ? -1 : m.hollow ? 1 : 0]
       ))
     }))
     this.target = {to: focus ? this.toScene(focus) : [0, 0, 0], was: null}

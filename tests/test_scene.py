@@ -531,6 +531,16 @@ class TestPlot(util.Case):
         self.assertGreater(len(traced['lines']), len(plain['lines']))
         self.assertTrue(any('hit 1' in m['label'] for m in traced['marks']))
 
+    def test_outside(self):
+        """Test that only colors that are outside of the gamut are diamonds."""
+
+        def diamonds(gamut):
+            layer = {'type': 'gamut-map', 'colors': ['red', 'color(display-p3 0 1 0)'], 'gamut': gamut}
+            return [m['diamond'] for m in self.plot(layer)['plots'][0]['marks']]
+
+        self.assertEqual(diamonds('srgb'), [False, False, True, False])
+        self.assertEqual(diamonds('display-p3'), [False] * 4)
+
     def test_reduction(self):
         """Test that all of the path is shown if asked for, which ends at the lightness that is aimed for."""
 

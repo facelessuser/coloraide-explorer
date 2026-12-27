@@ -4,6 +4,8 @@
 
 -   **NEW**: Allow spaces with four channels, such as Prismatic and CMYK, in 2D, in charts, and as what layers use.
 -   **NEW**: Add `fixed` to `plane`, which is the other channel that a slice of CMYK has to hold.
+-   **NEW**: Colors of `gamut-map` that are outside of the gamut are diamonds instead of hollow, so that their color can be
+    seen. Those that are inside no longer look as if they were outside.
 
 ## 0.1.0a5
 

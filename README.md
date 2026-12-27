@@ -121,6 +121,8 @@ A scene is JSON, and anything that is left out gets a default. The window shows 
   thin line is the path that chroma should be reduced along. Orange lines are the rays, which are only straight in the
   linear RGB space of the gamut, and blue lines are how what they hit is brought back to the path, which is where the next
   ray is aimed. Everything is recorded while ColorAide maps the color, so `rays`, `pspace`, and `adaptive` work in `options`.
+- Colors of `gamut-map` that are outside of the gamut are diamonds, and where they end up is a circle. Those that cannot be
+  shown have the closest color that can.
 - `path`, on `gamut-map`, goes on from where ray tracing ends up until there is no chroma left, which shows the lightness
   that `adaptive` aims for. Other methods, and colors that need no rays, only have a line to where they end up.
 - `within`, on `gamut` and `slice`, brings a solid into another gamut, in 3D and 2D. Only what is outside of it moves.

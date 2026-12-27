@@ -834,10 +834,10 @@ def sample(options, start, stop):
 # ---- Everything that is drawn with points and lines ----
 
 
-def mark(color, scene, size=11, hollow=False, label=''):
-    """Mark a color."""
+def mark(color, scene, size=11, hollow=False, label='', diamond=False):
+    """Mark a color with a circle, or with a diamond if it is outside of a gamut."""
 
-    return {'point': point(color, scene), 'size': size, 'hollow': hollow, 'label': label}
+    return {'point': point(color, scene), 'size': size, 'hollow': hollow, 'diamond': diamond, 'label': label}
 
 
 def line(colors, scene, width=2, plain=False):
@@ -1456,8 +1456,9 @@ def plot_gamut_map(layer, scene):
     marks, lines, report = [], [], []
     for text in layer['colors']:
         color = parse(text)
-        # What is outside the gamut is hollow
-        marks.append(mark(color, scene, 13, hollow=True))
+        # What is inside of the gamut is already where it ends up
+        outside = not color.in_gamut(layer['gamut'])
+        marks.append(mark(color, scene, 13 if outside else 11, diamond=outside))
         for method in layer['methods']:
             mapped, runs = trace.fit(color, layer['gamut'], method=method, **layer['options'])
             steps = plot_rays(runs, layer['labels'], scene) if layer['trace'] else None
