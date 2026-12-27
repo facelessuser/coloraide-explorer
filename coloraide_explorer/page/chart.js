@@ -2,13 +2,6 @@
 
 import {FONT, MONO, TAU, THEMES, angle, angleStep, clamp, css, gray, niceStep, tidy} from '/common.js'
 
-// Tells curves apart that have no color of their own. Checked to be distinct with color vision deficiencies, and to stand
-// out from the background.
-const SERIES = {
-  dark: ['#338ced', '#e76624', '#00a888', '#d28e05', '#e24d8b', '#0aac23', '#9887ef', '#eb6263'],
-  light: ['#1b64be', '#b8480f', '#007a5e', '#8a5a00', '#b02a68', '#006b12', '#5a3cd0', '#b3262a']
-}
-
 const luminance = rgb => {
   const [r, g, b] = rgb.map(v => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)
   return r * 0.2126 + g * 0.7152 + b * 0.0722
@@ -43,10 +36,8 @@ export class Chart {
   paint(color, series) {
     // Get the color of a curve, which is either its own or tells what it belongs to
     const {theme, display} = this.renderer.scene
-    if (color) {
-      return css(color, display)
-    }
-    return series === null ? gray(THEMES[theme].text) : SERIES[theme][series] || gray(THEMES[theme].muted)
+    const own = color || this.chart.palette[series]
+    return own ? css(own, display) : gray(series === null ? THEMES[theme].text : THEMES[theme].muted)
   }
 
   extent({least, range, zero}, curves, dots) {

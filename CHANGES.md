@@ -9,6 +9,8 @@
 -   **NEW**: Colors of `delta-e` that are not on the slice are pentagons instead of hollow.
 -   **NEW**: Add the `mapped` layer, which fills a slice with every color that is in range, including those outside of a
     gamut, as they are once they are mapped to it.
+-   **NEW**: Curves in charts use the same colors as gamuts, which are easier to tell apart with color vision
+    deficiencies.
 -   **FIX**: Outline slices all the way around in 2D. They were open along gray if only one hue was shown, and where hue
     starts and ends if it had an axis.
 

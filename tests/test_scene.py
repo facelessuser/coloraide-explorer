@@ -2,6 +2,7 @@
 import json
 import math
 from array import array
+from itertools import combinations
 from pathlib import Path
 from coloraide.everything import ColorAll as Color
 from coloraide_explorer import scene
@@ -598,6 +599,29 @@ class TestPlot(util.Case):
         plots = scene.plot(scene.normalize({'view': '2d', 'space': 'oklch', 'layers': [layer]}))['plots']
         self.assertTrue(plots[0]['error'])
         self.fails("'method' cannot be 'nope'", {'view': '2d', 'layers': [{'type': 'mapped', 'method': 'nope'}]})
+
+    def test_palette_is_distinct(self):
+        """Test that the first colors of a palette can be told apart by everyone."""
+
+        for theme, colors in scene.PALETTE.items():
+            # Gamuts and curves only differ in what curves leave out
+            self.assertEqual(scene.CURVES[theme], [c for c in colors if not Color(c).is_achromatic()])
+            for kind in ('', 'protan', 'deutan', 'tritan'):
+                seen = [Color(c).filter(kind) if kind else Color(c) for c in colors[:6]]
+                for a, b in combinations(seen, 2):
+                    with self.subTest(theme=theme, kind=kind, colors=(str(a), str(b))):
+                        self.assertGreater(a.delta_e(b, method='2000'), 5)
+
+    def test_palette_of_curves(self):
+        """Test that curves get their colors from the palette of the theme."""
+
+        layers = [{'type': 'easing', 'easing': name} for name in ('ease', 'linear')]
+        for theme in ('dark', 'light'):
+            chart = self.plot(*layers, view='easing', theme=theme)['chart']
+            self.assertEqual({c['series'] for c in chart['curves']}, {0, 1})
+            for color, given in zip(chart['palette'], scene.CURVES[theme], strict=True):
+                for a, b in zip(color, Color(given).coords()):
+                    self.assertAlmostEqual(a, b)
 
     def test_mapped_at(self):
         """Test that a slice that was not told where to be has a place, as there may not be a gamut to go by."""

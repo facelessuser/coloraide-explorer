@@ -254,7 +254,9 @@ SWEEP = 240
 GRID = {'draft': (120, 90), 'normal': (320, 240), 'fine': (400, 300)}
 # What ray tracing does: the rays, and bringing what they hit back to where it should be
 RAYS = {'dark': {'ray': '#ff9a3c', 'fix': '#4cc9f0'}, 'light': {'ray': '#b8480f', 'fix': '#1b64be'}}
-# Tells gamuts apart when there are several, and none of them was given a color. Hues are similar in both themes.
+# Tells gamuts, contours, and curves apart when there are several, and none of them was given a color. Hues are similar
+# in both themes. The first six are also distinct with color vision deficiencies.
+# Dark is based on the palette by Okabe and Ito, https://jfly.uni-koeln.de/color/.
 PALETTE = {
     'dark': [
         '#56b4e9', '#e69f00', '#f0e442', '#cc79a7', '#009e73', '#d55e00', '#b7a5ff', '#ffffff', '#0072b2', '#999999'
@@ -263,6 +265,8 @@ PALETTE = {
         '#2363ea', '#b2661e', '#59530f', '#c20195', '#1c884b', '#b9100c', '#6529d0', '#161616', '#1d19ba', '#707070'
     ]
 }
+# Curves do without white, black, and gray, as those are used for text, and for what others are compared to
+CURVES = {theme: [c for c in colors if not Color(c).is_achromatic()] for theme, colors in PALETTE.items()}
 
 # What to show when there is nothing to open
 STARTER = {
@@ -1376,7 +1380,9 @@ def graph(plots, scene):
 
     result: dict[str, Any] = {
         'curves': [], 'dots': [], 'guides': [], 'strips': [], 'keys': [], 'equal': False,
-        'empty': f"Add a layer: {CHARTS[scene['view']]}"
+        'empty': f"Add a layer: {CHARTS[scene['view']]}",
+        # What a `series` is the position in
+        'palette': [tell(parse(c), scene) for c in CURVES[scene['theme']]]
     }
     if scene['view'] == 'reflectance':
         waves = range(curves.START, curves.END + 1, 2)
