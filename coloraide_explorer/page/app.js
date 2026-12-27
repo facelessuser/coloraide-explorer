@@ -936,6 +936,9 @@ function buildDrawing() {
   )
 }
 
+// Whether solids are whole in 3D, and only have a cut as there is always one in 2D
+let uncut = false
+
 function fillSlices(scene) {
   // In 2D, there is always a slice to look at
   if (scene.view === '2d' && !scene.cut.channel) {
@@ -1025,10 +1028,14 @@ function build() {
     } else if (name === 'view') {
       // What was shown of one is not what is shown of the other
       state.plane.x = state.plane.y = null
-      if (state.view === '3d' && !(state.cut.channel in info.spaces[state.space].cuts)) {
-        // A tube cannot be cut out of a solid
-        state.cut.channel = ''
-        state.cut.at = null
+      if (state.view === '2d' && !state.cut.channel) {
+        uncut = true
+      } else if (state.view === '3d') {
+        if (uncut || !(state.cut.channel in info.spaces[state.space].cuts)) {
+          // What was whole still is, and a tube cannot be cut out of a solid
+          Object.assign(state.cut, {channel: '', at: null, through: ''})
+        }
+        uncut = false
       }
       fillSlices(state)
       build()
@@ -1127,6 +1134,7 @@ function complete(scene) {
 
 function load(scene) {
   state = complete(scene)
+  uncut = false
   results = []
   build()
   // A different scene has nothing in common with the last

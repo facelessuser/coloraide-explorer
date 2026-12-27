@@ -3,6 +3,10 @@ icon: lucide/scroll-text
 ---
 # Changelog
 
+## 0.1.0a8
+
+-   **FIX**: What is whole in 3D is no longer cut open after changing the view to 2D and back.
+
 ## 0.1.0a7
 
 -   **NEW**: Show `delta-e` in 3D, as surfaces that have everything that is just as different from a color.
