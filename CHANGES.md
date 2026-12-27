@@ -6,6 +6,9 @@
 -   **NEW**: Add `within` to `gamut`, which brings a solid into another gamut.
 -   **NEW**: Add `path` to `gamut-map`, which shows all of the path that ray tracing reduces chroma along.
 -   **NEW**: Add `luminance` to `gamut`, which outlines a gamut at a luminance instead of a lightness.
+-   **NEW**: Add `cube` to `proportions`, which has every axis fill the same room in 3D, and make it the default. Use `fit`
+    for what it was before.
+-   **FIX**: Allow `--set` to change text to something that looks like a number, or like `true`.
 -   **FIX**: Label hues that are in radians, such as the ones of `msh`, with parts of π.
 
 ## 0.1.0a1

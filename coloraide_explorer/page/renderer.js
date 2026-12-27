@@ -657,7 +657,8 @@ export class Renderer {
     } else {
       [lo[0], hi[0]] = bounds(values[0], 0)
       ;[lo[1], hi[1]] = bounds(values[1], 1)
-      if (kind === 'lab') {
+      if (kind === 'lab' && !(this.scene.view === '3d' && this.scene.proportions === 'cube')) {
+        // Hues are only where they should be if both have the same scale
         const reach = Math.max(...[...lo.slice(0, 2), ...hi.slice(0, 2)].map(Math.abs))
         lo[0] = lo[1] = -reach
         hi[0] = hi[1] = reach
@@ -746,7 +747,11 @@ export class Renderer {
     const side = flip ? -1 : 1
     if (d < 0) {
       const a = (at === null ? 0 : at) / layout.turn * TAU
-      return [Math.sin(a) * side, -Math.cos(a) * side, 0, 0]
+      // It goes through what is neutral, which isn't in the middle if axes don't have the same scale
+      const {mid, scale} = this.fit
+      const [x, y] = [Math.sin(a) / scale[0], -Math.cos(a) / scale[1]]
+      const k = side / Math.hypot(x, y)
+      return [x * k, y * k, 0, -(Math.sin(a) * mid[0] - Math.cos(a) * mid[1]) * k]
     }
     const n = [0, 0, 0]
     n[d] = side

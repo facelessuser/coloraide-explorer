@@ -17,7 +17,7 @@ import webbrowser
 from pathlib import Path
 import coloraide
 from .__meta__ import __version__
-from .scene import SceneError, normalize, plot, set_defaults
+from .scene import SceneError, normalize, plot, set_defaults, takes_text
 from .server import SCENES, Server
 
 # Belongs to whoever is using this, so it is wherever they are working
@@ -93,14 +93,14 @@ def stop(process):
 def change(scene, setting):
     """Apply a change such as `camera.azimuth=30` or `layers.0.gamut=rec2020`."""
 
-    path, separator, value = setting.partition('=')
+    path, separator, text = setting.partition('=')
     if not separator:
         raise SceneError(f"'{setting}' should look like name=value")
     try:
-        value = json.loads(value)
+        value = json.loads(text)
     except ValueError:
         # Anything that isn't JSON is text
-        pass
+        value = text
     *parents, last = path.split('.')
     target = scene
     try:
@@ -109,7 +109,8 @@ def change(scene, setting):
         if isinstance(target, list):
             target[int(last)] = value
         else:
-            target[last] = value
+            # Some text happens to be JSON as well
+            target[last] = text if not isinstance(value, str) and takes_text(parents, target, last) else value
     except (ValueError, IndexError, TypeError, AttributeError) as e:
         raise SceneError(f"There is no '{path}' to set") from e
 

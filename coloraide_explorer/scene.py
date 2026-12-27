@@ -37,7 +37,7 @@ SCENE = {
     'fit': ('choice', 'raytrace', 'methods'),
     'detail': ('choice', 'normal', 'details'),
     'projection': ('choice', 'perspective', 'projections'),
-    'proportions': ('choice', 'fit', 'proportions'),
+    'proportions': ('choice', 'cube', 'proportions'),
     'shading': ('bool', True),
     'thickness': ('times', 1),
     'casing': ('bool', False),
@@ -312,7 +312,7 @@ CHOICES = {
     'displays': ['srgb', 'display-p3'],
     'details': [*DETAIL],
     'projections': ['perspective', 'orthographic'],
-    'proportions': ['fit', 'true'],
+    'proportions': ['fit', 'cube', 'true'],
     'styles': ['solid', 'wire', 'cloud'],
     'chromaticities': chromaticity.CHARTS,
     'filters': ['', *filters.NAMES],
@@ -459,6 +459,20 @@ def trim(scene, base):
         same = i < len(complete['layers']) and complete['layers'][i]['type'] == layer['type']
         result['layers'].append(keep(layer, base['layers'][i], complete['layers'][i]) if same else layer)
     return result
+
+
+def takes_text(parents, target, name):
+    """Check if something in a scene can only be text, `parents` being the names that lead to what it is in."""
+
+    fields: Any
+    if not parents:
+        fields = SCENE
+    elif parents[0] == 'layers':
+        fields = LAYERS.get(target.get('type'), {})
+    else:
+        parts: dict[str, Any] = {'camera': CAMERA, 'cut': CUT, 'plane': PLANE, 'diagram': DIAGRAM, 'filter': FILTER}
+        fields = parts.get(parents[0], {})
+    return name in fields and fields[name][0] in ('text', 'choice', 'easing')
 
 
 def set_defaults(given):

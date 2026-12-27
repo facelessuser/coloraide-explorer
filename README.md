@@ -76,6 +76,9 @@ A scene is JSON, and anything that is left out gets a default. The window shows 
 
 - `cut.at` is in the units of the channel that is cut.
 - `camera.focus` is a color to look at, which allows for getting much closer to it.
+- `proportions` is how axes compare in 3D. With `cube`, each of them fills the same room. `fit` is the same, except that both
+  color axes of a Lab-like space are centered and have the same scale, so that hues are where they should be. With `true`,
+  all of them have the same scale. In 2D, color axes always have the same scale, so that circles stay circles.
 - `weights`, on `mix` and `average`, are relative to each other. In a `mix`, colors are as large as their share, thick
   lines are where the mix goes as each color takes over, and thin lines are all the mixes of only two of the colors.
 - `trace`, on `gamut-map`, shows what ray tracing does instead of only where it ends up, in 3D, 2D, and CIE diagrams. The

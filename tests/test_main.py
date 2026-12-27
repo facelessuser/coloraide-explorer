@@ -32,6 +32,18 @@ class TestChange(util.Case):
         self.assertEqual(self.change('title=a=b'), {'title': 'a=b'})
         self.assertEqual(self.change('layers.0.gamut=rec2020', layers=[{}]), {'layers': [{'gamut': 'rec2020'}]})
 
+    def test_text(self):
+        """Test that what has to be text stays that way, even if it looks like something else."""
+
+        self.assertEqual(self.change('proportions=true'), {'proportions': 'true'})
+        self.assertEqual(self.change('proportions="true"'), {'proportions': 'true'})
+        self.assertEqual(self.change('title=2024'), {'title': '2024'})
+        layers = self.change('layers.0.method=2000', layers=[{'type': 'delta-e'}])['layers']
+        self.assertEqual(layers[0]['method'], '2000')
+        layers = self.change('layers.0.labels=true', layers=[{'type': 'delta-e'}])['layers']
+        self.assertIs(layers[0]['labels'], True)
+        self.assertEqual(self.change('cut.at=1'), {'cut': {'at': 1}})
+
     def test_errors(self):
         """Test what can't be changed."""
 

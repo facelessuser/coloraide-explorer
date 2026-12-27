@@ -5,6 +5,7 @@ Images are not compared to others, as text and the edges of shapes are never the
 needs a browser. Without one it is skipped, except where tests are automated, as nobody would notice there.
 """
 import json
+import math
 import os
 import subprocess
 import sys
@@ -28,6 +29,7 @@ def has_browser():
 
 GAMUT = {'type': 'gamut'}
 SLICE = {'view': '2d', 'space': 'oklab', 'cut': {'channel': 'l', 'at': 0.7}, 'layers': [GAMUT]}
+XYB = {'space': 'xyb', 'layers': [GAMUT], 'camera': {'azimuth': 45, 'elevation': 45}}
 CIE = {'view': 'cie', 'diagram': {'wavelengths': False, 'border': False}}
 SCENES = {
     'solid': {'layers': [GAMUT], 'shading': False},
@@ -37,6 +39,13 @@ SCENES = {
     'cloud': {'layers': [{'type': 'gamut', 'style': 'cloud'}]},
     'slice': SLICE,
     'slice-filter': {**SLICE, 'filter': {'name': 'grayscale'}},
+    'narrow': {**XYB, 'proportions': 'fit'},
+    'cube': XYB,
+    # Looking straight at the cut
+    'hue': {
+        'space': 'hunter-lab', 'cut': {'channel': 'hue', 'at': 30}, 'camera': {'azimuth': -60, 'elevation': 0},
+        'layers': [GAMUT], 'shading': False
+    },
     'cie': CIE,
     'cie-filter': {**CIE, 'filter': {'name': 'grayscale'}},
     'channels': {'view': 'channels', 'layers': [{'type': 'interpolate'}]},
@@ -118,6 +127,22 @@ class TestRender(unittest.TestCase):
         shown = self.share('slice', self.vivid)
         self.assertGreater(shown, 0.1)
         self.assertGreater(self.share('slice', lambda *rgb: self.vivid(*rgb) and right(*rgb)), shown * 0.9)
+
+    def test_cube(self):
+        """Test that a space that is narrow in one direction fills the image, unless told otherwise."""
+
+        self.assertGreater(self.share('cube', self.vivid), self.share('narrow', self.vivid) * 1.5)
+
+    def test_hue(self):
+        """Test that a cut through a hue only has that hue, even if axes don't have the same scale."""
+
+        def right(r, g, b):
+            c = Color('srgb', [r / 255, g / 255, b / 255]).convert('hunter-lab')
+            return abs((math.degrees(math.atan2(c['b'], c['a'])) - 30 + 90) % 180 - 90) < 6
+
+        shown = self.share('hue', self.vivid)
+        self.assertGreater(shown, 0.03)
+        self.assertGreater(self.share('hue', lambda *rgb: self.vivid(*rgb) and right(*rgb)), shown * 0.9)
 
     def test_cie(self):
         """Test that a CIE diagram has the colors of the display."""
