@@ -149,6 +149,8 @@ class Jobs:
         self.jobs = jobs
         self.next = 0
         self.results = {}
+        # Whether the page has nothing to draw with anymore, and gave up
+        self.lost = False
         self.changed = threading.Condition()
 
     def take(self):
@@ -160,12 +162,21 @@ class Jobs:
             self.next += 1
             return {'id': self.next - 1, 'scene': self.jobs[self.next - 1]}
 
-    def finish(self, index, image=None, error=None):
+    def finish(self, index, image=None, error=None, lost=False):
         """Store the outcome."""
 
         with self.changed:
+            self.lost = lost
             self.results[index] = (image, error)
             self.changed.notify_all()
+
+    def resume(self, index):
+        """Hand out scenes again, starting with one that failed."""
+
+        with self.changed:
+            self.next = index
+            self.lost = False
+            self.results.clear()
 
     def wait(self, index, timeout):
         """Wait for the outcome of a scene, returning nothing if it never comes."""
@@ -278,7 +289,7 @@ class Handler(BaseHTTPRequestHandler):
         elif path == '/job' and server.jobs:
             self.respond(server.jobs.take())
         elif path == '/failed' and server.jobs:
-            server.jobs.finish(data['id'], error=data['error'])
+            server.jobs.finish(data['id'], error=data['error'], lost=data.get('lost', False))
             self.respond({})
         else:
             self.respond({'error': 'Not found'}, status=404)

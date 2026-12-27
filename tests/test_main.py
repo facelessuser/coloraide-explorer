@@ -1,10 +1,13 @@
 """Test the command line, except for drawing."""
 import contextlib
 import io
+import http.client
 import json
+import threading
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
+from urllib.parse import urlsplit
 import coloraide
 from coloraide_explorer import __main__ as main
 from coloraide_explorer import __version__, scene
@@ -62,6 +65,91 @@ class TestOutputs(util.FolderCase):
         for sources, output in wrong:
             with self.subTest(sources=sources), self.assertRaises(scene.SceneError):
                 self.outputs(sources, output)
+
+
+class FakeBrowser:
+    """Something that asks for scenes like the page does. After drawing so many of them, it loses its graphics card."""
+
+    def __init__(self, url, good):
+        """Initialize."""
+
+        self.host = urlsplit(url).netloc
+        self.good = good
+        self.thread = threading.Thread(target=self.work)
+        self.thread.start()
+
+    def ask(self, path, data):
+        """Ask the server."""
+
+        connection = http.client.HTTPConnection(self.host, timeout=30)
+        try:
+            connection.request('POST', path, data, {'X-Explorer': '1'})
+            return json.loads(connection.getresponse().read())
+        finally:
+            connection.close()
+
+    def work(self):
+        """Draw."""
+
+        while 'id' in (job := self.ask('/job', 'null')):
+            if not self.good:
+                self.ask('/failed', json.dumps({'id': job['id'], 'error': 'lost', 'lost': True}))
+                return
+            self.good -= 1
+            self.ask(f"/image/{job['id']}", job['scene']['title'])
+
+    def poll(self):
+        """Never stop unexpectedly."""
+
+    def terminate(self):
+        """Stop."""
+
+        self.thread.join()
+
+    def wait(self, timeout=None):
+        """Wait until it stopped."""
+
+
+class TestDraw(util.FolderCase):
+    """Test what happens when the graphics card can't be used."""
+
+    def draw(self, *good, browser='chrome'):
+        """Draw three scenes. Every number is how many a browser can draw before it fails."""
+
+        launched = []
+
+        def launch(name, profile, url, software=False):
+            launched.append(software)
+            return FakeBrowser(url, good[len(launched) - 1])
+
+        out, err = io.StringIO(), io.StringIO()
+        jobs = [scene.normalize({'title': t}) for t in 'abc']
+        with mock.patch.object(main, 'launch', launch):
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                code = main.draw(browser, jobs, [Path(f'{t}.png') for t in 'abc'], 30)
+        return code, launched, {p.stem: p.read_text() for p in Path('.').glob('*.png')}
+
+    def test_fine(self):
+        """Test that nothing is done differently if there is no problem."""
+
+        self.assertEqual(self.draw(9), (0, [False], {'a': 'a', 'b': 'b', 'c': 'c'}))
+
+    def test_lost(self):
+        """Test that it continues without it, wherever it was."""
+
+        for good in range(3):
+            with self.subTest(good=good):
+                self.assertEqual(self.draw(good, 9), (0, [False, True], {'a': 'a', 'b': 'b', 'c': 'c'}))
+
+    def test_lost_again(self):
+        """Test that it doesn't try forever."""
+
+        self.assertEqual(self.draw(1, 1), (1, [False, True], {'a': 'a', 'b': 'b'}))
+
+    def test_firefox(self):
+        """Test that Firefox, which can't be told to do without, only fails."""
+
+        self.assertEqual(self.draw(1, browser='firefox'), (1, [False], {'a': 'a'}))
 
 
 class TestMain(util.FolderCase):

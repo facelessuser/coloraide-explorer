@@ -104,6 +104,21 @@ class TestJobs(util.Case):
         self.assertEqual(jobs.wait(1, 1), (None, 'failed'))
         self.assertIsNone(jobs.wait(1, 0.01))
 
+    def test_resume(self):
+        """Test starting over with a scene after there was nothing to draw with."""
+
+        jobs = Jobs(['a', 'b', 'c'])
+        jobs.take()
+        jobs.finish(0, image=b'image')
+        jobs.take()
+        jobs.finish(1, error='failed', lost=True)
+        self.assertTrue(jobs.lost)
+        jobs.resume(1)
+        self.assertFalse(jobs.lost)
+        self.assertIsNone(jobs.wait(1, 0.01))
+        expected = [{'id': 1, 'scene': 'b'}, {'id': 2, 'scene': 'c'}, {'done': True}]
+        self.assertEqual([jobs.take() for _ in range(3)], expected)
+
 
 class TestServer(util.FolderCase):
     """Test requests."""
@@ -119,6 +134,8 @@ class TestServer(util.FolderCase):
         def stop():
             self.server.shutdown()
             self.server.server_close()
+            # A folder that a process is in cannot be removed on Windows
+            self.server.models.pool.shutdown()
             thread.join()
 
         self.addCleanup(stop)

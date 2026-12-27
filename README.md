@@ -16,7 +16,8 @@ pip install coloraide-explorer
 
 - `explore` opens in the default browser, which needs WebGL 2. It runs in Chromium, and also in Firefox and Safari's engine.
 - `render` uses Chrome, Chromium, Edge, Brave, or Firefox, in that order. Use `--browser`, or the `EXPLORER_BROWSER`
-  environment variable, to pick one. Safari cannot draw without a window.
+  environment variable, to pick one. Safari cannot draw without a window. Where the graphics card cannot be used, all but
+  Firefox continue without it, which is slower.
 - Creating images with `display` set to `display-p3` needs a Chromium based browser, as Firefox can only create sRGB
   images. It fails instead of creating an image with the wrong colors.
 

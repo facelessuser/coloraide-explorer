@@ -93,7 +93,12 @@ async function work() {
       const image = await renderer.image()
       await post(`/image/${job.id}`, image)
     } catch (e) {
-      await ask('/failed', {id: job.id, error: e.message})
+      const lost = renderer.gl.isContextLost()
+      await ask('/failed', {id: job.id, error: e.message, lost})
+      if (lost) {
+        // Nothing else will work either
+        return
+      }
     }
   }
 }
@@ -1177,8 +1182,18 @@ function setup() {
 
 async function start() {
   info = await (await fetch('/info')).json()
-  renderer = new Renderer($('under'), $('scene'), $('over'))
-  if (new URLSearchParams(location.search).has('render')) {
+  const working = new URLSearchParams(location.search).has('render')
+  try {
+    renderer = new Renderer($('under'), $('scene'), $('over'))
+  } catch (e) {
+    if (working) {
+      // Someone is waiting for this
+      const job = await ask('/job')
+      await ask('/failed', {id: job.id, error: e.message, lost: true})
+    }
+    throw e
+  }
+  if (working) {
     await work()
     return
   }

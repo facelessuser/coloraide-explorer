@@ -54,20 +54,40 @@ def find_browser():
     raise SceneError('Could not find Chrome, Chromium, Edge, Brave, or Firefox. Use --browser to say where one is.')
 
 
-def launch(browser, profile, url):
-    """Start a browser that nobody sees, with a profile of its own."""
+def is_firefox(browser):
+    """Check whether a browser is Firefox. All others are based on Chromium."""
 
-    if 'firefox' in Path(browser).name.lower():
+    return 'firefox' in Path(browser).name.lower()
+
+
+def launch(browser, profile, url, software=False):
+    """Start a browser that nobody sees, with a profile of its own, and if asked to, without using the graphics card."""
+
+    os.makedirs(profile, exist_ok=True)
+    if is_firefox(browser):
         options = ['--headless', '--no-remote', '--profile', profile]
     else:
         options = [
             '--headless=new', f'--user-data-dir={profile}', '--no-first-run', '--no-default-browser-check',
             '--disable-extensions', '--force-color-profile=srgb', '--enable-unsafe-swiftshader'
         ]
+        if software:
+            options.append('--use-angle=swiftshader')
     try:
         return subprocess.Popen([browser, *options, url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     except OSError as e:
         raise SceneError(f'Could not start {browser}: {e.strerror}') from e
+
+
+def stop(process):
+    """Stop a browser."""
+
+    process.terminate()
+    try:
+        process.wait(10)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait()
 
 
 def change(scene, setting):
@@ -177,27 +197,37 @@ def render(args):
             if 'error' in result:
                 raise SceneError(f"{source}: Layer {i} ({job['layers'][i - 1]['type']}): {result['error']}")
 
-    browser = args.browser or find_browser()
+    return draw(args.browser or find_browser(), jobs, paths, args.timeout)
+
+
+def draw(browser, jobs, paths, timeout):
+    """Have a browser draw scenes, returning an exit code."""
+
     server = Server(jobs=jobs)
     waiting = server.jobs
     assert waiting is not None
     threading.Thread(target=server.serve_forever, daemon=True).start()
+    url = f'{server.url}?render'
+    software = False
+    process = None
     failed = 0
     # The browser may still be tidying up when it is stopped
     with tempfile.TemporaryDirectory(prefix='explorer-', ignore_cleanup_errors=True) as profile:
         try:
-            process = launch(browser, profile, f'{server.url}?render')
-        except SceneError:
-            server.server_close()
-            raise
-        try:
+            process = launch(browser, os.path.join(profile, 'first'), url)
             for i, path in enumerate(paths):
-                result = None
-                stop = time.monotonic() + args.timeout
-                while result is None and time.monotonic() < stop and not process.poll():
-                    result = waiting.wait(i, 0.5)
+                result = wait(waiting, i, process, timeout)
+                if waiting.lost and not software and not is_firefox(browser):
+                    # Not every machine has graphics that work, but it can always be done slowly
+                    print('The graphics card cannot be used, continuing without it', file=sys.stderr)
+                    software = True
+                    stop(process)
+                    waiting.resume(i)
+                    # What was just stopped may not be done with its profile
+                    process = launch(browser, os.path.join(profile, 'second'), url, software)
+                    result = wait(waiting, i, process, timeout)
                 if result is None:
-                    reason = f'{browser} stopped' if process.poll() else f'gave up after {args.timeout:g} seconds'
+                    reason = f'{browser} stopped' if process.poll() else f'gave up after {timeout:g} seconds'
                     print(f'{path}: {reason}', file=sys.stderr)
                     failed += len(paths) - i
                     break
@@ -205,20 +235,29 @@ def render(args):
                 if error:
                     print(f'{path}: {error}', file=sys.stderr)
                     failed += 1
+                    if waiting.lost:
+                        failed += len(paths) - i - 1
+                        break
                     continue
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes(image)
                 print(path, flush=True)
         finally:
-            process.terminate()
-            try:
-                process.wait(10)
-            except subprocess.TimeoutExpired:
-                process.kill()
-                process.wait()
+            if process:
+                stop(process)
             server.shutdown()
             server.server_close()
     return 1 if failed else 0
+
+
+def wait(waiting, index, process, timeout):
+    """Wait for the outcome of a scene, there being none if it takes too long or if the browser stops."""
+
+    result = None
+    end = time.monotonic() + timeout
+    while result is None and time.monotonic() < end and not process.poll():
+        result = waiting.wait(index, 0.5)
+    return result
 
 
 def main(argv=None):

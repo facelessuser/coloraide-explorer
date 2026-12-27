@@ -1119,6 +1119,9 @@ export class Renderer {
         canvas.height = h
       }
     }
+    if (gl.isContextLost()) {
+      throw new Error('The browser lost its connection to the graphics card')
+    }
     if (gl.drawingBufferWidth !== w || gl.drawingBufferHeight !== h) {
       throw new Error(`${w}x${h} is larger than this machine can draw`)
     }
