@@ -8,6 +8,7 @@
 -   **NEW**: Add `luminance` to `gamut`, which outlines a gamut at a luminance instead of a lightness.
 -   **NEW**: Add `cube` to `proportions`, which has every axis fill the same room in 3D, and make it the default. Use `fit`
     for what it was before.
+-   **NEW**: Add example scenes to the repository.
 -   **FIX**: Allow `--set` to change text to something that looks like a number, or like `true`.
 -   **FIX**: Label hues that are in radians, such as the ones of `msh`, with parts of π.
 

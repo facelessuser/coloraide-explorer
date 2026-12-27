@@ -53,6 +53,7 @@ include = [
     "/coloraide_explorer/**/*.py",
     "/coloraide_explorer/page/*",
     "/dictionary/*.txt",
+    "/examples/*.json",
     "/tests/**/*.py",
     "/CHANGES.md",
     "/hatch_build.py",

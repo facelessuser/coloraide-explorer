@@ -42,6 +42,13 @@ folder, which also works for `render --all`:
 coloraide-explorer explore --scenes path/to/folder
 ```
 
+There are a few scenes to start from in [`examples`](https://github.com/facelessuser/coloraide-explorer/tree/main/examples),
+at least one for every view. They are not installed with the package. From a checkout, open them with:
+
+```
+coloraide-explorer explore --scenes examples
+```
+
 `explore` says which ColorAide it is using. The command always uses the one that is installed. To use the one in the
 current folder, such as a checkout of ColorAide, run it as a module instead. Restart it after changing ColorAide.
 

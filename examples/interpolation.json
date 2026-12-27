@@ -1,0 +1,22 @@
+{
+  "title": "Blue to Yellow in Oklab and OkLCh",
+  "space": "oklab",
+  "camera": {
+    "azimuth": 300,
+    "elevation": 35
+  },
+  "layers": [
+    {
+      "type": "gamut",
+      "opacity": 0.25
+    },
+    {
+      "type": "interpolate",
+      "space": "oklab"
+    },
+    {
+      "type": "interpolate",
+      "space": "oklch"
+    }
+  ]
+}

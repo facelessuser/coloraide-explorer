@@ -1,0 +1,31 @@
+{
+  "title": "Easing Functions",
+  "view": "easing",
+  "layers": [
+    {
+      "type": "easing",
+      "easing": "linear",
+      "handles": false
+    },
+    {
+      "type": "easing",
+      "easing": "ease",
+      "handles": false
+    },
+    {
+      "type": "easing",
+      "easing": "ease-in",
+      "handles": false
+    },
+    {
+      "type": "easing",
+      "easing": "ease-out",
+      "handles": false
+    },
+    {
+      "type": "easing",
+      "easing": "ease-in-out",
+      "handles": false
+    }
+  ]
+}

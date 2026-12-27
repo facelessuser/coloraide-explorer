@@ -1,0 +1,27 @@
+{
+  "title": "sRGB, Display P3, and Rec. 2020 Cut Through Hue",
+  "space": "oklch",
+  "camera": {
+    "azimuth": -60,
+    "elevation": 20
+  },
+  "cut": {
+    "channel": "h",
+    "at": 30
+  },
+  "layers": [
+    {
+      "type": "gamut"
+    },
+    {
+      "type": "gamut",
+      "gamut": "display-p3",
+      "opacity": 0.3
+    },
+    {
+      "type": "gamut",
+      "gamut": "rec2020",
+      "style": "wire"
+    }
+  ]
+}

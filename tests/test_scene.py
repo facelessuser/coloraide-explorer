@@ -1,9 +1,29 @@
 """Test describing scenes, and turning them into geometry."""
 import json
 import math
+from pathlib import Path
 from coloraide.everything import ColorAll as Color
 from coloraide_explorer import scene
 from . import util
+
+
+EXAMPLES = Path(__file__).parent.parent / 'examples'
+
+
+class TestExamples(util.Case):
+    """Test the example scenes."""
+
+    def test_examples(self):
+        """Test that all examples work, and that there is one for every view."""
+
+        views = set()
+        for path in sorted(EXAMPLES.glob('*.json')):
+            with self.subTest(example=path.name):
+                result = scene.normalize(json.loads(path.read_text(encoding='utf-8')))
+                self.assertTrue(result['title'])
+                self.assertTrue(scene.plot(result))
+                views.add(result['view'])
+        self.assertEqual(views, set(scene.TITLES))
 
 
 class TestNormalize(util.Case):
