@@ -1,6 +1,7 @@
 """Test describing scenes, and turning them into geometry."""
 import json
 import math
+import statistics
 from array import array
 from itertools import combinations
 from pathlib import Path
@@ -393,6 +394,16 @@ class TestSample(util.Case):
                 self.assertGreater(moved, 0)
 
 
+def lab_hue(colors, gray):
+    """Get how far hues that should be 9 degrees apart are from that, trying every place that they could start at."""
+
+    off = [math.degrees(math.atan2(c['b'] - gray['b'], c['a'] - gray['a'])) - i * 9 for i, c in enumerate(colors)]
+    errors = (
+        math.sqrt(statistics.fmean(((o - start / 10 + 180) % 360 - 180) ** 2 for o in off)) for start in range(3600)
+    )
+    return f'{min(errors):.1f}°'
+
+
 class TestPlot(util.Case):
     """Test plotting layers."""
 
@@ -525,6 +536,8 @@ class TestPlot(util.Case):
             ('temperature', {'temperatures': [], 'colors': ['white', 'orange']}, ('cie',)),
             ('dominant-wavelength', {'wavelengths': [500, 600]}, ('cie',)),
             ('delta-e', {'colors': ['red', 'blue'], 'method': '76'}, ('3d', '2d', 'cie')),
+            ('munsell', {'value': [2, 9], 'chroma': [4, 30], 'dots': True}, ('3d', '2d', 'cie')),
+            ('munsell', {'rings': False, 'spokes': False, 'dots': True, 'within': ''}, ('3d', '2d', 'cie')),
         ):
             for view in views:
                 with self.subTest(name=name, options=options, view=view):
@@ -712,6 +725,123 @@ class TestPlot(util.Case):
         for m, color in zip(p['marks'], Color('orange').harmony('triad', space='oklch'), strict=True):
             self.assertClose(m['point'][:3], scene.place(color, 'oklch'))
 
+    def test_munsell(self):
+        """Test that Munsell colors are where ColorAide has them."""
+
+        layer = {'type': 'munsell', 'chroma': [4], 'hues': 5, 'within': ''}
+        p = self.plot({**layer, 'spokes': False, 'dots': True}, space='oklab')['plots'][0]
+        self.assertEqual([entry['text'] for entry in p['labels']], ['5R', '5Y', '5G', '5B', '5P'])
+        self.assertEqual(len(p['lines']), 1)
+        ring = p['lines'][0]['points']
+        self.assertClose(ring[0], ring[-1])
+        for m, name in zip(p['marks'], ('5R 5/4', '5Y 5/4', '5G 5/4', '5B 5/4', '5P 5/4', 'N 5/'), strict=True):
+            self.assertClose(m['point'][:3], scene.place(Color(name), 'oklab'))
+            if name != 'N 5/':
+                self.assertLess(min(math.dist(m['point'][:3], q[:3]) for q in ring), 1e-6)
+        # In its own space, there is nothing to disagree on
+        p = self.plot({**layer, 'spokes': False}, space='munsell')['plots'][0]
+        for x, y, z, *_ in p['lines'][0]['points']:
+            self.assertClose([math.hypot(x, y), z], [4, 5])
+
+    def test_munsell_within(self):
+        """Test that Munsell colors end exactly where a gamut does."""
+
+        layer = {'type': 'munsell', 'chroma': [8, 30], 'dots': True}
+        for within in ('srgb', 'macadam-limits'):
+            with self.subTest(within=within):
+                p = self.plot({**layer, 'within': within}, space='xyz-d65')['plots'][0]
+                self.assertLess(len(p['marks']), 21)
+                for q in [m['point'] for m in p['marks']] + [q for e in p['lines'] for q in e['points']]:
+                    self.assertTrue(scene.unplace(q[:3], 'xyz-d65').in_gamut(within, tolerance=1e-6))
+                hue = next(e for e in p['lines'] if e['width'] == 2)
+                end = scene.unplace(hue['points'][-1][:3], 'xyz-d65').convert('munsell')
+                self.assertFalse(end.set('c', lambda c: c + 0.01).in_gamut(within, tolerance=0))
+        p = self.plot({**layer, 'chroma': [30], 'spokes': False, 'dots': False, 'within': 'srgb'})['plots'][0]
+        self.assertFalse(p['lines'])
+        self.assertIn('nothing', p['report'][0]['text'])
+
+    def test_munsell_slice(self):
+        """Test that a slice goes through the first value, unless it was told where to be."""
+
+        layer = {'type': 'munsell', 'value': [3, 7]}
+        given = {'view': '2d', 'space': 'lab-d65'}
+        gray = Color('N 3/').convert('lab-d65')['l']
+        self.assertAlmostEqual(self.plot(layer, **given)['at'], gray, places=4)
+        self.assertIsNone(self.plot(layer, **given, cut={'channel': 'l', 'at': 20})['at'])
+        self.assertIsNone(self.plot({**layer, 'value': []}, **given)['at'])
+
+    def score(self, space, view='3d', **options):
+        """Get the scores of a space, by name."""
+
+        p = self.plot({'type': 'munsell', **options}, space=space, view=view)['plots'][0]
+        return dict(entry['text'].split(': ') for entry in p['report'] if ': ' in entry['text'])
+
+    def test_munsell_scores(self):
+        """Test measuring how far off a space is from Munsell."""
+
+        several = {'value': [3, 7]}
+        own = self.score('munsell', **several)
+        self.assertEqual(len(own), 6)
+        self.assertEqual({v.strip('%°') for v in own.values()}, {'0.0'})
+        # It is the same space, no matter how it is written, and no matter what is drawn
+        lab = self.score('lab-d65', **several)
+        self.assertEqual(self.score('lch-d65', **several), lab)
+        self.assertEqual(self.score('lab-d65', **several, hues=3, rings=False, spokes=False), lab)
+        self.assertEqual(self.score('lab-d65', view='2d', **several), lab)
+        self.assertGreater(float(self.score('hsl', **several)['Lightness of a value'][:-1]), 1)
+
+        gray = Color('N 5/').convert('lab-d65')
+        found = [Color('munsell', [h, 5, 6]).convert('lab-d65') for h in range(0, 360, 9)]
+        sizes = [math.hypot(c['a'] - gray['a'], c['b'] - gray['b']) for c in found]
+        # With a single ring and value, there is nothing to compare them to
+        self.assertEqual(self.score('lab-d65', chroma=[6]), {
+            'Chroma around a ring': f'{statistics.pstdev(sizes) / statistics.fmean(sizes):.1%}',
+            'Hue from one to the next': lab_hue(found, gray),
+            'Lightness of a value': f"{statistics.pstdev([c['l'] for c in [gray, *found]]) / 100:.1%}"
+        })
+
+    def test_munsell_scores_drawn(self):
+        """Test that scores are only drawn if asked to, and are the same as in the report."""
+
+        layer = {'type': 'munsell', 'value': [3, 7]}
+        self.assertIsNone(self.plot(layer, space='oklab')['plots'][0]['scores'])
+        for view in ('2d', '3d'):
+            p = self.plot({**layer, 'scores': True}, space='oklab', view=view)['plots'][0]
+            self.assertIn('3, 7', p['scores']['title'])
+            self.assertEqual(dict(p['scores']['rows']), self.score('oklab', **layer))
+        p = self.plot({**layer, 'scores': True}, space='srgb')['plots'][0]
+        self.assertIsNone(p['scores'])
+        self.assertIn('nothing', p['report'][-1]['text'])
+
+    def test_munsell_no_scores(self):
+        """Test that there are no scores if there is nothing to measure."""
+
+        for space in ('srgb', 'hwb'):
+            self.assertFalse(self.score(space))
+        self.assertFalse(self.score('oklab', view='cie'))
+        self.assertFalse(self.score('oklab', chroma=[]))
+        self.assertFalse(self.score('oklab', chroma=[40], within='srgb'))
+
+    def test_munsell_bad(self):
+        """Test values and chromas that there are no colors for, and having none."""
+
+        for options, message in (
+            ({'value': [0]}, 'value'), ({'value': [11]}, 'value'),
+            ({'chroma': [0]}, 'chroma'), ({'chroma': [-2]}, 'chroma')
+        ):
+            for view in ('2d', '3d'):
+                with self.subTest(options=options, view=view):
+                    result = scene.plot(scene.normalize({'view': view, 'layers': [{'type': 'munsell', **options}]}))
+                    self.assertIn(message, result['plots'][0]['error'])
+        for options in ({'value': []}, {'chroma': []}, {'hues': 0, 'rings': False}):
+            self.assertFalse(self.plot({'type': 'munsell', **options})['plots'][0]['lines'])
+
+    def test_hue_names(self):
+        """Test naming Munsell hues."""
+
+        for hue, name in ((0, '10RP'), (18, '5R'), (36, '10R'), (45, '2.5YR'), (359.999, '10RP'), (342, '5RP')):
+            self.assertEqual(scene.name_hue(hue), name)
+
     def test_gamut_map(self):
         """Test that colors end up where ColorAide maps them to."""
 
@@ -735,7 +865,7 @@ class TestPlot(util.Case):
 
         gray = list(Color('gray').coords())
         for kind, view in (
-            ('interpolate', '3d'), ('harmony', '2d'), ('gamut-map', '2d'), ('black-body', 'cie'),
+            ('interpolate', '3d'), ('harmony', '2d'), ('gamut-map', '2d'), ('munsell', '3d'), ('black-body', 'cie'),
             ('dominant-wavelength', 'cie')
         ):
             with self.subTest(kind=kind):

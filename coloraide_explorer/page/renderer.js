@@ -248,6 +248,9 @@ export class Renderer {
     this.marks = this.buffer('mark')
     this.markSets = []
     this.names = []
+    // What is written below everything else, and how much room that takes
+    this.scores = []
+    this.foot = 0
     this.target = {to: [0, 0, 0], was: null}
     this.start = 0
     this.moving = false
@@ -467,6 +470,7 @@ export class Renderer {
     this.diagram = diagram && {...diagram, regions: plots.flatMap(p => p.regions.map(r => ({...r, thick: p.thickness, casing: p.casing}))), notes: plots.flatMap(p => p.notes)}
     // What line has which meaning, if there are several
     this.keys = plots.flatMap(p => p.keys)
+    this.scores = plots.map(p => p.scores).filter(Boolean)
     this.chart = chart
     this.sift(table)
     this.background = background
@@ -1012,7 +1016,8 @@ export class Renderer {
     const target = was ? blend(was, to, this.morph) : to
     const eye = back.map((v, d) => v * distance + target[d])
     // Fit the scene to the narrowest side
-    const sy = 3.4 * Math.min(1, width / height)
+    const tall = height - this.foot
+    const sy = 3.4 * Math.min(1, width / tall) * tall / height
     const sx = sy * height / width
     const [near, far] = [0.1, 100]
     const rows = [[...right.map(v => v * sx), 0], [...up.map(v => v * sy), 0]]
@@ -1024,6 +1029,9 @@ export class Renderer {
       rows.push([...back.map(v => -v * k), distance * k - 2 * far * near / (far - near)], [...back.map(v => -v), distance])
     }
     rows.forEach(r => { r[3] -= dot(r, target) })
+    // Move it up to the middle of what is left of the height
+    const lift = this.foot / height
+    rows[1] = rows[1].map((v, i) => v + lift * rows[3][i])
     const matrix = new Float32Array(16)
     rows.forEach((r, i) => r.forEach((v, j) => { matrix[j * 4 + i] = v }))
     const project = p => {
@@ -1032,7 +1040,7 @@ export class Renderer {
     }
     const ray = (x, y) => {
       const nx = (x / width * 2 - 1) / sx
-      const ny = (1 - y / height * 2) / sy
+      const ny = (1 - y / height * 2 - lift) / sy
       return flat ?
         [eye.map((v, d) => v + (right[d] * nx + up[d] * ny) * distance), back.map(v => -v)] :
         [eye, right.map((v, d) => v * nx + up[d] * ny - back[d])]
@@ -1151,6 +1159,49 @@ export class Renderer {
     }
   }
 
+  arrange(width) {
+    // Lay out scores in as many columns as there is room for. Gives how high all of it is.
+
+    const pen = this.over.getContext('2d')
+    pen.save()
+    pen.font = `600 13px ${FONT}`
+    const texts = this.scores.flatMap(s => s.rows.map(([name, score]) => `${name}  ${score}`))
+    const wide = Math.max(...texts.map(text => pen.measureText(text).width)) + 24
+    pen.restore()
+    const columns = clamp(Math.floor((width - 24) / wide), 1, 3)
+    let y = 12
+    this.cells = this.scores.map(({title, rows}) => {
+      const down = Math.ceil(rows.length / columns)
+      const place = i => [24 + (i % columns) * wide, y + 20 * (1 + Math.floor(i / columns))]
+      const block = {title, y, cells: rows.map((row, i) => [...row, ...place(i)])}
+      y += 20 * (1 + down) + 8
+      return block
+    })
+    return this.scores.length ? y : 0
+  }
+
+  drawScores(pen) {
+    // Write scores below everything else
+
+    const theme = THEMES[this.scene.theme]
+    const above = this.view.height - this.foot
+    pen.textAlign = 'left'
+    for (const {title, y, cells} of this.cells) {
+      pen.font = `600 13px ${FONT}`
+      pen.fillStyle = gray(theme.text)
+      pen.fillText(title, 24, above + y)
+      for (const [name, score, x, down] of cells) {
+        pen.font = `13px ${FONT}`
+        pen.fillStyle = gray(theme.muted)
+        pen.fillText(`${name}  `, x, above + down)
+        const {width} = pen.measureText(`${name}  `)
+        pen.font = `600 13px ${FONT}`
+        pen.fillStyle = gray(theme.text)
+        pen.fillText(score, x + width, above + down)
+      }
+    }
+  }
+
   drawNames(pen) {
     // Name colors, and the scene itself
 
@@ -1197,6 +1248,7 @@ export class Renderer {
       pen.fillStyle = gray(theme.text)
       pen.fillText(this.scene.title, 24, 34, this.view.width - 48)
     }
+    this.drawScores(pen)
   }
 
   // ---- Rendering ----
@@ -1237,6 +1289,7 @@ export class Renderer {
       this.settle()
     }
     this.morph = this.progress()
+    this.foot = this.arrange(width)
     if (!this.is2D) {
       this.look(width, height)
     }

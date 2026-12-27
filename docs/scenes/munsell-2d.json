@@ -1,0 +1,10 @@
+{
+  "title": "Munsell in OkLab",
+  "view": "2d",
+  "space": "oklab",
+  "layers": [
+    {
+      "type": "munsell"
+    }
+  ]
+}

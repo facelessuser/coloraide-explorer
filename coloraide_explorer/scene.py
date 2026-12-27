@@ -16,6 +16,7 @@ from coloraide import harmonies, util
 from coloraide.cmfs import CIE_1931_2DEG
 from coloraide.gamut import pointer
 from coloraide.spaces import HSLish, HSVish, HWBish, Labish, LChish, Luminant, Prism, RGBish
+from coloraide.spaces.munsell import HUE_FAMILIES
 from coloraide.spaces.prismatic import Prismatic
 from coloraide.spectrum import wavelength_to_color
 from .color import Color
@@ -176,6 +177,17 @@ LAYERS: dict[str, dict[str, Any]] = {
         'options': ('options', {}),
         'labels': ('bool', True),
     },
+    'munsell': {
+        'value': ('numbers', [5]),
+        'chroma': ('numbers', [2, 4, 6, 8]),
+        'hues': ('count', 10),
+        'rings': ('bool', True),
+        'spokes': ('bool', True),
+        'dots': ('bool', False),
+        'within': ('choice', 'macadam-limits', 'limits'),
+        'labels': ('bool', True),
+        'scores': ('bool', False),
+    },
     'reflectance': {
         'colors': ('colors', ['orange']),
         'parts': ('bool', False),
@@ -214,8 +226,8 @@ LAYERS: dict[str, dict[str, Any]] = {
 }
 # Layers with lines that can be given a color. Others are either charts, or have a `color` that does the same.
 STROKED = (
-    'colors', 'interpolate', 'mix', 'average', 'harmony', 'gamut-map', 'spectral-locus', 'black-body', 'temperature',
-    'dominant-wavelength'
+    'colors', 'interpolate', 'mix', 'average', 'harmony', 'gamut-map', 'munsell', 'spectral-locus', 'black-body',
+    'temperature', 'dominant-wavelength'
 )
 # Everything that has lines can have thicker ones, with or without a border around them
 for _name, _fields in LAYERS.items():
@@ -229,7 +241,7 @@ for _name, _fields in LAYERS.items():
 # What only makes sense in some views
 SOLID = ['3d', '2d', 'cie']
 VIEWS = {
-    **dict.fromkeys(('gamut', 'colors', 'mix', 'average', 'harmony', 'gamut-map', 'delta-e'), SOLID),
+    **dict.fromkeys(('gamut', 'colors', 'mix', 'average', 'harmony', 'gamut-map', 'delta-e', 'munsell'), SOLID),
     # In 2D, a slice is all there is
     'slice': ['3d'],
     'mapped': ['2d'],
@@ -237,6 +249,8 @@ VIEWS = {
     'interpolate.labels': SOLID,
     'interpolate.stroke': SOLID,
     **{f'delta-e.{name}': ['3d'] for name in ('style', 'face', 'opacity', 'resolution')},
+    # Chromaticities are not from the space that would be measured
+    'munsell.scores': ['3d', '2d'],
     'gamut-sweep': ['mapping'],
     'reflectance': ['reflectance'],
     'easing': ['easing'],
@@ -665,10 +679,16 @@ def aim(scene):
 
     through = scene['cut']['through']
     if not through and scene['cut']['at'] is None and scene['view'] == '2d':
-        # Differences are from a color, so without being told otherwise, that is what to look at
-        layers = [la for la in scene['layers'] if la['visible'] and la['type'] == 'delta-e']
+        # Differences are from a color, and Munsell has a value. Without being told otherwise, that is what to look at.
+        layers = [la for la in scene['layers'] if la['visible']]
         # Those that are not a color are reported by their layer
-        through = next((c for la in layers for c in la['colors'] if Color.match(c.strip(), fullmatch=True)), '')
+        colors = (
+            c for la in layers for c in (
+                la['colors'] if la['type'] == 'delta-e' else
+                [f'color(--munsell 0 {v} 0)' for v in la['value']] if la['type'] == 'munsell' else []
+            )
+        )
+        through = next((c for c in colors if Color.match(c.strip(), fullmatch=True)), '')
     return through
 
 
@@ -1999,6 +2019,177 @@ def height(point, scene):
     return point[2]
 
 
+def name_hue(hue):
+    """Name a Munsell hue, `0` of a family being the `10` of the one before."""
+
+    family, number = divmod(round(hue / 3.6, 2) % 100, 10)
+    return f'{number or 10:g}{HUE_FAMILIES[int(family) - (not number)]}'
+
+
+def fence(path, places, within):
+    """Get the parts of a path that are within a gamut, going exactly as far as it does."""
+
+    def fits(color):
+        return not within or color.in_gamut(within, tolerance=0)
+
+    runs: list[Any] = [[]]
+    last = None
+    for t in places:
+        color = path(t)
+        inside = fits(color)
+        if last is not None and last[1] != inside:
+            good, bad = (t, last[0]) if inside else (last[0], t)
+            for _ in range(16):
+                middle = (good + bad) / 2
+                good, bad = (middle, bad) if fits(path(middle)) else (good, middle)
+            runs[-1].append(path(good))
+        if inside:
+            runs[-1].append(color)
+        elif runs[-1]:
+            runs.append([])
+        last = t, inside
+    return [run for run in runs if run]
+
+
+def spread_out(groups):
+    """Get how much numbers differ from the average of their group, relative to it, over all groups."""
+
+    off: list[float] = []
+    for group in groups:
+        middle = sum(group) / len(group)
+        off.extend(v / middle - 1 if middle else 0.0 for v in group)
+    return math.sqrt(sum(v * v for v in off) / len(off))
+
+
+def turn_apart(angles):
+    """Get the average of angles, and how far each is from it, in degrees."""
+
+    middle = math.degrees(math.atan2(*(sum(f(math.radians(a)) for a in angles) for f in (math.sin, math.cos))))
+    return middle, [(a - middle + 180) % 360 - 180 for a in angles]
+
+
+def score_munsell(layer, scene):
+    """
+    Measure how far a space is from agreeing with Munsell, all of which is 0 if it does.
+
+    This always uses every hue that there is data for, so that it doesn't depend on what is drawn.
+    """
+
+    lay = laid(scene)
+    if scene['view'] == 'cie' or lay['kind'] == 'rect' or lay['shell'] or not layer['chroma'] or not layer['value']:
+        return []
+    within = layer['within']
+    black, white = (place(Color(c), scene['space'])[2] for c in ('black', 'white'))
+    rings: dict[Any, Any] = {}
+    spokes: dict[Any, Any] = {}
+    levels, steps = [], []
+    for value in dict.fromkeys(layer['value']):
+        x, y, z = place(Color('munsell', [0, value, 0]), scene['space'])
+        steps.append((z - black) / value)
+        level = [z]
+        for hue, chroma in product(range(0, 360, 9), dict.fromkeys(layer['chroma'])):
+            color = Color('munsell', [hue, value, chroma])
+            if within and not color.in_gamut(within, tolerance=0):
+                continue
+            a, b, c = place(color, scene['space'])
+            level.append(c)
+            found = math.hypot(a - x, b - y) / chroma, math.degrees(math.atan2(b - y, a - x))
+            rings.setdefault((value, chroma), []).append(found[0])
+            spokes.setdefault((value, hue), []).append(found)
+        levels.append(level)
+    if not rings:
+        return []
+
+    bends, uneven = [], []
+    for value in dict.fromkeys(layer['value']):
+        turns = []
+        for (v, hue), found in spokes.items():
+            if v == value:
+                middle, off = turn_apart([a for _, a in found])
+                bends.extend(off)
+                turns.append((hue, middle))
+        if turns:
+            # Where hues start doesn't matter, and neither does which way they go
+            uneven.extend(min(
+                (turn_apart([a - way * h for h, a in turns])[1] for way in (1, -1)),
+                key=lambda off: sum(o * o for o in off)
+            ))
+
+    def typical(numbers):
+        return math.sqrt(sum(n * n for n in numbers) / len(numbers))
+
+    flat = typical([z - sum(level) / len(level) for level in levels for z in level]) / abs(white - black)
+    several = len({*layer['chroma']}) > 1
+    apart = spread_out([r for r, _ in found] for found in spokes.values())
+    scores = [
+        ('Chroma around a ring', f'{spread_out(rings.values()):.1%}'),
+        ('Chroma from ring to ring', f'{apart:.1%}' if several else ''),
+        ('Hue from one to the next', f'{typical(uneven):.1f}°'),
+        ('Hue along a line', f'{typical(bends):.1f}°' if several else ''),
+        ('Lightness of a value', f'{flat:.1%}'),
+        ('Lightness from value to value', f'{spread_out([steps]):.1%}' if len(steps) > 1 else '')
+    ]
+    return [(name, text) for name, text in scores if text]
+
+
+def plot_munsell(layer, scene):
+    """Plot colors that are evenly spaced according to Munsell."""
+
+    if any(not 0 < v <= 10 for v in layer['value']):
+        raise SceneError("'value' should be more than 0, and no more than 10")
+    if any(c <= 0 for c in layer['chroma']):
+        raise SceneError("'chroma' should be more than 0")
+    within = layer['within']
+    # Start from red, which with five or ten of them gives the hues that the families are named after
+    hues = [(18 + i * 360 / layer['hues']) % 360 for i in range(int(layer['hues']))]
+    farthest = max(layer['chroma'], default=0)
+    labels, report = [], []
+    marks: list[Any] = []
+    lines: list[Any] = []
+    for n, value in enumerate(layer['value']):
+        def get(hue, chroma, value=value):
+            return Color('munsell', [hue, value, chroma])
+
+        shown = 0
+        if layer['rings']:
+            for chroma in layer['chroma']:
+                # The data has a hue every 9 degrees, and these include all of them
+                runs = fence(lambda h, chroma=chroma: get(h, chroma), [i * 2.25 for i in range(161)], within)
+                lines.extend(line(run, scene, 4) for run in runs)
+                shown += len(runs)
+        for hue in hues:
+            # Gray doesn't have a hue, so start right next to it. Otherwise, lines turn to get there in polar spaces.
+            steps = [max(farthest * i / 40, 0.01) for i in range(41)] if farthest else []
+            runs = fence(lambda c, hue=hue: get(hue, c), steps, within)
+            if layer['spokes']:
+                lines.extend(line(run, scene, 2) for run in runs)
+                shown += len(runs)
+            dots = [c for c in layer['chroma'] if not within or get(hue, c).in_gamut(within, tolerance=0)]
+            if layer['dots']:
+                marks.extend(mark(get(hue, c), scene, 8) for c in dots)
+                shown += len(dots)
+            if layer['labels'] and runs and not n:
+                # Just past the end of what is there
+                end = runs[-1][-1]['c'] if layer['spokes'] or not dots else max(dots)
+                labels.append({'text': name_hue(hue), 'point': point(get(hue, end + farthest * 0.06), scene)})
+        if layer['dots']:
+            marks.append(mark(get(0, 0), scene, 8))
+        text = f'Value {value:g}' if shown or not within else f'Value {value:g} has nothing that is within {within}'
+        report.append({'text': text, 'rgb': show(get(0, 0), scene)})
+    scores = score_munsell(layer, scene)
+    values = ', '.join(f'{v:g}' for v in layer['value'])
+    title = f'Values {values} are' if len(layer['value']) > 1 else f'Value {values} is'
+    title = f'{title} this far off from Munsell'
+    if scores:
+        report.extend({'text': text} for text in (f'{title}:', *(f'{name}: {score}' for name, score in scores)))
+    elif layer['scores'] and scene['view'] != 'cie':
+        report.append({'text': 'There is nothing that can be scored'})
+    return {
+        'marks': marks, 'lines': lines, 'labels': labels, 'report': report,
+        'scores': {'title': title, 'rows': scores} if layer['scores'] and scores else None
+    }
+
+
 def plot_spectral_locus(layer, scene):
     """Plot the spectral locus and the line of purples that closes it."""
 
@@ -2132,6 +2323,7 @@ PLOTS = {
     'mapped': plot_mapped,
     'gamut-sweep': plot_gamut_sweep,
     'delta-e': plot_delta_e,
+    'munsell': plot_munsell,
     'reflectance': plot_reflectance,
     'easing': plot_easing,
     'spectral-locus': plot_spectral_locus,
@@ -2160,6 +2352,7 @@ def tidy(result):
             run = []
     marks = [m for m in result.get('marks', []) if finite(m['point'])]
     empty: dict[str, Any] = {'report': [], 'tint': None, 'regions': [], 'notes': [], 'labels': [], 'keys': []}
+    empty['scores'] = None
     return {**empty, **result, 'marks': marks, 'lines': lines}
 
 

@@ -121,6 +121,15 @@ SCENES = {
     'ball-clear': {**BALL, 'layers': [{**BALL['layers'][0], 'opacity': 0.4}]},
     'ball-cut': {**BALL, 'cut': {'channel': 'l', 'at': 0.55}},
     'ball-wire': {**BALL, 'layers': [{**BALL['layers'][0], 'style': 'wire'}]},
+    # The name of the most colorful hue is above everything else
+    'names': {
+        'view': '2d', 'space': 'oklch', 'plane': {'polar': False}, 'layers': [{'type': 'munsell', 'stroke': 'blue'}]
+    },
+    **{
+        f'scores-{view}{suffix}': {
+            'view': view, 'space': 'oklab', 'layers': [{'type': 'munsell', 'labels': False, 'scores': scores}]
+        } for view in ('2d', '3d') for suffix, scores in (('', True), ('-off', False))
+    },
     'lines': {'view': '2d', 'space': 'oklab', 'layers': [
         {'type': 'interpolate'}, {'type': 'harmony'}, {'type': 'gamut-map', 'trace': True}, {'type': 'delta-e'}
     ]}
@@ -352,3 +361,28 @@ class TestRender(unittest.TestCase):
         for name in ('channels', 'reflectance', 'easing', 'mapping', 'lines'):
             with self.subTest(name=name):
                 self.assertGreater(self.share(name, lambda r, g, b: max(r, g, b) > 120), 0.005)
+
+    def test_names(self):
+        """Test that there is room for a name that is past the end of its line."""
+
+        pixels = self.images['names'].load()
+        # Inside of the frame, and around the hue
+        spots = [(x, y) for y in range(80, 330) for x in range(150, 200)]
+        top = min(y for x, y in spots if self.vivid(*pixels[x, y]))
+        self.assertGreater(sum(min(pixels[x, y]) > 200 for x, y in spots if y < top), 20)
+
+    def test_scores(self):
+        """Test that scores are below everything else, which makes room for them."""
+
+        def bright(name, rows):
+            pixels = self.images[name].load()
+            return sum(min(pixels[x, y]) > 200 for x in range(400) for y in rows)
+
+        for view in ('2d', '3d'):
+            with self.subTest(view=view):
+                self.assertGreater(bright(f'scores-{view}', range(300, 400)), 300)
+                self.assertLess(bright(f'scores-{view}-off', range(360, 400)), 50)
+        # The whole plot is still there, only that it is smaller
+        frame = [self.images[name].load() for name in ('scores-2d', 'scores-2d-off')]
+        ends = [next(y for y in range(100, 400) if min(pixels[72, y]) < 100) for pixels in frame]
+        self.assertLess(ends[0], ends[1] - 50)

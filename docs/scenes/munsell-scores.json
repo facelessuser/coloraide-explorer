@@ -1,0 +1,20 @@
+{
+  "title": "Munsell in CAM16 UCS",
+  "space": "cam16-ucs",
+  "proportions": "true",
+  "camera": {
+    "azimuth": -60,
+    "elevation": 25
+  },
+  "layers": [
+    {
+      "type": "munsell",
+      "value": [
+        3,
+        5,
+        7
+      ],
+      "scores": true
+    }
+  ]
+}

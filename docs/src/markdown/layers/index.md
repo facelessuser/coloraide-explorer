@@ -25,6 +25,7 @@ Layer                                                                | Views    
 [`mapped`](mapping.md#mapped)                                        | 2D               | All of a slice, mapped to a gamut.
 [`gamut-sweep`](mapping.md#gamut-sweep)                              | `mapping`        | What gamut mapping does to a row of colors.
 [`delta-e`](differences.md#delta-e)                                  | 3D, 2D, CIE      | Everything that is just as different from a color.
+[`munsell`](differences.md#munsell)                                  | 3D, 2D, CIE      | Colors that are evenly spaced according to Munsell.
 [`spectral-locus`](chromaticity.md#spectral-locus)                   | 3D, 2D           | The colors of single wavelengths.
 [`white-points`](chromaticity.md#white-points)                       | CIE              | White points.
 [`black-body`](chromaticity.md#black-body)                           | CIE              | The color of something that glows.
@@ -52,8 +53,8 @@ Field       | Default | Description
     Gamuts only have it in CIE diagrams. To have it on all layers, set it on the scene, and to always have it, set it in
     [`defaults.json`](../scenes/index.md#defaults).
 
--   `stroke` is on `colors`, `interpolate`, `mix`, `average`, `harmony`, `gamut-map`, `spectral-locus`, `black-body`,
-    `temperature`, and `dominant-wavelength`. Without it, paths have their own colors in 3D. In 2D and CIE
+-   `stroke` is on `colors`, `interpolate`, `mix`, `average`, `harmony`, `gamut-map`, `munsell`, `spectral-locus`,
+    `black-body`, `temperature`, and `dominant-wavelength`. Without it, paths have their own colors in 3D. In 2D and CIE
     diagrams, they are white, or black in the light theme, as they would disappear in front of their own colors. If the
     background of a CIE diagram is at full strength, they are gray, as white cannot be seen in the middle of it. Lines that only connect things have the color of
     the text.

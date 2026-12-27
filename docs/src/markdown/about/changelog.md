@@ -9,6 +9,7 @@ icon: lucide/scroll-text
 -   **NEW**: Add `style`, `face`, `opacity`, and `resolution` to `delta-e`, which are for these surfaces.
 -   **NEW**: Add `extrapolate` to `interpolate`, which shows what comes before the first and after the last color, and
     `range`, which is how far that goes.
+-   **NEW**: Add the `munsell` layer, which shows how well a space follows the Munsell color system, and measures it.
 -   **NEW**: Add `at` to `interpolate` and `reflectance`, which marks exact positions.
 
 ## 0.1.0a6

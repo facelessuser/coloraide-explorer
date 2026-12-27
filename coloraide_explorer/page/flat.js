@@ -263,6 +263,8 @@ export class Flat {
       marks[i] *= 1.3
     }
     renderer.upload(this.marks, marks)
+    // Names that are not at a mark may be past everything else, and are left out if they don't fit
+    renderer.names.filter(n => n.middle).forEach(n => this.moved(n.set.data.slice(0, 3), 3, seen))
     this.measure(seen)
   }
 
@@ -540,7 +542,7 @@ export class Flat {
     const whole = wheel && !plane.x && !plane.y
     const [left, top, right, bottom] = whole ? [56, 76, 56, 52] : [72, 76, 28, 60]
     const w = Math.max(20, width - left - right)
-    const h = Math.max(20, height - top - bottom)
+    const h = Math.max(20, height - top - bottom - renderer.foot)
     let x = plane.x || extent.x
     let y = plane.y || extent.y
     if (equal) {

@@ -1,0 +1,26 @@
+{
+  "title": "Munsell in OkLab",
+  "space": "oklab",
+  "proportions": "true",
+  "camera": {
+    "azimuth": -60,
+    "elevation": 25
+  },
+  "layers": [
+    {
+      "type": "munsell",
+      "value": [
+        2,
+        4,
+        6,
+        8
+      ],
+      "chroma": [
+        4,
+        8,
+        12,
+        16
+      ]
+    }
+  ]
+}

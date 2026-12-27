@@ -72,3 +72,88 @@ gamuts:
     and more to look at one up close.
 
 -   Surfaces end where colors can no longer be seen, just like lines, but go on past white.
+
+## Munsell
+
+`munsell` shows colors that are evenly spaced according to the Munsell color system, which was measured by asking people. How
+well a space follows it is a good hint of how perceptual it is.
+
+![Munsell colors in OkLab](../images/diagrams/munsell-2d.png#only-dark)
+![Munsell colors in OkLab](../images/diagrams/munsell-2d-light.png#only-light)
+
+```json
+--8<-- "munsell-2d.json"
+```
+
+In a space that agreed with it completely, rings would be circles that are just as far from each other, and hues would be
+straight lines with the same angle between them.
+
+
+Field    | Default            | Description
+-------- | ------------------ | -----------
+`value`  | `[5]`              | Munsell Values, which is how light colors are, above 0 and up to 10.
+`chroma` | `[2, 4, 6, 8]`     | Munsell Chromas, which is how colorful they are.
+`hues`   | `10`               | How many hues there are, from 0 to 100, evenly spaced and starting from `5R`.
+`rings`  | `true`             | Connect everything that has the same chroma.
+`spokes` | `true`             | Connect everything that has the same hue.
+`dots`   | `false`            | Mark every hue at every chroma.
+`within` | `"macadam-limits"` | Gamut to stay in. Everything is shown if empty.
+`labels` | `true`             | Name the hues.
+`scores` | `false`            | Write [scores](#scores) below the plot, in 3D and 2D.
+
+-   With several values, there is a set of rings for each, one above the other in 3D. A space that agrees with how light they
+    are has flat ones, and the same distance between them:
+
+    ![Several Munsell Values in OkLab](../images/diagrams/munsell-3d.png#only-dark)
+    ![Several Munsell Values in OkLab](../images/diagrams/munsell-3d-light.png#only-light)
+
+    ```json
+    --8<-- "munsell-3d.json"
+    ```
+
+    Set [`proportions`](../scenes/3d.md#proportions) to `true`, or circles are stretched. Hues are only named for the first
+    value.
+
+-   In 2D, everything is flattened onto the slice, no matter how light it is. If the slice has neither `at` nor `through`, it
+    goes through the gray of the first value.
+
+-   The data only has certain colors, and everything between them is interpolated. It has 40 hues and every other chroma, so
+    5, 10, 20, or 40 `hues` and an even `chroma` are exact.
+
+-   Some of the data was extrapolated to colors that no surface can have. These are left out by the default of `within`,
+    which is not the same as only having what was measured. Lines end where the gamut does.
+
+-   Munsell is defined for illuminant C. Colors are adapted to the white point of the space, except in CIE diagrams, where the
+    rings are around illuminant C.
+
+### Scores
+
+The report has numbers for how far a space is from agreeing with Munsell. Less is better, and all of them are 0 for Munsell
+itself. To have them in the image as well, turn on `scores`:
+
+![Scores of several Munsell Values in CAM16 UCS](../images/diagrams/munsell-scores.png#only-dark)
+![Scores of several Munsell Values in CAM16 UCS](../images/diagrams/munsell-scores-light.png#only-light)
+
+```json
+--8<-- "munsell-scores.json"
+```
+
+Score                        | Description
+---------------------------- | -----------
+Chroma around a ring         | How much the distance from gray varies between hues. 0% if rings are round.
+Chroma from ring to ring     | How much it varies per step of chroma. 0% if rings are evenly spaced.
+Hue from one to the next     | How far hues are from being evenly spaced.
+Hue along a line             | How far hues change with chroma. 0° if lines are straight.
+Lightness of a value         | How much lightness varies between colors of the same value, black to white being 100%.
+Lightness from value to value | How much it varies per step of value. 0% if values are evenly spaced, starting from black.
+
+-   They are measured from the gray of each value, and are typical amounts, as in a standard deviation, of everything in
+    `value` and `chroma`.
+
+-   All 40 hues of the data are used, no matter how many are shown. To compare spaces, only `value`, `chroma`, and `within`
+    have to be the same.
+
+-   Scores that compare rings or values need more than one of them. Spaces without hue, such as RGB, don't have any scores, and
+    neither do HWB and CIE diagrams.
+
+-   Munsell Value only depends on luminance. So does the lightness of CIELAB, which gives it an advantage.
