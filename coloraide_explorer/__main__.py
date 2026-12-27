@@ -182,6 +182,14 @@ def outputs(args, sources):
     return paths
 
 
+def rename(paths, suffix):
+    """Add something to the end of the name of all images."""
+
+    if any(c in suffix for c in '/\\'):
+        raise SceneError(f"'{suffix}' is added to the name of images, so it can't have a folder in it")
+    return [path.with_name(f'{path.stem}{suffix}{path.suffix}') for path in paths]
+
+
 def dress(theme, jobs, paths):
     """Give all scenes a theme. With both, there are two images of each, which are named after their theme."""
 
@@ -201,7 +209,7 @@ def render(args):
     sources = [*args.scenes, *(sorted(folder.glob('*.json')) if args.all else [])]
     if not sources:
         raise SceneError('There is nothing to render, give a scene or use --all')
-    paths = outputs(args, sources)
+    paths = rename(outputs(args, sources), args.suffix)
     jobs = [load(s, args.set) for s in sources]
 
     # Find out about bad colors and options before drawing anything
@@ -298,6 +306,10 @@ def main(argv=None):
     image.add_argument(
         '--theme', choices=['light', 'dark', 'both'],
         help='Theme to use instead of the one of the scene. Both adds the name of the theme to that of the images.'
+    )
+    image.add_argument(
+        '--suffix', default='', metavar='TEXT',
+        help="Add something to the name of every image. If it starts with a dash, use an equal sign: '--suffix=-light'."
     )
     image.add_argument(
         '--browser', '-b', help='Chromium based browser, or Firefox, to draw with. Also: EXPLORER_BROWSER.'

@@ -70,6 +70,13 @@ coloraide-explorer render mine.json -o mine.png --theme light
 coloraide-explorer render --all -o folder --theme both
 ```
 
+`--suffix` adds something to the name of every image, such as to draw only the light ones again without replacing others. The
+equal sign is needed if it starts with a dash:
+
+```
+coloraide-explorer render --all -o folder --theme light --suffix=-light
+```
+
 It fails, with a non-zero exit code, if a scene contains anything that isn't recognized.
 
 ## Scenes

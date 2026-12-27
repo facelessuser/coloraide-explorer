@@ -276,7 +276,7 @@ class TestMain(util.FolderCase):
         self.assertEqual([f['name'] for f in found], ['a'])
 
     def test_theme(self):
-        """Test that the theme that was asked for is the one that is used."""
+        """Test that the theme that was asked for is used, and what images are called."""
 
         name = self.write('a.json', {'theme': 'dark'})
         for options, expected in (
@@ -284,13 +284,18 @@ class TestMain(util.FolderCase):
             (['--theme', 'light'], {'a.png': 'light'}),
             (['--theme', 'light', '--set', 'theme=dark'], {'a.png': 'light'}),
             (['--theme', 'both'], {'a-dark.png': 'dark', 'a-light.png': 'light'}),
-            (['--theme', 'both', '-o', 'b.png'], {'b-dark.png': 'dark', 'b-light.png': 'light'})
+            (['--theme', 'both', '-o', 'b.png'], {'b-dark.png': 'dark', 'b-light.png': 'light'}),
+            (['--suffix', '2'], {'a2.png': 'dark'}),
+            (['--theme', 'light', '--suffix=-light'], {'a-light.png': 'light'}),
+            (['--suffix=-new', '-o', 'x.y.png'], {'x.y-new.png': 'dark'}),
+            (['--theme', 'both', '--suffix=-new'], {'a-new-dark.png': 'dark', 'a-new-light.png': 'light'})
         ):
             with self.subTest(options=options), mock.patch.object(main, 'draw', return_value=0) as draw:
                 self.assertEqual(self.run_main('render', name, '--browser', 'any', *options)[0], 0)
                 _, jobs, paths, _ = draw.call_args.args
                 self.assertEqual({str(p): job['theme'] for p, job in zip(paths, jobs, strict=True)}, expected)
         self.assertEqual(self.run_main('render', name, '--theme', 'nope')[0], 2)
+        self.refuses("can't have a folder", 'render', name, '--suffix', '/b')
 
     def test_browser(self):
         """Test a browser that isn't there."""

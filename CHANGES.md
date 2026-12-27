@@ -4,6 +4,7 @@
 
 -   **NEW**: Allow `stroke`, and the `color` of `gamut` and `delta-e`, to be different for each theme.
 -   **NEW**: Add `--theme` to `render`, which draws images in a `light` or `dark` theme, or in `both`.
+-   **NEW**: Add `--suffix` to `render`, which adds something to the name of every image.
 -   **NEW**: Colors that tell gamuts and differences apart are easier to see in the light theme.
 
 ## 0.1.0a2
