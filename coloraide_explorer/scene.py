@@ -834,10 +834,15 @@ def sample(options, start, stop):
 # ---- Everything that is drawn with points and lines ----
 
 
-def mark(color, scene, size=11, hollow=False, label='', diamond=False):
-    """Mark a color with a circle, or with a diamond if it is outside of a gamut."""
+def mark(color, scene, size=11, label='', shape='circle'):
+    """
+    Mark a color.
 
-    return {'point': point(color, scene), 'size': size, 'hollow': hollow, 'diamond': diamond, 'label': label}
+    A `circle` is a color that is where it is shown, a `diamond` is one that is outside of a gamut, and a `pentagon` is
+    one that is not on the slice. What is `hollow` is only aimed at.
+    """
+
+    return {'point': point(color, scene), 'size': size, 'shape': shape, 'label': label}
 
 
 def line(colors, scene, width=2, plain=False):
@@ -1431,7 +1436,7 @@ def plot_rays(runs, labels, scene):
             target = run.at(aim)
             if last:
                 lines.append({**line(run.between(last, target), scene, 4), 'tint': colors['fix']})
-                marks.append(mark(target, scene, 7, hollow=True))
+                marks.append(mark(target, scene, 7, shape='hollow'))
             lines.append({**line(run.ray(start, aim, hit), scene, 4), 'tint': colors['ray']})
             marks.append(mark(run.at(start), scene, 6))
             if not hit:
@@ -1458,7 +1463,7 @@ def plot_gamut_map(layer, scene):
         color = parse(text)
         # What is inside of the gamut is already where it ends up
         outside = not color.in_gamut(layer['gamut'])
-        marks.append(mark(color, scene, 13 if outside else 11, diamond=outside))
+        marks.append(mark(color, scene, 13 if outside else 11, shape='diamond' if outside else 'circle'))
         for method in layer['methods']:
             mapped, runs = trace.fit(color, layer['gamut'], method=method, **layer['options'])
             steps = plot_rays(runs, layer['labels'], scene) if layer['trace'] else None
@@ -1591,7 +1596,7 @@ def plot_delta_e(layer, scene):
         away = least > 1e-6 and scene['view'] != 'cie'
         if away:
             start, least = contours.lowest(differ, start, size)
-        marks.append(mark(color, scene, 9, hollow=away))
+        marks.append(mark(color, scene, 9, shape='pentagon' if away else 'circle'))
         report.append(describe(color, scene))
         if away:
             report.append({'text': f'The slice is at least {least:.3g} away from it'})
@@ -1654,7 +1659,7 @@ def plot_white_points(layer, scene):
     whites = [(name, chromaticity.WHITES[name]) for name in layer['whites']]
     return {
         'marks': [
-            {'point': spot(xy, scene), 'size': 8, 'hollow': False, 'label': name if layer['labels'] else ''}
+            {'point': spot(xy, scene), 'size': 8, 'shape': 'circle', 'label': name if layer['labels'] else ''}
             for name, xy in whites
         ],
         'report': [{'text': f'{name}: {xy[0]:.5f} {xy[1]:.5f}', 'rgb': spot(xy, scene)[3:]} for name, xy in whites]
@@ -1694,7 +1699,7 @@ def plot_temperature(layer, scene):
         duv = layer['duv'][i] if i < len(layer['duv']) else 0
         p = heat(scene, method, t, duv)
         text = f'{t:g} K' + (f', Duv {duv:g}' if duv else '')
-        marks.append({'point': p, 'size': 11, 'hollow': False, 'label': text if labels else ''})
+        marks.append({'point': p, 'size': 11, 'shape': 'circle', 'label': text if labels else ''})
         report.append({'text': text, 'rgb': p[3:]})
     for name in layer['colors']:
         c = parse(name)
@@ -1704,7 +1709,7 @@ def plot_temperature(layer, scene):
         report.append({'text': text, 'rgb': show(c, scene)})
         if math.isfinite(t) and t > 0:
             closest = heat(scene, method, t)
-            marks.append({'point': closest, 'size': 7, 'hollow': False, 'label': f'{t:.0f} K' if labels else ''})
+            marks.append({'point': closest, 'size': 7, 'shape': 'circle', 'label': f'{t:.0f} K' if labels else ''})
             lines.append({'points': [point(c, scene), closest], 'width': 2, 'plain': True})
     return {'marks': marks, 'lines': lines, 'report': report}
 
@@ -1734,8 +1739,8 @@ def plot_dominant_wavelength(layer, scene):
         # For a purple, both are the wavelength on the other side, only that one of them is negative
         sides = [(near, tell(wave)), (far, tell(other if wave > 0 else -wave))]
         for xy, text in sides:
-            marks.append({'point': spot(xy, scene), 'size': 8, 'hollow': False, 'label': text if labels else ''})
-        marks.append({'point': spot(white, scene), 'size': 7, 'hollow': False, 'label': ''})
+            marks.append({'point': spot(xy, scene), 'size': 8, 'shape': 'circle', 'label': text if labels else ''})
+        marks.append({'point': spot(white, scene), 'size': 7, 'shape': 'circle', 'label': ''})
         lines.append({
             'points': [spot(near, scene), *([] if single else [point(c, scene)]), spot(white, scene), spot(far, scene)],
             'width': 2,

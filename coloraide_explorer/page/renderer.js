@@ -143,34 +143,42 @@ const LINE = {
     }`
 }
 
+// What marks can look like. Shaders know them by where they are in here.
+const SHAPES = ['circle', 'hollow', 'diamond', 'pentagon']
+
 const MARK = {
   attributes: [['position', 3], ['color', 3], ['diameter', 1], ['shape', 1]],
   vertex: `
     uniform mat4 camera;
     uniform float px;
     out vec3 paint;
-    flat out float span, ring, dots, diamond;
+    flat out float span, dots;
+    flat out int kind;
     void main() {
       paint = color;
       dots = px;
-      // Circles are 0, those that are hollow are 1, and diamonds are -1
-      ring = max(shape, 0.0);
-      diamond = step(shape, -0.5);
-      // Diamonds cover less, so they have to be larger to look the same size
-      span = diameter * (1.0 + 0.3 * diamond);
+      kind = int(shape + 0.5);
+      // Those with corners cover less, so they have to be larger to look the same size
+      span = diameter * (kind == 2 ? 1.3 : kind == 3 ? 1.35 : 1.0);
       gl_Position = camera * vec4(position, 1.0);
       gl_Position.z -= 0.0006 * gl_Position.w;
       gl_PointSize = span * px;
     }`,
   fragment: `
     in vec3 paint;
-    flat in float span, ring, dots, diamond;
+    flat in float span, dots;
+    flat in int kind;
     uniform float alpha, bold;
     out vec4 result;
     void main() {
       // Distance from the edge
-      vec2 away = abs(gl_PointCoord - 0.5);
-      float d = mix(0.5 - length(away), (0.5 - away.x - away.y) * 0.7071, diamond) * span;
+      vec2 at = gl_PointCoord - 0.5;
+      float side = abs(at.x), d = 0.5 - length(at);
+      if (kind == 2) d = (0.5 - side - abs(at.y)) * 0.7071;
+      // The bottom, the lower sides, and the upper ones
+      if (kind == 3) d = 0.4045 - max(at.y, max(side * 0.9511 + at.y * 0.309, side * 0.5878 - at.y * 0.809));
+      d *= span;
+      float ring = kind == 1 ? 1.0 : 0.0;
       // How far past a distance this is, being in between for the one pixel that it goes through
       #define PAST(at) clamp((d - (at)) * dots + 0.5, 0.0, 1.0)
       float cover = PAST(0.0) * (1.0 - ring * PAST(4.2 * bold));
@@ -473,7 +481,7 @@ export class Renderer {
     const marks = plots.map((p, i) => ({
       key: keys[i],
       data: new Float32Array(p.marks.flatMap(
-        m => [...this.toScene(m.point), ...m.point.slice(3), m.size, m.diamond ? -1 : m.hollow ? 1 : 0]
+        m => [...this.toScene(m.point), ...m.point.slice(3), m.size, SHAPES.indexOf(m.shape)]
       ))
     }))
     this.target = {to: focus ? this.toScene(focus) : [0, 0, 0], was: null}

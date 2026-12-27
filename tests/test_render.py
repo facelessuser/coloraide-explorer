@@ -75,6 +75,11 @@ SCENES = {
         'view': '2d', 'space': 'oklch', 'cut': {'channel': 'h', 'at': 30}, 'size': [400, 400], 'scale': 2,
         'layers': [{'type': 'gamut-map', 'colors': ['oklch(0.6 0.4 30)'], 'labels': False}]
     },
+    # A color above a slice that is without any
+    'off': {
+        'view': '2d', 'space': 'oklab', 'cut': {'channel': 'l', 'at': 0.8}, 'size': [400, 400], 'scale': 2,
+        'layers': [{'type': 'delta-e', 'colors': ['#a03020'], 'distances': [40], 'labels': False}]
+    },
     'lines': {'view': '2d', 'space': 'oklab', 'layers': [
         {'type': 'interpolate'}, {'type': 'harmony'}, {'type': 'gamut-map', 'trace': True}, {'type': 'delta-e'}
     ]}
@@ -199,6 +204,21 @@ class TestRender(unittest.TestCase):
         # Without a hole, and half as wide halfway to the top
         self.assertGreater(width[at], len(width) * 0.8)
         self.assertLess(width[at // 2], width[at] * 0.7)
+
+    def test_off_slice(self):
+        """Test that a color that is not on the slice is filled in, and that it is a pentagon."""
+
+        image = self.images['off']
+        pixels = image.load()
+        spots = [(x, y) for x in range(image.width) for y in range(image.height) if self.vivid(*pixels[x, y])]
+        rows = [y for _, y in spots]
+        width = [sum(y == row for y in rows) for row in range(min(rows), max(rows) + 1)]
+        widest = max(width)
+        # Without a hole, with a point at the top, the widest above the middle, and a flat bottom that is less wide
+        self.assertGreater(len(spots), len(width) * widest * 0.55)
+        self.assertLess(width[0], widest * 0.5)
+        self.assertLess(width.index(widest), len(width) / 2)
+        self.assertTrue(widest * 0.4 < width[-1] < widest * 0.85, width)
 
     def test_cube(self):
         """Test that a space that is narrow in one direction fills the image, unless told otherwise."""

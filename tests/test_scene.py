@@ -536,10 +536,17 @@ class TestPlot(util.Case):
 
         def diamonds(gamut):
             layer = {'type': 'gamut-map', 'colors': ['red', 'color(display-p3 0 1 0)'], 'gamut': gamut}
-            return [m['diamond'] for m in self.plot(layer)['plots'][0]['marks']]
+            return [m['shape'] == 'diamond' for m in self.plot(layer)['plots'][0]['marks']]
 
         self.assertEqual(diamonds('srgb'), [False, False, True, False])
         self.assertEqual(diamonds('display-p3'), [False] * 4)
+
+    def test_off_slice(self):
+        """Test that only colors that are not on the slice are pentagons."""
+
+        layer = {'type': 'delta-e', 'colors': ['#5080c0', '#a03020']}
+        shown = self.plot(layer, view='2d', space='oklab', cut={'channel': 'l', 'through': '#5080c0'})
+        self.assertEqual([m['shape'] for m in shown['plots'][0]['marks']], ['circle', 'pentagon'])
 
     def test_reduction(self):
         """Test that all of the path is shown if asked for, which ends at the lightness that is aimed for."""

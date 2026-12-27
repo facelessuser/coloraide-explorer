@@ -6,6 +6,7 @@
 -   **NEW**: Add `fixed` to `plane`, which is the other channel that a slice of CMYK has to hold.
 -   **NEW**: Colors of `gamut-map` that are outside of the gamut are diamonds instead of hollow, so that their color can be
     seen. Those that are inside no longer look as if they were outside.
+-   **NEW**: Colors of `delta-e` that are not on the slice are pentagons instead of hollow.
 
 ## 0.1.0a5
 
