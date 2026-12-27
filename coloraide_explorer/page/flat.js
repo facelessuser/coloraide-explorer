@@ -1,7 +1,7 @@
 // Draws what is flat: the face of a cut straight on, or a CIE diagram. The renderer still does the cutting and the drawing,
 // this decides where everything goes.
 
-import {AXES, FONT, MONO, TAU, THEMES, clamp, css, gray, niceStep, tidy} from '/common.js'
+import {AXES, FONT, MONO, TAU, THEMES, angle, angleStep, clamp, css, gray, niceStep, tidy} from '/common.js'
 
 // Directions in which the edge of a color wheel is measured
 const BEARINGS = 1440
@@ -127,9 +127,9 @@ export class Flat {
     return tube ? clamp(at ?? fit.hi[0] / 2, fit.hi[0] * 0.002, fit.hi[0]) : this.renderer.level(d)
   }
 
-  reach(angle) {
+  reach(bearing) {
     // How far out the edge is in a direction
-    const at = ((angle / TAU % 1) + 1) % 1 * BEARINGS
+    const at = ((bearing / TAU % 1) + 1) % 1 * BEARINGS
     const i = Math.floor(at) % BEARINGS
     return this.edge[i] + (this.edge[(i + 1) % BEARINGS] - this.edge[i]) * (at - Math.floor(at))
   }
@@ -720,8 +720,10 @@ export class Flat {
     // The value that everything here shares
     const {channel} = scene.cut
     const value = this.level()
-    const degrees = way.d < 0 && turn === 360 ? '°' : ''
-    const about = way.chart ? renderer.diagram.name : `${channel} = ${tidy(Number(value.toPrecision(4)))}${degrees}`
+    // Only enough digits to read, unless it is a simple part of a turn
+    const short = Number(value.toPrecision(4))
+    const level = way.d < 0 ? angle(angle(value, turn).includes('π') ? value : short, turn) : tidy(short)
+    const about = way.chart ? renderer.diagram.name : `${channel} = ${level}`
     write(about, [24, scene.title ? 58 : 34], 'left')
 
     pen.save()
@@ -753,10 +755,9 @@ export class Flat {
       pen.restore()
       if (whole) {
         const size = reach * unit
-        for (let k = 0; k < 12; k += turn === 360 ? 1 : 3) {
+        for (let k = 0; k < 12; k++) {
           const a = k / 12 * TAU
-          const text = turn === 360 ? `${k * 30}°` : tidy(k / 12 * turn)
-          write(text, [ox + Math.cos(a) * (size + 24), oy - Math.sin(a) * (size + 16)])
+          write(angle(k / 12 * turn, turn), [ox + Math.cos(a) * (size + 24), oy - Math.sin(a) * (size + 16)])
         }
       }
       // The names of what goes around, and what goes outward
@@ -767,10 +768,8 @@ export class Flat {
     }
     let across = ticks(x, w, 80)
     const up = ticks(y, h, 60)
-    const round = way.unrolled && turn === 360
-    if (round) {
-      // Steps that suit angles
-      const step = [1, 2, 5, 10, 15, 30, 45, 60, 90, 180].find(s => s >= (x[1] - x[0]) / Math.max(2, w / 55)) || 360
+    const step = way.unrolled && angleStep((x[1] - x[0]) / Math.max(2, w / 55), turn)
+    if (step) {
       across = Array.from(
         {length: Math.floor(x[1] / step + 1e-6) - Math.ceil(x[0] / step - 1e-6) + 1},
         (_, n) => (Math.ceil(x[0] / step - 1e-6) + n) * step
@@ -795,7 +794,7 @@ export class Flat {
     pen.strokeRect(left, top, w, h)
     // Both sides of the middle are equally colorful
     const label = t => tidy(way.along && renderer.layout.kind === 'polar' ? Math.abs(t) : t)
-    across.forEach(t => write(`${label(t)}${round ? '°' : ''}`, [place([t, 0])[0], top + h + 16]))
+    across.forEach(t => write(way.unrolled ? angle(t, turn) : label(t), [place([t, 0])[0], top + h + 16]))
     up.forEach(t => write(tidy(t), [left - 9, place([0, t])[1]], 'right'))
     if (!way.wheel) {
       write(way.names[0], [left + w / 2, top + h + 40], 'center', true)

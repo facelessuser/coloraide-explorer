@@ -1,7 +1,7 @@
 // Draws a scene. It knows nothing about controls or where the numbers come from, so that a window and an image that is
 // created without one are drawn by exactly the same code.
 
-import {AXES, FONT, MONO, TAU, THEMES, clamp, css, dot, gray, niceStep, tidy} from '/common.js'
+import {AXES, FONT, MONO, TAU, THEMES, angle, clamp, css, dot, gray, niceStep, tidy} from '/common.js'
 import {Chart} from '/chart.js'
 import {Flat} from '/flat.js'
 
@@ -994,10 +994,9 @@ export class Renderer {
     let corner = null
     if (fit.kind === 'polar') {
       const reach = this.along(fit.hi[0], 0)
-      const round = turn === 360
       const ring = (a, r) => [Math.cos(a) * r, Math.sin(a) * r, z]
-      for (let k = 0; k < 12; k += round ? 1 : 3) {
-        write(round ? `${k * 30}°` : tidy(k / 12 * turn), ring(k / 12 * TAU, reach * 1.1))
+      for (let k = 0; k < 12; k++) {
+        write(angle(k / 12 * turn, turn), ring(k / 12 * TAU, reach * 1.1))
       }
       // Name the channels on the side that faces the camera
       const a = Math.atan2(back[1], back[0])

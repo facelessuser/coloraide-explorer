@@ -541,6 +541,15 @@ class TestCharts(util.Case):
         self.assertIn(True, strip['outside'])
         self.assertIn(False, strip['outside'])
 
+    def test_mapping_turn(self):
+        """Test that it knows what a full turn is, as not all hues are in degrees."""
+
+        for space, turn in (('oklch', 360), ('msh', math.tau)):
+            with self.subTest(space=space):
+                chart = self.plot({'type': 'gamut-sweep', 'space': space}, view='mapping', space=space)['chart']
+                self.assertEqual(chart['x']['turn'], turn)
+                self.assertEqual([p['turn'] for p in chart['panels']], [None, None, turn, None])
+
     def test_mapping_mismatch(self):
         """Test that rows have to be about the same."""
 

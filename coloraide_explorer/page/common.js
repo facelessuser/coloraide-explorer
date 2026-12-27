@@ -16,6 +16,39 @@ export const css = (rgb, space = 'srgb') => `color(${space} ${rgb.map(v => v.toF
 export const gray = v => css([v, v, v])
 export const tidy = v => String(Number(v.toPrecision(6)))
 
+const DEGREES = [1, 2, 5, 10, 15, 30, 45, 60, 90, 180, 360]
+// Hues are not always in degrees. What a full turn is tells what they are in.
+const isRadians = turn => Math.abs(turn - TAU) < 1e-9
+
+// The smallest step that suits angles and that is no less than what is needed
+export function angleStep(least, turn) {
+  const whole = turn === 360 ? 1 : turn / 360
+  return turn === 360 || isRadians(turn) ? (DEGREES.find(s => s * whole >= least) || 360) * whole : undefined
+}
+
+export function angle(v, turn) {
+  if (turn === 360) {
+    return `${tidy(v)}°`
+  }
+  if (!isRadians(turn)) {
+    return tidy(v)
+  }
+  // Whole degrees are simple parts of π, and anything else is better as a number
+  const top = Math.round(v / Math.PI * 180)
+  if (Math.abs(v / Math.PI * 180 - top) > 1e-6) {
+    return `${tidy(v)} rad`
+  }
+  if (!top) {
+    return '0'
+  }
+  let [a, b] = [Math.abs(top), 180]
+  while (b) {
+    [a, b] = [b, a % b]
+  }
+  const [over, under] = [Math.abs(top) / a, 180 / a]
+  return `${top < 0 ? '-' : ''}${over === 1 ? '' : over}π${under === 1 ? '' : `/${under}`}`
+}
+
 export function niceStep(span, count) {
   const raw = span / count
   const power = 10 ** Math.floor(Math.log10(raw))

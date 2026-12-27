@@ -1015,7 +1015,7 @@ def describe_sweep(plots, scene):
     *_, low, high = get_row(first)
     own: Any = Color.CS_MAP[space]
     turn = own.channels[own.hue_index()] if own.is_polar() else None
-    turned = turn is not None and str(turn) == channel and turn.high == 360
+    whole = turn.high if turn is not None and str(turn) == channel else None
     if all(la['color'] == first['color'] for la in drawn):
         start = parse(first['color']).convert(space, norm=False)
         parts = [channel if str(c) == channel else f'{start[str(c)]:.4g}' for c in own.channels[:-1]]
@@ -1040,8 +1040,8 @@ def describe_sweep(plots, scene):
     return {
         'name': name,
         'x': {
-            'name': f'{channel} ({space})', 'unit': '°' if turned else '', 'range': [low, high],
-            'turn': 360 if turned else None
+            'name': f'{channel} ({space})', 'unit': '', 'range': [low, high],
+            'turn': whole
         },
         'panels': panels,
         'beside': True,

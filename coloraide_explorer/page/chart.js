@@ -1,6 +1,6 @@
 // Draws line charts: panels on top of each other that share what is across, below the colors that go with it
 
-import {FONT, MONO, TAU, THEMES, clamp, css, gray, niceStep, tidy} from '/common.js'
+import {FONT, MONO, TAU, THEMES, angle, angleStep, clamp, css, gray, niceStep, tidy} from '/common.js'
 
 // Tells curves apart that have no color of their own. Checked to be distinct with color vision deficiencies, and to stand
 // out from the background.
@@ -215,16 +215,14 @@ export class Chart {
       {length: Math.max(0, Math.floor(hi / step + 1e-6) - Math.ceil(lo / step - 1e-6) + 1)},
       (_, n) => Number(((Math.ceil(lo / step - 1e-6) + n) * step).toPrecision(12))
     )
-    const degrees = [1, 2, 5, 10, 15, 30, 45, 60, 90, 180, 360]
     const wide = (x[1] - x[0]) / Math.max(2, w / 80)
-    const along = ticks(x, Math.max(2, w / 80), chart.x.turn ? degrees.find(s => s >= wide) : undefined)
+    const along = ticks(x, Math.max(2, w / 80), chart.x.turn ? angleStep(wide, chart.x.turn) : undefined)
     // Low panels still need more than a single value
     const room = chart.beside ? 26 : 45
     this.panels.forEach(({name, turn: whole, top, h, y, curves, dots, guides}) => {
       const up = v => top + h - (v - y[0]) / (y[1] - y[0]) * h
-      const round = whole === 360
       const span = (y[1] - y[0]) / Math.max(2, h / room)
-      const values = ticks(y, Math.max(2, h / (chart.equal ? 80 : room)), round ? degrees.find(s => s >= span) : undefined)
+      const values = ticks(y, Math.max(2, h / (chart.equal ? 80 : room)), whole ? angleStep(span, whole) : undefined)
       write(name, left, top - 13, 'left', `700 14px ${MONO}`)
       pen.strokeStyle = gray(theme.text)
       pen.globalAlpha = 0.18
@@ -242,7 +240,7 @@ export class Chart {
       pen.globalAlpha = 1
       pen.strokeStyle = gray(theme.muted)
       pen.strokeRect(left, top, w, h)
-      values.forEach(v => write(`${tidy(v)}${round ? '°' : ''}`, left - 9, up(v), 'right', small, theme.muted))
+      values.forEach(v => write(whole ? angle(v, whole) : tidy(v), left - 9, up(v), 'right', small, theme.muted))
 
       pen.save()
       pen.beginPath()
@@ -303,7 +301,7 @@ export class Chart {
     })
 
     const {top, h} = this.panels[this.panels.length - 1]
-    along.forEach(v => write(`${tidy(v)}${chart.x.turn ? '°' : ''}`, this.across(v), top + h + 16, 'center', small, theme.muted))
+    along.forEach(v => write(chart.x.turn ? angle(v, chart.x.turn) : tidy(v), this.across(v), top + h + 16, 'center', small, theme.muted))
     write(chart.x.name, left + w / 2, top + h + 40, 'center', `700 14px ${MONO}`)
     if (!chart.curves.length) {
       const [first] = this.panels
@@ -347,12 +345,13 @@ export class Chart {
       if (!rows.has(row)) {
         rows.set(row, {label, color: this.paint(color, series), values: panels.map(() => '')})
       }
-      const round = panels[panel].turn === 360 ? '°' : ''
-      rows.get(row).values[panel] = y[i] === null ? 'none' : `${tidy(Number(y[i].toPrecision(4)))}${round}`
+      const {turn} = panels[panel]
+      const short = y[i] === null ? 0 : Number(y[i].toPrecision(4))
+      rows.get(row).values[panel] = y[i] === null ? 'none' : turn ? angle(short, turn) : tidy(short)
     })
     return {
       readout: {
-        title: `${tidy(spot)}${chart.x.unit}`,
+        title: chart.x.turn ? angle(spot, chart.x.turn) : `${tidy(spot)}${chart.x.unit}`,
         names: panels.length > 1 ? panels.map(p => p.name) : [],
         rows: [...rows.values()]
       },
