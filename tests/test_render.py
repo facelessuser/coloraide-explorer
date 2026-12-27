@@ -14,7 +14,7 @@ import unittest
 from pathlib import Path
 from PIL import Image
 from coloraide.everything import ColorAll as Color
-from coloraide_explorer import __main__ as main
+from coloraide_explorer import commands
 from coloraide_explorer import scene
 
 
@@ -22,7 +22,7 @@ def has_browser():
     """Check whether there is something to draw with."""
 
     try:
-        return bool(main.find_browser())
+        return bool(commands.find_browser())
     except scene.SceneError:
         return False
 

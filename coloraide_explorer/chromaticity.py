@@ -10,9 +10,9 @@ from typing import Any
 from coloraide import algebra as alg
 from coloraide import cat, util
 from coloraide.cmfs import CIE_1931_2DEG
-from coloraide.everything import ColorAll as Color
 from coloraide.gamut import macadam_limits, pointer
 from coloraide.spaces import Labish, RGBish
+from .color import Color
 
 # The diagrams that the CIE made, by what they are called and what their axes are
 STANDARD = {

@@ -56,6 +56,18 @@ current folder, such as a checkout of ColorAide, run it as a module instead. Res
 python3 -m coloraide_explorer explore
 ```
 
+To have the spaces of [ColorAide Extras](https://github.com/facelessuser/coloraide-extras), use `--extras`. For those of a
+project, `--color` says where its Color object is. Both work with `explore` and `render`, and `EXPLORER_COLOR` does the
+same as `--color` for all commands. Where they are looked for is the same as with ColorAide.
+
+```
+coloraide-explorer explore --extras
+python3 -m coloraide_explorer explore --color project.colors:Color
+```
+
+Whatever a Color object lacks is added to a copy of it, so everything that ColorAide has can be used as well. Scenes don't
+say which one they need.
+
 `render` reads from standard input when given `-`, and can change parts of a scene as it draws:
 
 ```
@@ -317,6 +329,8 @@ In `coloraide_explorer`:
 
 - `scene.py`: what a scene can contain and how it becomes geometry. To add a kind of layer, describe its fields in
   `LAYERS` and add a function to `PLOTS`; the window creates the controls.
+- `color.py`: decides which Color object everything uses.
+- `commands.py`: what the command line does.
 - `server.py`: serves the page and does the math.
 - `page/renderer.js`: draws a scene, the same way for the window and for images.
 - `chromaticity.py`: the shapes that are in CIE diagrams.

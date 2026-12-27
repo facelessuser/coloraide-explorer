@@ -11,13 +11,13 @@ from array import array
 from functools import lru_cache
 from itertools import combinations, cycle, pairwise
 from typing import Any
-from coloraide.everything import ColorAll as Color
 from coloraide import algebra as alg
 from coloraide import harmonies, util
 from coloraide.cmfs import CIE_1931_2DEG
 from coloraide.gamut import pointer
 from coloraide.spaces import HSLish, HSVish, HWBish, Labish, LChish, Luminant, Prism, RGBish
 from coloraide.spectrum import wavelength_to_color
+from .color import Color
 from . import chromaticity, contours, curves, filters, trace
 
 # Hue and saturation are lost at the very ends of a solid, so stay a hair away from them

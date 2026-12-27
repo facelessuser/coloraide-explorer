@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0a4
+
+-   **NEW**: Add `--extras` to use ColorAide Extras, and `--color` to use any other Color object and what it registers.
+
 ## 0.1.0a3
 
 -   **NEW**: Allow `stroke`, and the `color` of `gamut` and `delta-e`, to be different for each theme.

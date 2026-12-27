@@ -3,7 +3,7 @@ import json
 from functools import lru_cache
 from typing import Any
 from coloraide import algebra as alg
-from coloraide.everything import ColorAll as Color
+from .color import Color
 
 VISION = ['protan', 'deutan', 'tritan']
 # There is nothing to see behind a color, so making it transparent has no meaning

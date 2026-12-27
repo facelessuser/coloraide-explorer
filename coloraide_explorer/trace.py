@@ -8,8 +8,8 @@ import threading
 from functools import wraps
 from typing import Any
 from coloraide import algebra as alg
-from coloraide.everything import ColorAll as Color
 from coloraide.gamut import fit_raytrace
+from .color import Color
 
 # How many points to draw curves with
 COUNT = 48

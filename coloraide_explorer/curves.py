@@ -4,8 +4,8 @@ import re
 from typing import Any
 from coloraide import algebra as alg
 from coloraide import easing, interpolate
-from coloraide.everything import ColorAll as Color
 from coloraide.interpolate import spectral
+from .color import Color
 
 # The wavelengths that ColorAide has reflectance for
 START, STEP = 380, 10

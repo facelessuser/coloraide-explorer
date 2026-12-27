@@ -10,7 +10,7 @@ from unittest import mock
 from urllib.parse import urlsplit
 import coloraide
 from coloraide_explorer import __main__ as main
-from coloraide_explorer import __version__, scene
+from coloraide_explorer import __version__, commands, scene
 from . import util
 
 
@@ -20,7 +20,7 @@ class TestChange(util.Case):
     def change(self, setting, **given):
         """Get a scene after changing it."""
 
-        main.change(given, setting)
+        commands.change(given, setting)
         return given
 
     def test_change(self):
@@ -58,7 +58,7 @@ class TestOutputs(util.FolderCase):
     def outputs(self, sources, output=None, everything=False):
         """Get the paths of the images."""
 
-        return main.outputs(SimpleNamespace(output=output, all=everything), sources)
+        return commands.outputs(SimpleNamespace(output=output, all=everything), sources)
 
     def test_outputs(self):
         """Test one and several scenes."""
@@ -86,7 +86,7 @@ class TestDress(util.Case):
         """Get the themes that are drawn, and where to."""
 
         given = [scene.normalize({'title': p, 'theme': 'light'}) for p in paths]
-        jobs, images = main.dress(theme, given, [Path(p) for p in paths])
+        jobs, images = commands.dress(theme, given, [Path(p) for p in paths])
         self.assertEqual([job['theme'] for job in given], ['light'] * len(paths))
         return [(job['title'], job['theme'], path.as_posix()) for job, path in zip(jobs, images, strict=True)]
 
@@ -165,9 +165,9 @@ class TestDraw(util.FolderCase):
 
         out, err = io.StringIO(), io.StringIO()
         jobs = [scene.normalize({'title': t}) for t in 'abc']
-        with mock.patch.object(main, 'launch', launch):
+        with mock.patch.object(commands, 'launch', launch):
             with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-                code = main.draw(browser, jobs, [Path(f'{t}.png') for t in 'abc'], 30)
+                code = commands.draw(browser, jobs, [Path(f'{t}.png') for t in 'abc'], 30)
         return code, launched, {p.stem: p.read_text() for p in Path('.').glob('*.png')}
 
     def test_fine(self):
@@ -269,7 +269,7 @@ class TestMain(util.FolderCase):
             found.extend(server.files.list())
             raise KeyboardInterrupt
 
-        with mock.patch.object(main.Server, 'serve_forever', serve):
+        with mock.patch.object(commands.Server, 'serve_forever', serve):
             code, out, _ = self.run_main('explore', '--no-open', '--port', '0', '--scenes', 'other')
         self.assertEqual(code, 0)
         self.assertIn(f'ColorAide {coloraide.__version__} from {Path(coloraide.__file__).parent}\n', out)
@@ -290,7 +290,7 @@ class TestMain(util.FolderCase):
             (['--suffix=-new', '-o', 'x.y.png'], {'x.y-new.png': 'dark'}),
             (['--theme', 'both', '--suffix=-new'], {'a-new-dark.png': 'dark', 'a-new-light.png': 'light'})
         ):
-            with self.subTest(options=options), mock.patch.object(main, 'draw', return_value=0) as draw:
+            with self.subTest(options=options), mock.patch.object(commands, 'draw', return_value=0) as draw:
                 self.assertEqual(self.run_main('render', name, '--browser', 'any', *options)[0], 0)
                 _, jobs, paths, _ = draw.call_args.args
                 self.assertEqual({str(p): job['theme'] for p, job in zip(paths, jobs, strict=True)}, expected)
@@ -321,13 +321,13 @@ class TestMain(util.FolderCase):
         """Test reading a scene from standard input."""
 
         with mock.patch('sys.stdin', io.StringIO('{"space": "oklab"}')):
-            self.assertEqual(main.load('-', ['theme=light'])['space'], 'oklab')
+            self.assertEqual(commands.load('-', ['theme=light'])['space'], 'oklab')
 
     def test_find_browser(self):
         """Test that the one that was asked for is used."""
 
         with mock.patch.dict('os.environ', {'EXPLORER_BROWSER': 'mine'}):
-            self.assertEqual(main.find_browser(), 'mine')
-        with mock.patch.dict('os.environ', {'EXPLORER_BROWSER': ''}), mock.patch.object(main, 'APPS', ()):
+            self.assertEqual(commands.find_browser(), 'mine')
+        with mock.patch.dict('os.environ', {'EXPLORER_BROWSER': ''}), mock.patch.object(commands, 'APPS', ()):
             with mock.patch('shutil.which', return_value=None), self.assertRaises(scene.SceneError):
-                main.find_browser()
+                commands.find_browser()
