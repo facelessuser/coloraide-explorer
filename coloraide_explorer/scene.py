@@ -226,8 +226,15 @@ CHARTS = {'channels': 'interpolate', 'reflectance': 'reflectance', 'easing': 'ea
 SWEEP = 240
 # What ray tracing does: the rays, and bringing what they hit back to where it should be
 RAYS = {'dark': {'ray': '#ff9a3c', 'fix': '#4cc9f0'}, 'light': {'ray': '#b8480f', 'fix': '#1b64be'}}
-# Tells gamuts apart when there are several, and none of them was given a color
-PALETTE = ['#56b4e9', '#e69f00', '#f0e442', '#cc79a7', '#009e73', '#d55e00', '#b7a5ff', '#ffffff', '#0072b2', '#999999']
+# Tells gamuts apart when there are several, and none of them was given a color. Hues are similar in both themes.
+PALETTE = {
+    'dark': [
+        '#56b4e9', '#e69f00', '#f0e442', '#cc79a7', '#009e73', '#d55e00', '#b7a5ff', '#ffffff', '#0072b2', '#999999'
+    ],
+    'light': [
+        '#2363ea', '#b2661e', '#59530f', '#c20195', '#1c884b', '#b9100c', '#6529d0', '#161616', '#1d19ba', '#707070'
+    ]
+}
 
 # What to show when there is nothing to open
 STARTER = {
@@ -1676,7 +1683,7 @@ def plot(scene):
     # The color that the camera looks at, if not at the middle
     focus = scene['camera']['focus']
     diagram = None
-    colors = cycle(PALETTE)
+    colors = cycle(PALETTE[scene['theme']])
     if scene['view'] == 'cie':
         chart, white = scene['diagram']['chromaticity'], chromaticity.WHITES[scene['diagram']['white']]
         name, axes = chromaticity.STANDARD.get(chart) or (

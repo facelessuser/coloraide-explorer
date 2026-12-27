@@ -550,6 +550,19 @@ class TestPlot(util.Case):
                 empty = {**layer, name: {'dark': '', 'light': ''}}
                 self.assertEqual({t: look(empty, t, **options) for t in ('dark', 'light')}, plain)
 
+    def test_palette(self):
+        """Test that the colors that tell gamuts apart can be seen in either theme."""
+
+        self.assertEqual(len(scene.PALETTE['dark']), len(scene.PALETTE['light']))
+        layers = [{'type': 'gamut', 'gamut': name} for name in ('srgb', 'rec2020')]
+        for theme, back in (('dark', '#242424'), ('light', '#d6d6d6')):
+            with self.subTest(theme=theme):
+                for color in scene.PALETTE[theme]:
+                    self.assertGreater(Color(color).contrast(back), 2.9)
+                plots = self.plot(*layers, view='cie', theme=theme)['plots']
+                for p, color in zip(plots, scene.PALETTE[theme]):
+                    self.assertClose(p['regions'][0]['color'], list(Color(color).coords()))
+
     def test_shade_bad(self):
         """Test that a bad color is found, no matter the theme, and that there are only colors for themes."""
 
