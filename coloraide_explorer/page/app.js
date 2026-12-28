@@ -773,6 +773,106 @@ function summarize(layer) {
     .join(' · ')
 }
 
+function reorder(from, to) {
+  for (const list of [state.layers, results]) {
+    list.splice(to, 0, ...list.splice(from, 1))
+  }
+  buildLayers()
+  document.querySelectorAll('#layers .handle')[to].focus()
+  refresh()
+}
+
+function grip(box, i) {
+  // What a layer is dragged by
+
+  const list = $('layers')
+  const {type} = state.layers[i]
+  const handle = element('button', {
+    type: 'button',
+    className: 'handle',
+    textContent: '\u283F',
+    title: 'Drag to change the order, or use the up and down arrow keys',
+    ariaLabel: `Move ${type}, ${i + 1} of ${state.layers.length}`
+  })
+  const middle = e => {
+    const {top, height} = e.getBoundingClientRect()
+    return top + height / 2
+  }
+  // Where the pointer went down, and where the layer was at that time
+  let from = null
+  let home = null
+
+  const stop = () => {
+    const dragged = home !== null
+    from = home = null
+    list.classList.remove('sorting')
+    box.classList.remove('moving')
+    return dragged
+  }
+  const cancel = () => {
+    if (stop()) {
+      buildLayers()
+      document.querySelectorAll('#layers .handle')[i].focus()
+    }
+  }
+  handle.onpointerdown = e => {
+    if (e.button === 0) {
+      handle.setPointerCapture(e.pointerId)
+      // Not all browsers do that, and then it could not be put back
+      handle.focus()
+      from = e.clientY
+    }
+  }
+  handle.onpointermove = e => {
+    if (from === null || (home === null && Math.abs(e.clientY - from) < 4)) {
+      return
+    }
+    if (home === null) {
+      // Only headers are shown meanwhile, as it would be a long way otherwise. Keep this one where it is, if possible.
+      const {top} = handle.getBoundingClientRect()
+      list.classList.add('sorting')
+      box.classList.add('moving')
+      $('panel').scrollTop += handle.getBoundingClientRect().top - top
+      home = middle(box)
+    }
+    const at = home + e.clientY - from
+    // Others move out of the way once it covers half of them, as the pointer would be lost if this one was moved
+    const half = box.offsetHeight / 2
+    while (box.nextSibling && at + half > middle(box.nextSibling)) {
+      box.before(box.nextSibling)
+    }
+    while (box.previousSibling && at - half < middle(box.previousSibling)) {
+      box.after(box.previousSibling)
+    }
+    const before = $('panel').scrollTop
+    box.scrollIntoView({block: 'nearest'})
+    home -= $('panel').scrollTop - before
+  }
+  handle.onpointerup = () => {
+    const to = [...list.children].indexOf(box)
+    if (stop()) {
+      if (to === i) {
+        handle.scrollIntoView({block: 'nearest'})
+      } else {
+        reorder(i, to)
+      }
+    }
+  }
+  handle.onpointercancel = cancel
+  handle.onkeydown = e => {
+    const to = i + ({ArrowUp: -1, ArrowDown: 1}[e.key] || 0)
+    if (e.key === 'Escape') {
+      cancel()
+    } else if (to !== i) {
+      e.preventDefault()
+      if (from === null && to >= 0 && to < state.layers.length) {
+        reorder(i, to)
+      }
+    }
+  }
+  return handle
+}
+
 function buildLayers() {
   sliders = []
   $('add').replaceChildren(
@@ -785,7 +885,12 @@ function buildLayers() {
       layer.visible = visible.checked
       refresh()
     }
-    const remove = element('button', {type: 'button', textContent: 'Remove', ariaLabel: `Remove ${layer.type}`})
+    const remove = element('button', {
+      type: 'button',
+      className: 'remove',
+      textContent: 'Remove',
+      ariaLabel: `Remove ${layer.type}`
+    })
     remove.onclick = () => {
       state.layers.splice(i, 1)
       results.splice(i, 1)
@@ -818,6 +923,7 @@ function buildLayers() {
     let changed = null
     const made = controls(layer, fields, names, (name, dragging) => {
       changed?.(name)
+      update()
       if (name === 'colors' && fields.weights) {
         // Every color has its own weight
         buildLayers()
@@ -834,7 +940,7 @@ function buildLayers() {
       changed = tie(layer, names, made)
     }
     box.append(
-      element('header', {}, visible, toggle, remove),
+      element('header', {}, grip(box, i), visible, toggle, remove),
       element('div', {className: 'fields'}, ...made),
       element('div', {className: 'results'}, ...report(i))
     )

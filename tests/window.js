@@ -387,7 +387,7 @@ const TESTS = {
     await settle()
     same(drawn().solids.map(s => s.layer.gamut), ['display-p3'], 'solids')
     boxes()[0].click()
-    document.querySelectorAll('#layers header button:not(.toggle)')[1].click()
+    document.querySelectorAll('#layers header .remove')[1].click()
     await settle()
     same(drawn().solids.map(s => s.layer.gamut), ['srgb'], 'solids')
     same(state().layers.map(l => l.type), ['gamut', 'colors'], 'layers')
@@ -417,11 +417,78 @@ const TESTS = {
     // They can still be hidden, and stay closed when others are removed
     boxes()[0].querySelector('header input').click()
     toggles()[1].click()
-    boxes()[2].querySelector('header button:not(.toggle)').click()
+    boxes()[2].querySelector('header .remove').click()
     await settle()
     same(toggles().map(t => t.ariaExpanded), ['false', 'true'], 'layers that are open')
     same(drawn().solids.length, 0, 'solids')
     check(!$('json').value.includes('closed'), 'It is not a part of the scene')
+  },
+
+  async 'change the order of layers'() {
+    const names = ['srgb', 'display-p3', 'rec2020']
+    await show({view: '2d', space: 'oklab', layers: names.map(gamut => ({type: 'gamut', gamut}))})
+    const order = () => state().layers.map(l => names.indexOf(l.gamut))
+    const boxes = () => [...document.querySelectorAll('#layers .layer')]
+    const handles = () => boxes().map(b => b.querySelector('.handle'))
+    const key = (target, name) => target.dispatchEvent(new KeyboardEvent('keydown', {key: name, bubbles: true}))
+    const top = e => e.getBoundingClientRect().top
+    const send = (target, type, clientY) => {
+      // There is no actual pointer
+      target.setPointerCapture = () => {}
+      target.dispatchEvent(new PointerEvent(type, {clientY, bubbles: true}))
+    }
+    boxes()[2].querySelector('.toggle').click()
+
+    handles()[0].focus()
+    key(handles()[0], 'ArrowUp')
+    same(order(), [0, 1, 2], 'layers, as the first cannot go up')
+    key(handles()[0], 'ArrowDown')
+    await settle()
+    same(order(), [1, 0, 2], 'layers')
+    same(drawn().scene.layers.map(l => names.indexOf(l.gamut)), [1, 0, 2], 'layers that are drawn')
+    check(document.activeElement === handles()[1], 'It should be possible to go on')
+    key(document.activeElement, 'ArrowDown')
+    await settle()
+    same(order(), [1, 2, 0], 'layers')
+    same(boxes().map(b => b.classList.contains('closed')), [false, true, false], 'layers that are closed')
+
+    // Drag the last one to the top
+    let handle = handles()[2]
+    let y = top(handle)
+    send(handle, 'pointerdown', y)
+    send(handle, 'pointermove', y - 2)
+    check(!$('layers').classList.contains('sorting'), 'It should take more than that to move it')
+    send(handle, 'pointermove', y - 10)
+    check($('layers').classList.contains('sorting') && !document.querySelector('#layers .fields').checkVisibility(),
+      'There should only be headers')
+    // Others make room when it is more than half of the way, and go back if it does
+    const place = () => boxes().findIndex(b => b.contains(handle))
+    const row = top(boxes()[2]) - top(boxes()[1])
+    for (const [part, at] of [[0.3, 2], [0.8, 1], [0.2, 2], [1.8, 0]]) {
+      send(handle, 'pointermove', y - part * row)
+      same(place(), at, `place after ${part} rows`)
+    }
+    send(handle, 'pointermove', y - 1000)
+    same(order(), [1, 2, 0], 'layers until it is dropped')
+    send(handle, 'pointerup', y - 1000)
+    await settle()
+    same(order(), [0, 1, 2], 'layers')
+    check(!$('layers').classList.contains('sorting'), 'It should be over')
+
+    // Escape puts it back
+    handle = handles()[0]
+    y = top(handle)
+    send(handle, 'pointerdown', y)
+    send(handle, 'pointermove', y + 1000)
+    check(boxes()[2].contains(handle), 'It should be the last')
+    key(handle, 'Escape')
+    send(handle, 'pointerup', y + 1000)
+    await settle()
+    same(order(), [0, 1, 2], 'layers after changing your mind')
+    same(boxes().map(b => b.querySelector('.fields select').value), names, 'layers that can be seen')
+
+    await show({layers: [{type: 'gamut'}]})
+    check(!handles()[0].checkVisibility(), 'There is nothing to change')
   },
 
   async 'close sections'() {

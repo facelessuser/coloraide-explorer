@@ -54,6 +54,10 @@ Every section can be closed, and the browser remembers which ones are.
     between a color and what it was mapped to. Use the name of a layer to close it, after which there is a summary next to
     it. Layers are open again when another scene is opened.
 
+    Drag the dots in front of a layer to change the order, or select them and use the up and down arrow keys. ++escape++
+    puts a layer that is dragged back. In 2D and CIE diagrams, later layers are on top of earlier ones, but areas are always
+    below lines, and lines below points. In 3D, it depends on what is in front.
+
 -   **Cut open** is where solids are cut in 3D. In 2D, this is the slice that is shown.
 
 -   **Drawing** is how it is drawn, such as the size of images and the thickness of lines. Below the line is
