@@ -13,7 +13,7 @@ import coloraide
 from . import color
 from .fields import SceneError
 from .scene import normalize, plot, set_defaults, takes_text
-from .server import SCENES, Server
+from .server import SCENES, Server, find
 
 # Belongs to whoever is using this, so it is wherever they are working
 DEFAULTS = Path('defaults.json')
@@ -168,8 +168,8 @@ def explore(args):
     return 0
 
 
-def outputs(args, sources):
-    """Decide where each image goes."""
+def outputs(args, sources, folders=None):
+    """Decide where each image goes. If `folders` has one for a source, the image goes into a folder like that."""
 
     if len(sources) == 1 and not args.all and args.output and not os.path.isdir(args.output):
         path = Path(args.output)
@@ -179,7 +179,9 @@ def outputs(args, sources):
     folder = Path(args.output or '.')
     if folder.suffix.lower() == '.png':
         raise SceneError('The output needs to be a folder when there is more than one scene')
-    paths = [folder / ('scene.png' if str(s) == '-' else f'{Path(s).stem}.png') for s in sources]
+    paths = [
+        folder / (folders or {}).get(s, '') / ('scene.png' if str(s) == '-' else f'{Path(s).stem}.png') for s in sources
+    ]
     if len(set(paths)) != len(paths):
         raise SceneError('Some of the scenes have the same name and would overwrite each other')
     return paths
@@ -209,10 +211,11 @@ def render(args):
     """Draw scenes without opening a window."""
 
     folder = get_folder(args)
-    sources = [*args.scenes, *(sorted(folder.glob('*.json')) if args.all else [])]
+    own = find(folder) if args.all else []
+    sources = [*args.scenes, *own]
     if not sources:
         raise SceneError('There is nothing to render, give a scene or use --all')
-    paths = rename(outputs(args, sources), args.suffix)
+    paths = rename(outputs(args, sources, {s: s.parent.relative_to(folder) for s in own}), args.suffix)
     jobs = [load(s, args.set) for s in sources]
 
     # Find out about bad colors and options before drawing anything

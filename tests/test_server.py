@@ -61,6 +61,12 @@ class TestFiles(util.FolderCase):
     def test_beside(self):
         """Test that names are next to the current scene."""
 
+        # Unless that is in the folder for scenes, where names can have a folder, and always start at the same one
+        for current in ('a.json', 'gamut/a.json', 'gamut/cie/a.json'):
+            with self.subTest(current=current):
+                path = str(self.folder / 'scenes' / current)
+                self.assertEqual(Files().locate('b', path), self.folder / 'scenes' / 'b.json')
+                self.assertEqual(Files().locate('mix/b', path), self.folder / 'scenes' / 'mix' / 'b.json')
         current = self.folder / 'other' / 'a.json'
         self.assertEqual(Files().locate('b', str(current)), self.folder / 'other' / 'b.json')
         self.assertEqual(Files().locate('b.JSON', str(current)).name, 'b.JSON')
@@ -68,9 +74,39 @@ class TestFiles(util.FolderCase):
     def test_no_other_folders(self):
         """Test that folders are not made up because of a typing mistake."""
 
-        with self.assertRaises(SceneError):
-            Files().save({}, 'nope/mine')
-        self.assertFalse(Path('scenes').exists())
+        for name, folder in (('nope/mine', self.folder / 'scenes' / 'nope'), ('../nope/mine', self.folder / 'nope')):
+            with self.subTest(name=name):
+                self.assertEqual(Files().save({}, name), {'missing': str(folder)})
+                self.assertFalse(Path('scenes').exists())
+                self.assertFalse(folder.exists())
+
+    def test_create_folder(self):
+        """Test that folders are created if that is what is wanted, after which nobody has to ask."""
+
+        files = Files()
+        path = files.save({'title': 'Mine'}, 'gamut/cie/mine', create=True)['path']
+        self.assertEqual(Path(path), self.folder / 'scenes' / 'gamut' / 'cie' / 'mine.json')
+        self.assertIn('path', files.save({}, 'gamut/cie/other', path))
+        self.assertEqual(files.open('gamut/cie/mine')['scene']['title'], 'Mine')
+
+    def test_groups(self):
+        """Test that scenes are listed by the folder they are in, and which ones are not listed."""
+
+        names = (
+            'b.json', 'a.json', 'mix/z.json', 'gamut/b.json', 'gamut/a.json', 'gamut/cie/c.json', 'gamut-2/d.json',
+            'b-2.json', '.hidden/e.json', 'mix/.hidden/f.json', '.g.json', 'mix/notes.txt'
+        )
+        for name in names:
+            path = self.folder / 'scenes' / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text('{}', 'utf-8')
+        elsewhere = self.folder / 'h.json'
+        elsewhere.write_text('{}', 'utf-8')
+        expected = [
+            (None, 'h.json'), ('', 'a'), ('', 'b'), ('', 'b-2'), ('gamut', 'a'), ('gamut', 'b'), ('gamut/cie', 'c'),
+            ('gamut-2', 'd'), ('mix', 'z')
+        ]
+        self.assertEqual([(f['group'], f['name']) for f in Files(elsewhere).list()], expected)
 
     def test_errors(self):
         """Test files that can't be used."""

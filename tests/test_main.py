@@ -70,6 +70,10 @@ class TestOutputs(util.FolderCase):
         self.assertEqual(self.outputs(['a.json'], 'out', True), [Path('out/a.png')])
         self.assertEqual(self.outputs(['a.json'], '.'), [Path('a.png')])
         self.assertEqual(self.outputs(['-']), [Path('scene.png')])
+        # Scenes that are in a folder of the folder for scenes have their images in one like it
+        folders = {Path('scenes/x/a.json'): Path('x'), Path('scenes/a.json'): Path()}
+        args = SimpleNamespace(output='out', all=True)
+        self.assertEqual(commands.outputs(args, [*folders], folders), [Path('out/x/a.png'), Path('out/a.png')])
 
     def test_errors(self):
         """Test outputs that can't be right."""
@@ -256,6 +260,10 @@ class TestMain(util.FolderCase):
         self.write('other/a.json', {'space': 'nope'})
         self.refuses('a.json', 'render', '--all', '--scenes', 'other')
         self.refuses('nothing to render', 'render', '--all')
+        Path('other/a.json').unlink()
+        Path('other/deeper').mkdir()
+        self.write('other/deeper/b.json', {'space': 'nope'})
+        self.refuses('b.json', 'render', '--all', '--scenes', 'other')
         for command in ('render', 'explore'):
             self.refuses('missing is not a folder', command, '--scenes', 'missing')
 

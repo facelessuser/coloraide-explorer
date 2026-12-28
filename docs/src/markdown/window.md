@@ -24,7 +24,7 @@ Point at something to see which color it is. In a chart, this shows the values o
 
 Scenes work like files in an editor. Whatever is opened, from the command line or from the list, is what "Save scene"
 writes to. "Save scene as…" creates another file, and from then on, that is the one being worked on. A new scene has no file
-until it is saved. Names without a folder go next to the current scene, or in `scenes` if it is new.
+until it is saved.
 
 "Reset" goes back to how the scene was saved, including where it is seen from, and a new scene starts over. It asks first if
 anything else than where it is seen from was changed.
@@ -34,6 +34,10 @@ The list has every scene in the folder `scenes` of where the command is run from
 ```console
 $ coloraide-explorer explore --scenes path/to/folder
 ```
+
+Folders in it can be used to organize scenes. They are listed as well, below the name of the folder that they are in. Names
+of files can have a folder, such as `gamuts/mine`, and "Save scene as…" offers to create it if there is none. They start at
+the folder for scenes, unless the current scene is somewhere else, in which case they are next to that one.
 
 ## Controls
 

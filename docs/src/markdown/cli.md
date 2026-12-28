@@ -51,6 +51,8 @@ Images of all scenes in a folder:
 $ coloraide-explorer render --all --scenes path/to/scenes -o folder
 ```
 
+This includes scenes in the folders in it, whose images are put in folders of the same name.
+
 With `-` as the scene, it is read from standard input.
 
 ### Changing a Scene

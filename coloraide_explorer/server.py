@@ -33,6 +33,16 @@ PAGE = {
 LIMIT = 512 * 1024 * 1024
 
 
+def find(folder):
+    """Find the scenes in a folder, followed by those in each of the folders in it. Hidden ones are left alone."""
+
+    found: list[Path] = []
+    for parent, folders, names in os.walk(folder):
+        folders[:] = [f for f in folders if not f.startswith('.')]
+        found.extend(Path(parent, n) for n in names if n.endswith('.json') and not n.startswith('.'))
+    return sorted(found, key=lambda p: (p.parent.relative_to(folder).parts, p.stem))
+
+
 class Files:
     """The scenes that can be opened: those in the folder for scenes, and any others that were used."""
 
@@ -45,16 +55,23 @@ class Files:
         self.lock = threading.Lock()
 
     def list(self):
-        """List all the scenes."""
+        """List all the scenes. Those in the folder for scenes have a group, which is the folder within it."""
 
-        own = [str(p) for p in sorted(self.folder.glob('*.json'))]
-        others = [p for p in self.others if p not in own]
-        return [{'path': p, 'name': Path(p).stem if p in own else Path(p).name} for p in [*others, *own]]
+        own = {
+            str(p): {'path': str(p), 'name': p.stem, 'group': p.parent.relative_to(self.folder).as_posix().lstrip('.')}
+            for p in find(self.folder)
+        }
+        others = [{'path': p, 'name': Path(p).name, 'group': None} for p in self.others if p not in own]
+        return [*others, *own.values()]
 
     def locate(self, name, beside=''):
-        """Get the path for a name that someone typed. It is next to the given scene unless it says otherwise."""
+        """
+        Get the path for a name that someone typed.
 
-        folder = Path(beside).parent if beside else self.folder
+        It starts at the folder for scenes, or if the given scene isn't anywhere in there, at the folder of that one.
+        """
+
+        folder = self.folder if not beside or self.folder in Path(beside).parents else Path(beside).parent
         path = (folder / Path(name).expanduser()).resolve()
         return path if path.suffix.lower() == '.json' else path.with_name(f'{path.name}.json')
 
@@ -87,12 +104,15 @@ class Files:
             raise SceneError(f'{path} does not exist')
         return {'scene': scene and scenes.normalize(scene), **self.used(path)}
 
-    def save(self, scene, name, current='', overwrite=False):
-        """Save a scene, asking first if it would replace one that isn't the current one."""
+    def save(self, scene, name, current='', overwrite=False, create=False):
+        """Save a scene, asking first if it would replace one that isn't the current one, or needs a new folder."""
 
         path = self.locate(name, current)
         if not overwrite and path.exists():
             return {'exists': str(path)}
+        # The usual folder is always fine, but any other could be a typing mistake
+        if not create and path.parent != self.folder and not path.parent.exists():
+            return {'missing': str(path.parent)}
         scene = scenes.normalize(scene)
         if current:
             try:
@@ -102,9 +122,7 @@ class Files:
                 # Whatever it was, it is no longer of any use
                 pass
         try:
-            if path.parent == self.folder:
-                # There is none until something is saved
-                path.parent.mkdir(exist_ok=True)
+            path.parent.mkdir(parents=create, exist_ok=True)
             path.write_text(json.dumps(scene, indent=2, ensure_ascii=False) + '\n', 'utf-8')
         except OSError as e:
             raise SceneError(f'{path}: {e.strerror}') from e
@@ -311,7 +329,9 @@ class Handler(BaseHTTPRequestHandler):
         elif path == '/open':
             self.respond(server.files.open(data['name'], data['current']))
         elif path == '/save':
-            self.respond(server.files.save(data['scene'], data['name'], data['current'], data['overwrite']))
+            self.respond(server.files.save(
+                data['scene'], data['name'], data['current'], data['overwrite'], data.get('create', False)
+            ))
         elif path == '/job' and server.jobs:
             self.respond(server.jobs.take())
         elif path == '/failed' and server.jobs:

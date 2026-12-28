@@ -693,6 +693,41 @@ const TESTS = {
     range().forEach((v, i) => near(v, before[i], 'range that is drawn'))
   },
 
+  async 'organize scenes in folders'() {
+    const asked = []
+    let answer = 'gamut/deep'
+    let sure = false
+    window.prompt = (question, suggestion) => {
+      asked.push(suggestion)
+      return answer
+    }
+    window.confirm = question => {
+      asked.push(question)
+      return sure
+    }
+    const groups = () => [...$('open').querySelectorAll('optgroup')]
+      .map(g => [g.label, ...[...g.children].map(o => o.text)])
+    await show({space: 'oklab'})
+    // It could be a typing mistake
+    $('save-as').click()
+    await until(() => asked.length > 1, 'it asks')
+    check(asked[1].startsWith('There is no') && asked[1].includes('gamut'), asked[1])
+    await settle()
+    same(groups(), [], 'folders')
+    sure = true
+    $('save-as').click()
+    await until(() => groups().length, 'there is a folder')
+    same(groups(), [['gamut', 'deep']], 'folders')
+    same($('open').selectedOptions[0].text, 'deep', 'scene that is open')
+    // The name it suggests is in the same folder, and any other starts from the folder for scenes
+    asked.length = 0
+    answer = 'flat'
+    $('save-as').click()
+    await until(() => $('status').textContent.startsWith('Saved flat'), 'it is saved')
+    check(asked[0] === 'gamut/deep.json', asked[0])
+    check($('open').selectedOptions[0].parentElement === $('open'), 'It should not be in a folder')
+  },
+
   async 'save an image'() {
     await show({size: [120, 90], scale: 2})
     window.showSaveFilePicker = undefined

@@ -290,11 +290,30 @@ function identify(layer) {
 let current = ''
 let original = ''
 
+function grouped(files) {
+  // Scenes in a folder of the folder for scenes are below its name. All others come first.
+  const options = []
+  let group = null
+  for (const file of files) {
+    const option = new Option(file.name, file.path)
+    if (!file.group) {
+      options.push(option)
+      continue
+    }
+    if (group?.label !== file.group) {
+      group = element('optgroup', {label: file.group})
+      options.push(group)
+    }
+    group.append(option)
+  }
+  return options
+}
+
 function belongs(path, files = info.files) {
   current = path
   info.files = files
   $('open').replaceChildren(
-    new Option('New scene', ''), ...files.map(f => new Option(f.name, f.path)), new Option('Another file…', '?')
+    new Option('New scene', ''), ...grouped(files), new Option('Another file…', '?')
   )
   $('open').value = path
   $('open').title = path
@@ -1450,19 +1469,27 @@ function fileName() {
   return base.toLowerCase().replace(/[^\w.-]+/g, '-')
 }
 
+function within() {
+  // Get the name of the current scene, starting at the folder for scenes, if it is anywhere in there
+  const {folder} = info
+  const own = current.startsWith(folder) && '\\/'.includes(current.charAt(folder.length) || ' ')
+  return own ? current.slice(folder.length + 1).replaceAll('\\', '/') : ''
+}
+
 function askForFile(question, suggestion) {
-  const folder = current ? current.slice(0, -baseName(current).length - 1) : info.folder
-  return window.prompt(`${question}\n\nUnless you include a folder, it is in ${folder}`, suggestion)?.trim()
+  const folder = current && !within() ? current.slice(0, -baseName(current).length - 1) : info.folder
+  return window.prompt(`${question}\n\nIt starts from ${folder}, and can include a folder`, suggestion)?.trim()
 }
 
 async function save(name, overwrite) {
   const scene = structuredClone(state)
-  let saved = await ask('/save', {scene, name, current, overwrite})
-  if (saved.exists) {
-    if (!window.confirm(`${saved.exists} already exists. Replace it?`)) {
+  let saved = await ask('/save', {scene, name, current, overwrite, create: false})
+  if (saved.exists || saved.missing) {
+    const {exists, missing} = saved
+    if (!window.confirm(exists ? `${exists} already exists. Replace it?` : `There is no ${missing}. Create it?`)) {
       return ''
     }
-    saved = await ask('/save', {scene, name, current, overwrite: true})
+    saved = await ask('/save', {scene, name, current, overwrite: Boolean(exists), create: Boolean(missing)})
   }
   original = essence(scene)
   belongs(saved.path, saved.files)
@@ -1471,7 +1498,7 @@ async function save(name, overwrite) {
 }
 
 function saveAs() {
-  const name = askForFile('Save scene as', current ? baseName(current) : `${fileName()}.json`)
+  const name = askForFile('Save scene as', current ? within() || baseName(current) : `${fileName()}.json`)
   return name ? save(name, false) : ''
 }
 
