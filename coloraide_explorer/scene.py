@@ -46,6 +46,8 @@ SCENE = {
     'projection': ('choice', 'perspective', 'projections'),
     'proportions': ('choice', 'cube', 'proportions'),
     'shading': ('bool', True),
+    'walls': ('bool', True),
+    'legend': ('choice', 'inside', 'legends'),
     'thickness': ('times', 1),
     'casing': ('bool', False),
     'size': ('size', [800, 800]),
@@ -70,8 +72,7 @@ DIAGRAM = {
     'fill': ('bool', True),
     'opacity': ('unit?', None),
     'border': ('bool', True),
-    'wavelengths': ('bool', True),
-    'legend': ('bool', True)
+    'wavelengths': ('bool', True)
 }
 # What everything is looked at through
 FILTER: dict[str, Any] = {'name': ('choice', '', 'filters'), 'amount': ('number?', None), 'options': ('options', {})}
@@ -393,6 +394,7 @@ CHOICES = {
     'details': [*DETAIL],
     'projections': ['perspective', 'orthographic'],
     'proportions': ['fit', 'cube', 'true'],
+    'legends': ['inside', 'above', 'side', 'none'],
     'styles': ['solid', 'wire', 'cloud'],
     'chromaticities': chromaticity.CHARTS,
     'filters': ['', *filters.NAMES],
@@ -499,11 +501,25 @@ def check_filter(given):
     return found if len(found) > 1 else found[0]
 
 
+def modernize(scene):
+    """Turn what older scenes have into what it is now, as only CIE diagrams used to have a legend that could be off."""
+
+    diagram = scene.get('diagram')
+    if not isinstance(diagram, dict) or not isinstance(diagram.get('legend'), bool):
+        return scene
+    left = {k: v for k, v in diagram.items() if k != 'legend'}
+    result = {'legend': 'inside' if diagram['legend'] else 'none', **scene, 'diagram': left}
+    if not left:
+        del result['diagram']
+    return result
+
+
 def normalize(scene):
     """Check a scene and fill in the defaults."""
 
     if not isinstance(scene, dict):
         raise SceneError('A scene should be an object')
+    scene = modernize(scene)
     parts = ('camera', 'cut', 'plane', 'diagram', 'filter', 'layers')
     result = check('Scene', {k: v for k, v in scene.items() if k not in parts}, SCENE, parts)
     if not 0 < result['scale'] <= 8:
@@ -575,6 +591,7 @@ def trim(scene, base):
         return {k: v for k, v in new.items() if k in given or v != filled[k]}
 
     parts = ('camera', 'cut', 'plane', 'diagram', 'filter', 'layers')
+    base = modernize(base)
     complete = normalize(base)
     result = keep({k: v for k, v in scene.items() if k not in parts}, base, complete)
     several = isinstance(scene['filter'], list) or isinstance(base.get('filter'), list)

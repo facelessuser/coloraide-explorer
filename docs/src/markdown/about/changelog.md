@@ -5,9 +5,14 @@ icon: lucide/scroll-text
 
 ## 0.1.0a8
 
--   **NEW**: The light theme is now white, with plots on a light blue-gray that has a white grid, like the default theme of
-    Plotly. Setting `background` gives plain gray lines, as before.
+-   **NEW**: The light theme is now white, with plots on a light gray that has a white grid. In the dark theme, plots are
+    on a lighter gray. Setting `background` gives plain lines, as before.
+-   **NEW**: Add `walls`, which are behind solids in 3D and have a grid as well. They are there by default.
 -   **NEW**: In 3D, the grid is above solids when they are seen from below, so that it is never in front of them.
+-   **NEW**: Add `legend`, which puts the legend of 2D and CIE diagrams inside, above, or to the side of the plot, or turns
+    it off. It replaces the one in `diagram`, which still works.
+-   **NEW**: Legends are on the same color as plots, so that colors that can be seen in one can be seen in the other.
+-   **FIX**: Color wheels stay round when dragging or zooming, instead of turning into a rectangle.
 -   **FIX**: What is whole in 3D is no longer cut open after changing the view to 2D and back.
 
 ## 0.1.0a7

@@ -920,8 +920,9 @@ function buildDrawing() {
     ...controls(
       state, info.fields,
       [
-        ...flat ? [] : ['projection', 'shading'],
+        ...flat ? [] : ['projection', 'shading', 'walls'],
         ...state.view === 'cie' || state.view in info.charts ? [] : ['proportions', 'detail'],
+        ...['2d', 'cie'].includes(state.view) ? ['legend'] : [],
         'thickness',
         // Nothing else has lines with an edge
         ...['3d', 'easing', ...stacked].includes(state.view) ? [] : ['casing'],
@@ -1121,8 +1122,10 @@ function complete(scene) {
   if (unknown || !(!('space' in scene) || scene.space in info.spaces)) {
     throw new Error('That scene has a layer or a space that does not exist')
   }
+  // Only CIE diagrams used to have a legend that could be off
+  const old = scene.diagram?.legend === false ? {legend: 'none'} : {}
   return fillSlices({
-    ...fill(scene, info.fields),
+    ...fill({...old, ...scene}, info.fields),
     camera: fill(scene.camera, info.camera),
     cut: fill(scene.cut, info.cut),
     plane: fill(scene.plane, info.plane),
@@ -1202,14 +1205,24 @@ function show(x, y) {
 
 function pan(dx, dy) {
   // Move by pixels of the drawing
-  const {x, y, w, h} = renderer.flat.frame
+  const {x, y, w, h, whole} = renderer.flat.frame
+  if (whole || (!dx && !dy)) {
+    // A wheel stays in the middle, and a click is not a move
+    return
+  }
   const [u, v] = [dx / w * (x[1] - x[0]), dy / h * (y[1] - y[0])]
   show(x.map(n => n - u), y.map(n => n + v))
 }
 
 function magnify(factor, px, py) {
   // Keep what is under the pointer where it is
-  const {x, y} = renderer.flat.frame
+  const {x, y, whole, reach} = renderer.flat.frame
+  if (whole) {
+    // A wheel stays round, and only changes how far out it goes
+    const range = [-reach * factor, reach * factor]
+    show(range, range)
+    return
+  }
   const [u, v] = renderer.flat.at(px, py)
   show(x.map(n => u + (n - u) * factor), y.map(n => v + (n - v) * factor))
 }

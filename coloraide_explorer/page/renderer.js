@@ -1080,13 +1080,13 @@ export class Renderer {
 
   board(alpha, line = 1.5) {
     // What plots are on, and how to draw their grid. What belongs to a theme may not suit any other background.
-    const {text, plot} = THEMES[this.scene.theme]
-    return plot && !this.background ? {fill: plot, grid: gray(1), alpha: 1, line} :
+    const {text, back, plot} = THEMES[this.scene.theme]
+    return plot && !this.background ? {fill: plot, grid: gray(back), alpha: 1, line} :
       {fill: null, grid: gray(text), alpha, line: 1}
   }
 
   drawGrid(pen) {
-    const {fit, view: {project}} = this
+    const {fit, scene: {walls}, view: {project, back}} = this
     const z = this.ground()
     const NEAR = 0.1
     const trace = (points, joined = false) => {
@@ -1108,29 +1108,56 @@ export class Renderer {
         last = {p, w}
       }
     }
+    // Walls go from the grid to the other end
+    const ends = [Math.min(z, this.along(fit.lo[2], 2)), Math.max(z, this.along(fit.hi[2], 2))]
+    const levels = this.ticks(2).map(t => this.along(t, 2))
     const lines = []
-    const outline = []
+    const outlines = []
     if (fit.kind === 'polar') {
       const reach = this.along(fit.hi[0], 0)
-      const at = (a, r) => [r * Math.cos(a), r * Math.sin(a), z]
-      const ring = r => Array.from({length: 121}, (_, k) => at(k / 120 * TAU, r))
+      const at = (a, r, h = z) => [r * Math.cos(a), r * Math.sin(a), h]
+      const arc = (r, from, to, h = z) => Array.from({length: 121}, (_, k) => at(from + (to - from) * k / 120, r, h))
+      const ring = r => arc(r, 0, TAU)
       lines.push(...this.ticks(0).filter(v => v > 0)
         .map(t => ring(this.along(t, 0))))
       lines.push(...Array.from({length: 12}, (_, k) => [at(0, 0), at(k / 12 * TAU, reach)]))
-      outline.push(...ring(reach))
+      outlines.push(ring(reach))
+      if (walls) {
+        // Half of a cylinder, on the side that is away from the camera
+        const from = Math.atan2(back[1], back[0]) + TAU / 4
+        const to = from + TAU / 2
+        outlines.push([...arc(reach, from, to, ends[0]), ...arc(reach, to, from, ends[1]), at(from, reach, ends[0])])
+        lines.push(...levels.map(h => arc(reach, from, to, h)))
+        lines.push(...[from, to].map(a => ends.map(h => at(a, reach, h))))
+        for (let k = Math.ceil(from / TAU * 12); k <= to / TAU * 12; k++) {
+          lines.push(ends.map(h => at(k / 12 * TAU, reach, h)))
+        }
+      }
     } else {
-      const [[x0, x1], [y0, y1]] = this.edges()
+      const sides = this.edges()
+      const [[x0, x1], [y0, y1]] = sides
       lines.push(...this.ticks(0).map(t => [[this.along(t, 0), y0, z], [this.along(t, 0), y1, z]]))
       lines.push(...this.ticks(1).map(t => [[x0, this.along(t, 1), z], [x1, this.along(t, 1), z]]))
-      outline.push([x0, y0, z], [x1, y0, z], [x1, y1, z], [x0, y1, z], [x0, y0, z])
+      outlines.push([[x0, y0, z], [x1, y0, z], [x1, y1, z], [x0, y1, z], [x0, y0, z]])
+      for (const d of walls ? [0, 1] : []) {
+        // The two sides that are away from the camera
+        const far = sides[d][back[d] > 0 ? 0 : 1]
+        const at = (v, h) => d ? [v, far, h] : [far, v, h]
+        const [a, b] = sides[1 - d]
+        outlines.push([at(a, ends[0]), at(b, ends[0]), at(b, ends[1]), at(a, ends[1]), at(a, ends[0])])
+        lines.push(...levels.map(h => [at(a, h), at(b, h)]))
+        lines.push(...this.ticks(1 - d).map(t => ends.map(h => at(this.along(t, 1 - d), h))))
+      }
     }
     const {fill, grid, alpha, line} = this.board(0.35, 2)
     pen.save()
     if (fill) {
       pen.fillStyle = fill
-      pen.beginPath()
-      trace(outline, true)
-      pen.fill()
+      for (const o of outlines) {
+        pen.beginPath()
+        trace(o, true)
+        pen.fill()
+      }
     }
     pen.strokeStyle = grid
     pen.globalAlpha = alpha
@@ -1177,23 +1204,25 @@ export class Renderer {
   drawAxes(pen) {
     const theme = THEMES[this.scene.theme]
     const {project, right} = this.view
-    const {fit, layout: {names}} = this
+    const {fit, layout: {names}, scene: {walls}} = this
     const z = this.ground()
     this.drawGrid(pen)
     pen.textAlign = 'center'
+    const taken = []
     for (const {text, point, strong} of this.signs()) {
       const [x, y, w] = project(point)
       if (w > 0.1) {
         pen.font = strong ? `700 15px ${MONO}` : `12px ${MONO}`
         pen.fillStyle = gray(strong ? theme.text : theme.muted)
         pen.fillText(text, x, y)
+        taken.push([x - pen.measureText(text).width / 2, x + pen.measureText(text).width / 2, y])
       }
     }
 
     let corner = null
     if (fit.kind === 'polar') {
       const reach = this.along(fit.hi[0], 0)
-      corner = [-right[0] * reach * 1.2, -right[1] * reach * 1.2]
+      corner = [0, 1].map(d => -right[d] * reach * (walls ? 1 : 1.2))
     } else {
       const [x, y] = this.edges()
       // The corner that is furthest left, where it can't cover the solid
@@ -1215,11 +1244,19 @@ export class Renderer {
         pen.moveTo(x, y)
         pen.lineTo(x - 5, y)
       }
-      pen.stroke()
+      if (!walls) {
+        // Otherwise, the edge of a wall is right there
+        pen.stroke()
+      }
       pen.font = `12px ${MONO}`
       pen.fillStyle = gray(theme.muted)
       pen.textAlign = 'right'
-      marks.forEach(([t, x, y]) => pen.fillText(tidy(t), x - 9, y))
+      marks.forEach(([t, x, y]) => {
+        // Go past what is already there
+        const {width} = pen.measureText(tidy(t))
+        const other = walls && taken.find(([a, b, line]) => a < x - 5 && b > x - 13 - width && Math.abs(line - y) < 13)
+        pen.fillText(tidy(t), other ? other[0] - 8 : x - 9, y)
+      })
       pen.font = `700 15px ${MONO}`
       pen.fillStyle = gray(theme.text)
       pen.textAlign = 'center'

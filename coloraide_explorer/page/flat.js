@@ -32,6 +32,7 @@ export class Flat {
   constructor(renderer) {
     this.renderer = renderer
     this.marks = renderer.buffer('mark')
+    this.disc = renderer.buffer('solid')
     this.fills = []
     this.paths = []
     // Slices of which every color is mapped, and what those were created from
@@ -537,10 +538,22 @@ export class Flat {
   // ---- Fitting it to a size ----
 
   look(width, height) {
-    const {renderer, way: {wheel, equal}, extent} = this
+    const {renderer, way: {wheel, equal, chart}, extent} = this
     const {plane} = renderer.scene
-    const whole = wheel && !plane.x && !plane.y
-    const [left, top, right, bottom] = whole ? [56, 76, 56, 52] : [72, 76, 28, 60]
+    // A wheel stays round for as long as its middle is the middle of what is shown
+    const centered = plane.x && plane.y && plane.x[1] > 0 &&
+      [plane.x[0], plane.y[0], -plane.y[1]].every(v => v === -plane.x[1])
+    const whole = wheel && (centered || !plane.x && !plane.y)
+    const reach = whole ? (plane.x || extent.x)[1] : 0
+    const [left, bottom] = whole ? [56, 52] : [72, 60]
+    let [top, right] = [76, whole ? 56 : 28]
+    this.legend = this.arrangeLegend(width, left, top, right)
+    if (this.legend?.place === 'above') {
+      // Hues and wavelengths are named past the edge
+      top += this.legend.box[3] + (whole || chart ? 22 : 8)
+    } else if (this.legend?.place === 'side') {
+      right = this.legend.box[2] + (whole ? 60 : 28)
+    }
     const w = Math.max(20, width - left - right)
     const h = Math.max(20, height - top - bottom - renderer.foot)
     let x = plane.x || extent.x
@@ -551,7 +564,7 @@ export class Flat {
       x = around(x, w)
       y = around(y, h)
     }
-    this.frame = {left, top, w, h, x, y, whole}
+    this.frame = {left, top, w, h, x, y, whole, reach}
     const [sx, sy] = [w / (x[1] - x[0]), h / (y[1] - y[0])]
     const place = ([u, v]) => [left + (u - x[0]) * sx, top + h - (v - y[0]) * sy]
     this.place = place
@@ -572,8 +585,41 @@ export class Flat {
     }
   }
 
+  arrangeLegend(width, left, top, right) {
+    // Decide where the names of gamuts and contours go, and how much room they take
+
+    const {renderer, renderer: {scene: {legend: place}, diagram, keys}} = this
+    const entries = [...(diagram?.regions || []).filter(r => r.style !== 'cloud'), ...keys]
+    if (place === 'none' || !entries.length) {
+      return null
+    }
+    const pen = renderer.under.getContext('2d')
+    pen.font = `13px ${FONT}`
+    const sizes = entries.map(r => pen.measureText(r.label).width)
+    if (place !== 'above') {
+      const wide = Math.max(...sizes) + 48
+      const spots = entries.map((_, i) => [10, 6 + (i + 0.5) * 19])
+      return {place, entries, spots, box: [width - wide - 12, top, wide, entries.length * 19 + 12]}
+    }
+    const room = width - left - right
+    let [across, down] = [10, 13]
+    const spots = sizes.map(size => {
+      if (across > 10 && across + size + 38 > room) {
+        across = 10
+        down += 19
+      }
+      const spot = [across, down]
+      across += size + 46
+      return spot
+    })
+    return {place, entries, spots, box: [left, top - 4, room, down + 13]}
+  }
+
   shows(px, py) {
-    const {left, top, w, h} = this.frame
+    const {left, top, w, h, whole, reach} = this.frame
+    if (whole) {
+      return Math.hypot(...this.at(px, py)) <= reach
+    }
     return px >= left && px <= left + w && py >= top && py <= top + h
   }
 
@@ -591,7 +637,7 @@ export class Flat {
   }
 
   drawShapes(tall, px) {
-    const {renderer, frame: {left, top, w, h}} = this
+    const {renderer, frame: {left, top, w, h, x, whole, reach}} = this
     const {gl, scene} = renderer
     const height = tall / px
     const {text, back} = THEMES[scene.theme]
@@ -616,6 +662,10 @@ export class Flat {
     gl.disable(gl.DEPTH_TEST)
     gl.enable(gl.SCISSOR_TEST)
     shown()
+    const close = whole && reach < this.extent.x[1]
+    if (close) {
+      this.confine(reach)
+    }
     this.drawLights(paint, ink)
     for (const {field, buffer} of this.fields) {
       paint(buffer, {alpha: field.layer.opacity, tint: null})
@@ -649,10 +699,36 @@ export class Flat {
     }
     // Marks at the edge are drawn whole
     within(12)
+    if (close) {
+      this.confine(reach + 12 / w * (x[1] - x[0]))
+    }
     paint(this.marks, {mode: gl.POINTS, bold: 1.4})
+    gl.disable(gl.STENCIL_TEST)
     gl.disable(gl.SCISSOR_TEST)
     gl.bindVertexArray(null)
     gl.depthMask(true)
+  }
+
+  confine(radius) {
+    // Leave out everything that is further from the middle of a wheel
+
+    const {renderer, renderer: {gl}} = this
+    const data = new Float32Array(BEARINGS / 4 * 18)
+    for (let i = 0; i < BEARINGS / 4; i++) {
+      for (const k of [0, 1]) {
+        const a = (i + k) / BEARINGS * 4 * TAU
+        data.set([Math.cos(a) * radius, Math.sin(a) * radius], i * 18 + 6 + k * 6)
+      }
+    }
+    renderer.upload(this.disc, data)
+    gl.enable(gl.STENCIL_TEST)
+    gl.stencilFunc(gl.ALWAYS, 1, 0xff)
+    gl.stencilOp(gl.KEEP, gl.KEEP, gl.REPLACE)
+    gl.colorMask(false, false, false, false)
+    renderer.paint(this.disc, {clip: false})
+    gl.colorMask(true, true, true, true)
+    gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP)
+    gl.stencilFunc(gl.EQUAL, 1, 0xff)
   }
 
   get backing() {
@@ -809,22 +885,14 @@ export class Flat {
     pen.restore()
   }
 
-  drawLegend(pen) {
-    // Name gamuts and contours, in the corner that has the least in it
+  leastCrowded(width, height) {
+    // Get the corner of the plot that has the least in it
 
-    const {renderer: {scene, diagram, keys}, frame: {left, top, w, h}} = this
-    const entries = [...(diagram?.regions || []).filter(r => r.style !== 'cloud'), ...keys]
-    if ((diagram && !scene.diagram.legend) || !entries.length) {
-      return
-    }
-    const theme = THEMES[scene.theme]
-    pen.save()
-    pen.font = `13px ${FONT}`
-    pen.textAlign = 'left'
-    const width = Math.max(...entries.map(r => pen.measureText(r.label).width)) + 48
-    const height = entries.length * 19 + 12
-    const [right, bottom] = [left + w - width - 8, top + h - height - 8]
-    const corners = [[right, top + 8], [right, bottom], [left + 8, top + 8], [left + 8, bottom]]
+    const {renderer: {diagram}, frame: {left, top, w, h, whole}} = this
+    // There is room next to a wheel, and hues are named close to it
+    const inset = whole ? -44 : 8
+    const [right, bottom] = [left + w - width - inset, top + h - height - 8]
+    const corners = [[right, top + 8], [right, bottom], [left + inset, top + 8], [left + inset, bottom]]
     const outlines = diagram ? [diagram.locus, ...diagram.regions].map(r => r.outline) : []
     const crowd = ([x, y]) => {
       let count = 0
@@ -845,23 +913,51 @@ export class Flat {
       }
       return count
     }
-    const [x, y] = corners.map(c => [crowd(c), c]).reduce((a, b) => b[0] < a[0] ? b : a)[1]
-    pen.globalAlpha = 0.8
-    pen.fillStyle = gray(theme.back)
-    pen.fillRect(x, y, width, height)
-    pen.globalAlpha = 1
+    return corners.map(c => [crowd(c), c]).reduce((a, b) => b[0] < a[0] ? b : a)[1]
+  }
+
+  drawLegend(pen) {
+    // Name gamuts and contours
+
+    if (!this.legend) {
+      return
+    }
+    const {renderer, renderer: {scene}, legend: {place, entries, spots, box}} = this
+    const theme = THEMES[scene.theme]
+    const within = place === 'inside'
+    const [,, width, height] = box
+    const [x, y] = within ? this.leastCrowded(width, height) : box
+    const {fill, grid, line} = renderer.board(1)
+    pen.save()
+    pen.font = `13px ${FONT}`
+    pen.textAlign = 'left'
+    if (fill) {
+      // Colors look the same as they do in the plot
+      pen.fillStyle = fill
+      pen.fillRect(x, y, width, height)
+      if (within) {
+        pen.strokeStyle = grid
+        pen.lineWidth = line
+        pen.strokeRect(x, y, width, height)
+      }
+    } else if (within) {
+      pen.globalAlpha = 0.8
+      pen.fillStyle = gray(theme.back)
+      pen.fillRect(x, y, width, height)
+      pen.globalAlpha = 1
+    }
     entries.forEach(({label, color}, i) => {
-      const middle = y + 6 + (i + 0.5) * 19
+      const [u, v] = spots[i]
       pen.fillStyle = color ? css(color, scene.display) : gray(theme.text)
-      pen.fillRect(x + 10, middle - 1.5, 20, 3)
+      pen.fillRect(x + u, y + v - 1.5, 20, 3)
       pen.fillStyle = gray(theme.text)
-      pen.fillText(label, x + 38, middle)
+      pen.fillText(label, x + u + 28, y + v)
     })
     pen.restore()
   }
 
   drawAxes(pen) {
-    const {renderer, way, frame: {left, top, w, h, x, y, whole}, place} = this
+    const {renderer, way, frame: {left, top, w, h, x, y, whole, reach: radius}, place} = this
     const {scene, layout: {turn}} = renderer
     const theme = THEMES[scene.theme]
     const write = (text, [px, py], align = 'center', strong = false) => {
@@ -898,7 +994,7 @@ export class Flat {
       pen.beginPath()
       if (whole) {
         const [ox, oy] = place([0, 0])
-        pen.arc(ox, oy, place([this.extent.x[1], 0])[0] - ox, 0, TAU)
+        pen.arc(ox, oy, place([radius, 0])[0] - ox, 0, TAU)
       } else {
         pen.rect(left, top, w, h)
       }
@@ -916,7 +1012,7 @@ export class Flat {
     if (way.wheel) {
       const [ox, oy] = place([0, 0])
       const unit = place([1, 0])[0] - ox
-      const reach = whole ? this.extent.x[1] : Math.max(...[...x, ...y].map(Math.abs)) * Math.SQRT2
+      const reach = whole ? radius : Math.max(...[...x, ...y].map(Math.abs)) * Math.SQRT2
       const rings = this.edge ? [] : ticks([0, reach], reach * unit, 60).filter(v => v > 0 && v < reach * 0.95)
       this.rings = whole ? rings.map(r => [tidy(r), ox + r * unit, oy + 11]) : []
       for (const r of [...rings, reach]) {
@@ -968,7 +1064,9 @@ export class Flat {
     }
     pen.strokeStyle = gray(theme.muted)
     pen.lineWidth = 1
-    pen.strokeRect(left, top, w, h)
+    if (!fill) {
+      pen.strokeRect(left, top, w, h)
+    }
     // Both sides of the middle are equally colorful
     const label = t => tidy(way.along && renderer.layout.kind === 'polar' ? Math.abs(t) : t)
     across.forEach(t => write(way.unrolled ? angle(t, turn) : label(t), [place([t, 0])[0], top + h + 16]))
@@ -1003,8 +1101,7 @@ export class Flat {
   pick(px, py) {
     // Find the color that is on top
 
-    const {left, top, w, h} = this.frame
-    if (px < left || px > left + w || py < top || py > top + h) {
+    if (!this.shows(px, py)) {
       return null
     }
     const [x, y] = this.at(px, py)

@@ -81,17 +81,22 @@ export class Chart {
     let top = 76
     pen.font = `13px ${FONT}`
     this.keys = []
-    let across = left
+    // Curves with colors of their own may be lost on the page, so what names them is on the same as they are
+    const pad = this.renderer.board(1).fill && chart.keys.some(k => k.color) ? 10 : 0
+    const above = top
+    top += pad * 0.6
+    let across = left + pad
     for (const key of chart.keys) {
       const size = pen.measureText(key.label).width + 46
-      if (across > left && across + size > left + w) {
-        across = left
+      if (across > left + pad && across + size > left + w) {
+        across = left + pad
         top += 19
       }
       this.keys.push({...key, at: [across, top + 7]})
       across += size
     }
-    top += chart.keys.length ? 25 : 0
+    this.plate = pad ? [above, top + 14 + pad * 0.6 - above] : null
+    top += chart.keys.length ? 25 + pad * 0.6 : 0
     this.strips = chart.strips.map(strip => {
       const at = top + (strip.label && !chart.beside ? 20 : 0)
       const tall = chart.beside ? 16 : 11
@@ -169,6 +174,11 @@ export class Chart {
       pen.setLineDash([])
       write(label, kx + 29, ky, 'left', `13px ${FONT}`)
     }
+    if (this.plate) {
+      const [from, tall] = this.plate
+      pen.fillStyle = renderer.board(1).fill
+      pen.fillRect(left, from, w, tall)
+    }
     this.keys.forEach(({label, color, series = null, dash, casing, at}) => {
       this.case(pen, casing && color, 4, () => {
         pen.moveTo(at[0], at[1])
@@ -236,7 +246,9 @@ export class Chart {
       pen.globalAlpha = 1
       pen.lineWidth = 1
       pen.strokeStyle = gray(theme.muted)
-      pen.strokeRect(left, top, w, h)
+      if (!fill) {
+        pen.strokeRect(left, top, w, h)
+      }
       values.forEach(v => write(whole ? angle(v, whole) : tidy(v), left - 9, up(v), 'right', small, theme.muted))
 
       pen.save()

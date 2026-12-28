@@ -48,8 +48,15 @@ SCENES = {
     'light-easing': {'view': 'easing', 'theme': 'light'},
     'light-own': {'theme': 'light', 'background': '#d6d6d6'},
     **{
+        f'walls-{kind}-{side}{suffix}': {
+            'space': space, 'walls': walls, 'camera': {'azimuth': 45, 'elevation': elevation}
+        } for kind, space in (('box', 'srgb'), ('round', 'hsl')) for side, elevation in (('above', 30), ('below', -30))
+        for suffix, walls in (('', True), ('-off', False))
+    },
+    **{
         f'{side}{suffix}': {
-            'space': 'srgb', 'theme': 'light', 'title': title, 'camera': {'azimuth': 45, 'elevation': elevation}
+            'space': 'srgb', 'theme': 'light', 'title': title, 'walls': False,
+            'camera': {'azimuth': 45, 'elevation': elevation}
         } for side, elevation in (('above', 30), ('below', -30)) for suffix, title in (('', ''), ('-title', 'M' * 40))
     },
     'below-solid': {
@@ -57,6 +64,15 @@ SCENES = {
         'layers': [{'type': 'gamut', 'color': 'blue'}], 'shading': False
     },
     'empty': {},
+    **{
+        f'wheel{suffix}': {
+            'view': '2d', 'space': 'oklch', 'cut': {'channel': 'l', 'at': 0.7}, 'layers': [GAMUT],
+            'plane': {'x': x, 'y': y}
+        } for suffix, x, y in (
+            ('', None, None), ('-close', [-0.05, 0.05], [-0.05, 0.05]), ('-far', [-0.6, 0.6], [-0.6, 0.6]),
+            ('-part', [0, 0.1], [0, 0.1])
+        )
+    },
     'cut': {'layers': [GAMUT], 'cut': {'channel': 'h', 'at': 30}},
     'cut-wire': {'space': 'oklab', 'layers': [{**GAMUT, 'style': 'wire'}], 'cut': {'channel': 'l', 'at': 0.6}},
     'cut-face': {
@@ -95,6 +111,31 @@ SCENES = {
     'cie-filter': {**CIE, 'filter': {'name': 'grayscale'}},
     'cie-filters': {**CIE, 'filter': [{'name': 'invert'}, {'name': 'grayscale'}]},
     'channels': {'view': 'channels', 'layers': [{'type': 'interpolate'}]},
+    **{
+        f'legend-{name}{suffix}': {'theme': 'light', 'title': '', **options, **extra}
+        for name, options in (
+            ('chart', {'view': 'reflectance', 'layers': [{'type': 'reflectance', 'colors': ['white', 'red']}]}),
+            ('cie', {
+                'view': 'cie', 'plane': {'x': [0.3, 0.35], 'y': [0.3, 0.35]},
+                'layers': [{**GAMUT, 'color': 'white', 'style': 'wire'}]
+            })
+        ) for suffix, extra in (('', {}), ('-own', {'background': 'white'}))
+    },
+    **{
+        f'place-{name}-{place}': {**options, 'legend': place}
+        for name, options in (
+            ('cie', {
+                'view': 'cie', 'plane': {'x': [0.3, 0.35], 'y': [0.3, 0.35]},
+                'layers': [{**GAMUT, 'gamut': name, 'style': 'wire'} for name in ('srgb', 'display-p3')]
+            }),
+            ('2d', {
+                'view': '2d', 'space': 'oklch', 'cut': {'channel': 'l', 'at': 0.6}, 'layers': [
+                    GAMUT,
+                    *({'type': 'delta-e', 'colors': ['blue'], 'method': m, 'distances': [5]} for m in ('76', '2000'))
+                ]
+            })
+        ) for place in ('inside', 'above', 'side', 'none')
+    },
     'reflectance': {'view': 'reflectance', 'layers': [{'type': 'reflectance'}]},
     'easing': {'view': 'easing', 'layers': [{'type': 'easing'}]},
     'mapping': {'view': 'mapping', 'layers': [{'type': 'gamut-sweep'}]},
@@ -202,24 +243,93 @@ class TestRender(unittest.TestCase):
         self.assertEqual(self.images['light'].getpixel((2, 2)), (255, 255, 255))
 
     def test_board(self):
-        """Test that plots of the light theme are on a color of their own, unless the background was chosen."""
+        """Test that plots are on a color of their own, unless the background was chosen."""
 
         def board(*rgb):
-            return rgb == (229, 236, 246)
+            return rgb in ((235, 235, 235), (60, 60, 60))
 
-        for name in ('light', 'light-2d', 'light-cie', 'light-easing'):
+        for name in ('light', 'light-2d', 'light-cie', 'light-easing', 'solid', 'cie-line'):
             with self.subTest(name=name):
                 self.assertGreater(self.share(name, board), 0.03)
-        for name in ('solid', 'light-own'):
+        # The edges of text can be any gray
+        self.assertLess(self.share('light-own', board), 0.001)
+
+    def test_wheel(self):
+        """Test that a color wheel stays round when it is seen closer or from further away."""
+
+        def corner(name):
+            # Between the circle and the corner of the square that is around it
+            image = self.images[name]
+            return image.getpixel((round(image.width * 0.19), round(image.height * 0.2)))
+
+        for name in ('wheel', 'wheel-close', 'wheel-far'):
             with self.subTest(name=name):
-                self.assertEqual(self.share(name, board), 0)
+                self.assertEqual(corner(name), (36, 36, 36))
+        self.assertNotEqual(corner('wheel-part'), (36, 36, 36))
+        # Colors fill all of the circle, or only some of the middle
+        colors = [self.share(name, lambda *rgb: max(rgb) > 120) for name in ('wheel-close', 'wheel', 'wheel-far')]
+        self.assertGreater(colors[0], 0.35)
+        self.assertGreater(colors[0], colors[1])
+        self.assertGreater(colors[1], colors[2])
+
+    def test_legend(self):
+        """Test that legends are on the same color as plots are, unless the background was chosen."""
+
+        def tiles(name, top, bottom):
+            image = self.images[name]
+            return image.crop((0, top, image.width, bottom)).getcolors(image.width * image.height)
+
+        for name, top, bottom in (('chart', 76, 100), ('cie', 80, 380)):
+            with self.subTest(name=name):
+                # Nothing else there is on it, as colors are all over the diagram
+                found = {rgb: n for n, rgb in tiles(f'legend-{name}', top, bottom)}
+                self.assertGreater(found.get((235, 235, 235), 0), 800)
+                # The white line is there
+                self.assertGreater(found.get((255, 255, 255), 0), 40)
+                own = {rgb: n for n, rgb in tiles(f'legend-{name}-own', top, bottom)}
+                self.assertLess(own.get((235, 235, 235), 0), 20)
+
+    def test_legend_place(self):
+        """Test that a legend outside of a plot makes room for itself, and covers nothing."""
+
+        def colors(name):
+            # How far to the right, and to the top, there are colors, past what the legend itself has
+            image = self.images[name]
+            pixels = image.load()
+            spots = [(x, y) for x in range(image.width) for y in range(100, image.height) if self.vivid(*pixels[x, y])]
+            return max(x for x, y in spots if y > 140), min(y for _, y in spots)
+
+        inside, above, side, none = (colors(f'place-cie-{place}') for place in ('inside', 'above', 'side', 'none'))
+        self.assertEqual(inside, none)
+        self.assertEqual(above[0], none[0])
+        self.assertGreater(above[1], none[1] + 15)
+        self.assertLess(side[0], none[0] - 60)
+        for name in ('cie', '2d'):
+            with self.subTest(view=name):
+                images = {self.images[f'place-{name}-{p}'].tobytes() for p in ('inside', 'above', 'side', 'none')}
+                self.assertEqual(len(images), 4)
+
+    def test_walls(self):
+        """Test that walls are behind everything, and that there is a line for the axis without them."""
+
+        def tile(r, g, b):
+            return r == g == b == 60
+
+        for kind in ('box', 'round'):
+            for side in ('above', 'below'):
+                with self.subTest(kind=kind, side=side):
+                    name = f'walls-{kind}-{side}'
+                    self.assertGreater(self.share(name, tile), self.share(f'{name}-off', tile) * 1.5)
+                    # The line is the only thing that is not there with walls
+                    gray = [self.share(n, lambda r, g, b: r > 110) for n in (name, f'{name}-off')]
+                    self.assertGreater(gray[1], gray[0])
 
     def test_below(self):
         """Test that the grid is always on the other side of what is shown."""
 
         def middle(name):
             pixels = self.images[name].load()
-            rows = [y for y in range(400) for x in range(400) if pixels[x, y] == (229, 236, 246)]
+            rows = [y for y in range(400) for x in range(400) if pixels[x, y] == (235, 235, 235)]
             return sum(rows) / len(rows)
 
         self.assertGreater(middle('above'), 230)
@@ -437,5 +547,5 @@ class TestRender(unittest.TestCase):
                 self.assertLess(without, there / 5)
         # The whole plot is still there, only that it is smaller
         frame = [self.images[name].load() for name in ('scores-2d', 'scores-2d-off')]
-        ends = [next(y for y in range(100, 400) if min(pixels[72, y]) < 100) for pixels in frame]
+        ends = [max(y for y in range(400) if pixels[80, y] == (60, 60, 60)) for pixels in frame]
         self.assertLess(ends[0], ends[1] - 50)

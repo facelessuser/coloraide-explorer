@@ -26,7 +26,8 @@ Field        | Default       | Description
 `options`    | `{}`          | Other options of `Color.delta_e`.
 `labels`     | `true`        | Name the distances.
 
--   With several layers, lines of each get a color of their own, and a legend says which is which.
+-   With several layers, lines of each get a color of their own, and a [legend](../scenes/2d.md#legend) says
+    which is which.
 
 -   Methods don't share a scale. What is 10 for `2000` is closer to 0.1 for `ok`, so `distances` have to fit the method. The
     report says so if nothing on the slice is that far away.

@@ -28,7 +28,8 @@ Field          | Default     | Description
 `opacity`      | `null`      | How opaque the background is, from 0 to 1. With `null`, gamuts that are filled in dim it.
 `border`       | `true`      | Draw a border around all the colors that can be seen.
 `wavelengths`  | `true`      | Name wavelengths. There are more of them the closer you look.
-`legend`       | `true`      | Say which gamut is which.
+
+A [legend](2d.md#legend) says which gamut is which.
 
 In a Lab-like space, everything is placed as if it had the luminance of white. Some of them, such as `helmlab-metric`, fold
 over themselves, so that colors end up outside of the border. Turn off `border` if it gets in the way.

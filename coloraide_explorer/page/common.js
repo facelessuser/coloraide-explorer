@@ -6,9 +6,9 @@ export const FONT = '"Helvetica Neue", Helvetica, "Segoe UI", Arial, sans-serif'
 export const MONO = 'ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Roboto Mono", monospace'
 // The same grays as the 3D demo, and `style.css`. They are achromatic to not bias how colors are perceived.
 export const THEMES = {
-  // Plots are on something of their own, and have a white grid, as in the default theme of Plotly
-  light: {back: 1, text: 0x16 / 255, muted: 0x4c / 255, plot: '#e5ecf6'},
-  dark: {back: 0x24 / 255, text: 0xf0 / 255, muted: 0xb4 / 255}
+  // Plots are on something of their own, and their grid has the color of the page, as in the default theme of Plotly
+  light: {back: 1, text: 0x16 / 255, muted: 0x4c / 255, plot: '#ebebeb'},
+  dark: {back: 0x24 / 255, text: 0xf0 / 255, muted: 0xb4 / 255, plot: '#3c3c3c'}
 }
 
 export const clamp = (v, a, b) => Math.min(b, Math.max(a, v))

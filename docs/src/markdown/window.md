@@ -14,6 +14,7 @@ View            | Drag   | Scroll | Double-click
 --------------- | ------ | ------ | ------------
 3D              | Rotate | Zoom   |
 2D, CIE, charts | Move   | Zoom   | Show everything again
+Color wheels    |        | Zoom   | Show everything again
 
 After clicking on the scene, the arrow keys do the same as dragging, and ++plus++ and ++minus++ zoom.
 

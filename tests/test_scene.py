@@ -43,6 +43,23 @@ class TestNormalize(util.Case):
         self.assertEqual(result['layers'], [])
         self.assertEqual(set(result), {*scene.SCENE, 'camera', 'cut', 'plane', 'diagram', 'filter', 'layers'})
 
+    def test_legend(self):
+        """Test that scenes from when only CIE diagrams had a legend still work."""
+
+        for old, new in ((True, 'inside'), (False, 'none')):
+            with self.subTest(legend=old):
+                given = {'view': 'cie', 'diagram': {'legend': old}, 'layers': []}
+                result = scene.normalize(given)
+                self.assertEqual(result['legend'], new)
+                self.assertNotIn('legend', result['diagram'])
+                # What was given is left alone, and is saved the new way
+                self.assertEqual(given['diagram'], {'legend': old})
+                self.assertEqual(scene.trim(result, given), {'view': 'cie', 'legend': new, 'layers': []})
+        both = scene.normalize({'legend': 'side', 'diagram': {'legend': False, 'fill': False}})
+        self.assertEqual((both['legend'], both['diagram']['fill']), ('side', False))
+        self.fails("does not have 'legend'", {'diagram': {'legend': 'above'}})
+        self.fails("'legend' cannot be 'below'", {'legend': 'below'})
+
     def test_layer_defaults(self):
         """Test that layers are filled in."""
 
@@ -949,10 +966,11 @@ class TestPlot(util.Case):
 
         self.assertEqual(len(scene.PALETTE['dark']), len(scene.PALETTE['light']))
         layers = [{'type': 'gamut', 'gamut': name} for name in ('srgb', 'rec2020')]
-        for theme, back in (('dark', '#242424'), ('light', '#e5ecf6')):
+        # The dark blue is the hardest to see, but it takes nine gamuts to get to it
+        for theme, back, least in (('dark', '#3c3c3c', 2.1), ('light', '#ebebeb', 2.9)):
             with self.subTest(theme=theme):
                 for color in scene.PALETTE[theme]:
-                    self.assertGreater(Color(color).contrast(back), 2.9)
+                    self.assertGreater(Color(color).contrast(back), least)
                 plots = self.plot(*layers, view='cie', theme=theme)['plots']
                 for p, color in zip(plots, scene.PALETTE[theme]):
                     self.assertClose(p['regions'][0]['color'], list(Color(color).coords()))

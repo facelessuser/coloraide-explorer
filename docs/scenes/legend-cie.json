@@ -1,0 +1,11 @@
+{
+  "title": "Gamuts Up Close",
+  "view": "cie",
+  "legend": "above",
+  "plane": {"x": [0.2, 0.42], "y": [0.35, 0.57]},
+  "layers": [
+    {"type": "gamut", "gamut": "srgb", "style": "wire"},
+    {"type": "gamut", "gamut": "display-p3", "style": "wire"},
+    {"type": "gamut", "gamut": "rec2020", "style": "wire"}
+  ]
+}

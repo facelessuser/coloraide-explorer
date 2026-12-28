@@ -36,13 +36,15 @@ Field         | Default         | Description
 `view`        | `"3d"`          | How it is looked at, see [Views](#views).
 `space`       | `"oklch"`       | Color space to show, by the name that ColorAide has for it.
 `theme`       | `"dark"`        | `dark` or `light`.
-`background`  | `""`            | Color of the background, if not that of the theme. In the light theme, plots are then on it as well.
+`background`  | `""`            | Color of the background, if not that of the theme. Plots are then on it as well.
 `display`     | `"srgb"`        | Space that images are created in, `srgb` or `display-p3`.
 `fit`         | `"raytrace"`    | Gamut mapping method that brings colors into `display`.
 `detail`      | `"normal"`      | How closely shapes follow their actual form: `draft`, `normal`, or `fine`.
 `projection`  | `"perspective"` | `perspective` or `orthographic`, in 3D.
 `proportions` | `"cube"`        | How axes compare in 3D, see [Proportions](3d.md#proportions).
 `shading`     | `true`          | Whether light falls on solids in 3D.
+`walls`       | `true`          | Whether there are walls behind solids in 3D, see [Grid](3d.md#grid).
+`legend`      | `"inside"`      | Where the legend is in 2D and CIE diagrams, see [Legend](2d.md#legend).
 `thickness`   | `1`             | How many times thicker than usual lines are, from 0.25 to 10.
 `casing`      | `false`         | A thin border around lines that keeps them apart from what is behind them.
 `size`        | `[800, 800]`    | Width and height of images.
