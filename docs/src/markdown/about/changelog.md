@@ -20,6 +20,7 @@ icon: lucide/scroll-text
     color can be seen.
 -   **NEW**: Points with corners, such as colors that are out of gamut, are smaller, so that they look as large as others.
 -   **FIX**: Legends no longer name `delta-e` layers that have no contours, instead of the ones that do.
+-   **FIX**: `casing` no longer fills the gaps of dashed lines in legends.
 -   **FIX**: Color wheels stay round when dragging or zooming, instead of turning into a rectangle.
 -   **FIX**: What is whole in 3D is no longer cut open after changing the view to 2D and back.
 -   **FIX**: Scrolling or pressing a key right before a new chart is drawn is no longer an error.

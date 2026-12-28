@@ -31,6 +31,9 @@ BALL = {
 }
 LINE = {'type': 'interpolate', 'colors': ['cyan', 'red'], 'thickness': 3}
 SCENES = {
+    'dashes': {
+        'view': 'reflectance', 'layers': [{'type': 'reflectance', 'colors': ['orange'], 'parts': True, 'casing': True}]
+    },
     'solid': {'layers': [GAMUT], 'shading': False},
     'light': {'layers': [GAMUT], 'theme': 'light'},
     'light-2d': {'view': '2d', 'theme': 'light'},
@@ -291,6 +294,21 @@ class TestRender(unittest.TestCase):
                 self.assertGreater(found.get((255, 255, 255), 0), 40)
                 own = {rgb: n for n, rgb in tiles(f'legend-{name}-own', top, bottom)}
                 self.assertLess(own.get((235, 235, 235), 0), 20)
+
+    def test_legend_dashes(self):
+        """Test that the casing of a dashed line in a legend leaves the gaps empty."""
+
+        pixels = self.images['dashes'].load()
+        # Only blue is dark enough to have casing, and nothing else there is blue
+        spots = [
+            (x, y) for x in range(400) for y in range(70, 105)
+            if pixels[x, y][2] > 200 and pixels[x, y][2] - pixels[x, y][0] > 100 and pixels[x, y][1] < 130
+        ]
+        left, right = min(x for x, _ in spots), max(x for x, _ in spots)
+        middle = sum(y for _, y in spots) // len(spots)
+        self.assertGreater(right - left, 15)
+        self.assertLess(right - left, 25)
+        self.assertGreater(sum(pixels[x, middle] == (60, 60, 60) for x in range(left, right)), 3)
 
     def test_legend_place(self):
         """Test that a legend outside of a plot makes room for itself, and covers nothing."""

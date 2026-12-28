@@ -183,6 +183,8 @@ export class Chart {
       pen.fillRect(left, from, w, tall)
     }
     this.keys.forEach(({label, color, series = null, dash, casing, at}) => {
+      // The casing has the same gaps as the line
+      pen.setLineDash(dash ? [6, 4] : [])
       this.case(pen, casing && color, 4, () => {
         pen.moveTo(at[0], at[1])
         pen.lineTo(at[0] + 22, at[1])
