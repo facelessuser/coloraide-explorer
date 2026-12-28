@@ -393,6 +393,35 @@ const TESTS = {
     same(state().layers.map(l => l.type), ['gamut', 'colors'], 'layers')
   },
 
+  async 'duplicate layers'() {
+    const layers = [{type: 'gamut'}, {type: 'colors', colors: ['red', 'blue'], labels: true}]
+    await show({space: 'oklab', layers})
+    const before = state().layers
+    document.querySelectorAll('#layers .toggle')[0].click()
+    document.querySelector('#layers .duplicate').click()
+    await settle()
+    same(state().layers, [before[0], ...before], 'layers')
+    same(drawn().scene.layers.length, 3, 'layers that are drawn')
+    // The duplicate is there to be changed
+    const toggles = () => [...document.querySelectorAll('#layers .toggle')]
+    same(toggles().map(t => t.ariaExpanded), ['false', 'true', 'true'], 'layers that are open')
+    same(toggles().indexOf(document.activeElement), 1, 'layer that is in use')
+
+    // From here on, one has nothing to do with the other
+    document.querySelectorAll('#layers .duplicate')[2].click()
+    const boxes = [...document.querySelectorAll('#layers .layer')]
+    const label = [...boxes[3].querySelectorAll('label')].find(l => l.textContent === 'Colors')
+    set($(label.htmlFor), 'green')
+    await settle()
+    same(state().layers.slice(2).map(l => l.colors), [['red', 'blue'], ['green']], 'colors')
+    for (let i = 4; i; i--) {
+      document.querySelector('#layers .remove').click()
+    }
+    await settle()
+    same(state().layers, [], 'layers, as all are gone')
+    same(document.activeElement.id, 'add', 'control that is in use')
+  },
+
   async 'close layers'() {
     await show({layers: [
       {type: 'gamut', gamut: 'display-p3'},

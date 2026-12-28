@@ -1006,6 +1006,35 @@ function grip(box, i) {
   return handle
 }
 
+// Lines of icons, on a grid of 16 by 16
+const ICONS = {
+  duplicate: 'M6 5.5h7.5v8H6zM10.5 5.5v-3h-8v8H6',
+  remove: 'M2.5 4.5h11M6 4.5v-2h4v2M4 4.5l.6 9h6.8l.6-9M6.7 7v4M9.3 7v4'
+}
+
+function iconButton(name, type, action) {
+  // A button for something that is done to a layer
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path')
+  svg.setAttribute('viewBox', '0 0 16 16')
+  svg.setAttribute('aria-hidden', 'true')
+  path.setAttribute('d', ICONS[name])
+  svg.append(path)
+  const title = name[0].toUpperCase() + name.slice(1)
+  const button = element(
+    'button', {type: 'button', className: `icon ${name}`, title, ariaLabel: `${title} ${type}`}, svg
+  )
+  button.onclick = action
+  return button
+}
+
+function goTo(i) {
+  // Go to a layer, or to where one can be added if there are none
+  const toggles = document.querySelectorAll('#layers .toggle')
+  const next = toggles[Math.min(i, toggles.length - 1)] || $('add')
+  next.focus()
+}
+
 function buildLayers() {
   sliders = []
   $('add').replaceChildren(
@@ -1018,18 +1047,20 @@ function buildLayers() {
       layer.visible = visible.checked
       refresh()
     }
-    const remove = element('button', {
-      type: 'button',
-      className: 'remove',
-      textContent: 'Remove',
-      ariaLabel: `Remove ${layer.type}`
+    const duplicate = iconButton('duplicate', layer.type, () => {
+      state.layers.splice(i + 1, 0, structuredClone(layer))
+      results.splice(i + 1, 0, results[i])
+      buildLayers()
+      goTo(i + 1)
+      refresh()
     })
-    remove.onclick = () => {
+    const remove = iconButton('remove', layer.type, () => {
       state.layers.splice(i, 1)
       results.splice(i, 1)
       buildLayers()
+      goTo(i)
       refresh()
-    }
+    })
     const summary = element('span')
     const toggle = element(
       'button', {type: 'button', className: 'toggle'}, element('strong', {textContent: layer.type}), summary
@@ -1073,7 +1104,7 @@ function buildLayers() {
       changed = tie(layer, names, made)
     }
     box.append(
-      element('header', {}, grip(box, i), visible, toggle, remove),
+      element('header', {}, grip(box, i), visible, toggle, duplicate, remove),
       element('div', {className: 'fields'}, ...made),
       element('div', {className: 'results'}, ...report(i))
     )
