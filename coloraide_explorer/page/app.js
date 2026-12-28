@@ -59,7 +59,7 @@ function model(scene, index, layout) {
 
   const layer = scene.layers[index]
   const full = layer.type === 'slice' || layer.style === 'cloud' || (faced(layer) && Boolean(scene.cut.channel))
-  const key = [scene.space, layer.gamut, layer.within, scene.display, scene.fit, scene.detail, filtersOf(scene).length && JSON.stringify(scene.filter), layout.flat && [layout.order, layout.fixed]].join('|')
+  const key = [scene.space, layer.gamut, layer.within, scene.display, scene.fit, JSON.stringify(scene['fit-options']), scene.detail, filtersOf(scene).length && JSON.stringify(scene.filter), layout.flat && [layout.order, layout.fixed]].join('|')
   // One that has an inside is good for everything
   return models.get(`${key}|true`) || recall(models, 24, `${key}|${full}`, async () => {
     const values = await numbers('/model', {scene, layer: index, full})
@@ -934,12 +934,22 @@ function buildDrawing() {
         ...['3d', 'easing', ...stacked].includes(state.view) ? [] : ['casing'],
         'display',
         'fit',
+        'fit-options',
         'background',
         'size',
         'scale'
       ],
-      () => refresh(),
-      {xray: 'X-ray'}
+      name => {
+        if (name === 'fit') {
+          // Every method has its own
+          state['fit-options'] = {}
+          const place = [...$('drawing').children].indexOf(document.activeElement)
+          buildDrawing()
+          $('drawing').children[place]?.focus()
+        }
+        refresh()
+      },
+      {xray: 'X-ray', 'fit-options': 'Fit options'}
     )
   )
 }

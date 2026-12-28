@@ -39,6 +39,7 @@ Field         | Default         | Description
 `background`  | `""`            | Color of the background, if not that of the theme. Plots are then on it as well.
 `display`     | `"srgb"`        | Space that images are created in, `srgb` or `display-p3`.
 `fit`         | `"raytrace"`    | Gamut mapping method that brings colors into `display`.
+`fit-options` | `{}`            | Options of that method, such as `{"adaptive": 0.5}`.
 `detail`      | `"normal"`      | How closely shapes follow their actual form: `draft`, `normal`, or `fine`.
 `projection`  | `"perspective"` | `perspective` or `orthographic`, in 3D.
 `proportions` | `"cube"`        | How axes compare in 3D, see [Proportions](3d.md#proportions).

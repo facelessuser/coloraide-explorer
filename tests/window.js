@@ -464,6 +464,28 @@ const TESTS = {
     same([state().layers[0].opacity, drawn().solids[0].layer.opacity], [0.5, 0.5], 'opacity')
   },
 
+  async 'options of the gamut mapping'() {
+    await show({layers: [{type: 'gamut', gamut: 'rec2020'}]})
+    const colors = () => drawn().solids[0].layer && $('scene').toDataURL()
+    const plain = colors()
+    set(control('Fit options'), '{"adaptive": 2}')
+    await settle()
+    same(state()['fit-options'], {adaptive: 2}, 'options')
+    check(colors() !== plain, 'It should look different')
+    // Other methods have other options, and this one has none
+    $('drawing').parentElement.open = true
+    control('Fit').focus()
+    set(control('Fit'), 'scale')
+    await settle()
+    same(state()['fit-options'], {}, 'options of another method')
+    same(control('Fit options').value, '', 'control')
+    check(document.activeElement === control('Fit'), 'It should still have the focus')
+    set(control('Fit options'), '{"adaptive": 2}')
+    await until(() => $('status').textContent.includes('do not work with scale'), 'it says what is wrong')
+    set(control('Fit options'), '')
+    await settle()
+  },
+
   async 'filter more than once'() {
     await show({})
     set(control('Filter'), 'sepia')

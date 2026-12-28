@@ -109,6 +109,12 @@ class TestNormalize(util.Case):
         layers = [{'type': 'gamut'}, {'type': 'gamut', 'gamut': ''}]
         self.fails("Layer 2 (gamut): 'gamut' cannot be", {'layers': layers})
         self.fails("'methods' should be a list", {'layers': [{'type': 'gamut-map', 'methods': 'clip'}]})
+        self.fails("'fit-options' should be an object", {'fit-options': 1})
+        for method, options in (
+            ('scale', {'adaptive': 0.5}), ('raytrace', {'pspace': 'nope'}), ('oklch-chroma', {'pspace': 'nope'}),
+            ('oklch-chroma', {'jnd': 'nope'}), ('raytrace', {'adaptive': 'nope'})
+        ):
+            self.fails(f"'fit-options' do not work with {method}", {'fit': method, 'fit-options': options})
         self.fails('Filter: ', {'filter': {'name': 'deutan', 'options': {'method': 'nope'}}})
 
     def test_tube(self):
@@ -169,6 +175,14 @@ class TestSetDefaults(util.Case):
         self.assertEqual(scene.normalize({})['thickness'], 2)
         self.assertEqual(scene.normalize({'theme': 'dark'})['theme'], 'dark')
         self.assertEqual(scene.info()['fields']['theme']['default'], 'light')
+
+    def test_fit(self):
+        """Test that the default options are only used for the default method."""
+
+        scene.set_defaults({'fit-options': {'adaptive': 0.5}})
+        self.assertEqual(scene.normalize({})['fit-options'], {'adaptive': 0.5})
+        self.assertEqual(scene.normalize({'fit': 'scale'})['fit-options'], {})
+        self.assertEqual(scene.normalize({'fit': 'clip', 'fit-options': {'a': 1}})['fit-options'], {'a': 1})
 
     def test_errors(self):
         """Test defaults that make no sense."""
@@ -302,8 +316,8 @@ class TestFourChannels(util.Case):
 
         lay = self.slice('cmyk', 'k', fixed={'y': 0.5})['layout']
         options = {
-            'space': 'cmyk', 'gamut': 'srgb', 'display': 'srgb', 'fit': 'clip', 'detail': 'draft', 'full': True,
-            'filter': None, 'lay': lay
+            'space': 'cmyk', 'gamut': 'srgb', 'display': 'srgb', 'fit': 'clip', 'fit-options': {}, 'detail': 'draft',
+            'full': True, 'filter': None, 'lay': lay
         }
         positions, colors = (memoryview(p).cast('f').tolist() for p in scene.sample(options, 0, 1))
         for i in range(0, len(positions), 3):
@@ -323,6 +337,41 @@ class TestShow(util.Case):
             given = scene.normalize({'fit': method})
             self.assertClose(scene.show(color, given), color.convert('srgb').fit(method=method).coords(), 1e-9)
         self.assertClose(scene.show(color, scene.normalize({'display': 'display-p3'})), [0, 1, 0], 1e-9)
+
+    def test_fit_options(self):
+        """Test that options are used for everything that is brought into the display, or within a gamut."""
+
+        color, options = 'color(rec2020 0.1 1 0.2)', {'adaptive': 2}
+        plain, given = (scene.normalize({'fit-options': o}) for o in ({}, options))
+        expected = Color(color).convert('srgb').fit(method='raytrace', **options).coords()
+        self.assertClose(scene.show(Color(color), given), expected, 1e-9)
+        self.assertGreater(max(abs(a - b) for a, b in zip(scene.show(Color(color), plain), expected)), 0.01)
+
+        cut = {'channel': 'h', 'at': 145}
+        for view, layer in (
+            ('3d', {'type': 'gamut', 'gamut': 'rec2020'}),
+            ('3d', {'type': 'gamut', 'gamut': 'rec2020', 'within': 'srgb'}),
+            ('2d', {'type': 'mapped', 'gamut': 'rec2020'}), ('3d', {'type': 'delta-e', 'colors': [color]}),
+            ('3d', {'type': 'harmony', 'color': color, 'within': 'srgb'})
+        ):
+            with self.subTest(layer=layer):
+                found = []
+                for own in ({}, options):
+                    whole = scene.normalize(
+                        {'view': view, 'detail': 'draft', 'fit-options': own, 'layers': [layer], 'cut': cut}
+                    )
+                    one = whole['layers'][0]
+                    if layer['type'] == 'gamut':
+                        shared = {k: whole[k] for k in (*scene.SHOWN, 'detail')}
+                        rows = {**shared, 'gamut': one['gamut'], 'within': one['within'], 'full': False}
+                        found.append(scene.sample(rows, 58, 59))
+                    elif layer['type'] == 'mapped':
+                        found.append(scene.sample_mapped(scene.lattice(one, whole), 20, 22))
+                    elif layer['type'] == 'delta-e':
+                        found.append(scene.sample_surfaces(scene.surfaces(one, whole), 0, 1))
+                    else:
+                        found.append(scene.plot(whole)['plots'])
+                self.assertNotEqual(*found)
 
     def test_filter(self):
         """Test that what is shown is filtered, but not what tells things apart."""
@@ -378,7 +427,10 @@ class TestSample(util.Case):
     def sample(self, start=0, stop=1, **options):
         """Get the positions and colors, as numbers."""
 
-        given = {'space': 'srgb', 'gamut': 'srgb', 'display': 'srgb', 'fit': 'clip', 'detail': 'draft', 'full': False}
+        given = {
+            'space': 'srgb', 'gamut': 'srgb', 'display': 'srgb', 'fit': 'clip', 'fit-options': {}, 'detail': 'draft',
+            'full': False
+        }
         return [
             memoryview(part).cast('f').tolist()
             for part in scene.sample({**given, 'filter': None, **options}, start, stop)

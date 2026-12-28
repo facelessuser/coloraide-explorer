@@ -34,7 +34,7 @@ STEPS = {'draft': 16, 'normal': 28, 'fine': 48}
 SHELLS = 4
 
 # Every field is a kind, a default, and, if it has them, the name of its choices.
-SCENE = {
+SCENE: dict[str, Any] = {
     'title': ('text', ''),
     'view': ('choice', '3d', 'views'),
     'space': ('choice', 'oklch', 'spaces'),
@@ -42,6 +42,7 @@ SCENE = {
     'background': ('text', ''),
     'display': ('choice', 'srgb', 'displays'),
     'fit': ('choice', 'raytrace', 'methods'),
+    'fit-options': ('options', {}),
     'detail': ('choice', 'normal', 'details'),
     'projection': ('choice', 'perspective', 'projections'),
     'proportions': ('choice', 'cube', 'proportions'),
@@ -54,6 +55,8 @@ SCENE = {
     'size': ('size', [800, 800]),
     'scale': ('number', 1),
 }
+# What decides how colors are shown
+SHOWN = ('space', 'display', 'fit', 'fit-options', 'filter')
 CAMERA = {'azimuth': ('number', 35), 'elevation': ('number', 25), 'distance': ('number', 5.6), 'focus': ('text', '')}
 CUT = {'channel': ('text', ''), 'at': ('number?', None), 'through': ('text', ''), 'flip': ('bool', False)}
 # How the cut is laid out when it is all there is to see
@@ -502,6 +505,15 @@ def check_filter(given):
     return found if len(found) > 1 else found[0]
 
 
+def check_fit(scene):
+    """Check that colors can be brought into the display, which otherwise fails for each of them."""
+
+    try:
+        Color('oklch', [0.7, 0.4, 150]).fit(scene['display'], method=scene['fit'], **scene['fit-options'])
+    except (ValueError, TypeError, LookupError, ArithmeticError) as e:
+        raise SceneError(f"Scene: 'fit-options' do not work with {scene['fit']}: {e}") from e
+
+
 def modernize(scene):
     """Turn what older scenes have into what it is now, as only CIE diagrams used to have a legend that could be off."""
 
@@ -523,6 +535,10 @@ def normalize(scene):
     scene = modernize(scene)
     parts = ('camera', 'cut', 'plane', 'diagram', 'filter', 'layers')
     result = check('Scene', {k: v for k, v in scene.items() if k not in parts}, SCENE, parts)
+    if 'fit-options' not in scene and result['fit'] != SCENE['fit'][1]:
+        # The default ones are for the default method
+        result['fit-options'] = {}
+    check_fit(result)
     if not 0 < result['scale'] <= 8:
         raise SceneError("Scene: 'scale' should be more than 0 and no more than 8")
     if result['background']:
@@ -767,7 +783,7 @@ def show(color, scene):
 
     c = color.convert(scene['display'])
     if not c.in_gamut(tolerance=0):
-        c.fit(method=scene['fit'])
+        c.fit(method=scene['fit'], **scene['fit-options'])
     return filters.look([alg.clamp(v, 0.0, 1.0) for v in c.coords(nans=False)], scene['display'], scene['filter'])
 
 
@@ -909,7 +925,7 @@ def sample(options, start, stop):
                 # These are relative to the white of the color, which has to be the one that they are shown with
                 color = color.convert('xyz-d65', norm=False)
             if within and not color.in_gamut(within, tolerance=0):
-                color.fit(within, method=options['fit'])
+                color.fit(within, method=options['fit'], **options['fit-options'])
             values = point(color, options)
         except (ValueError, ArithmeticError):
             return nothing
@@ -978,7 +994,7 @@ def lattice(layer, scene):
             y = [alg.clamp(v, *limits[2]) for v in y]
 
     return {
-        **{k: scene[k] for k in ('space', 'display', 'fit', 'filter')},
+        **{k: scene[k] for k in SHOWN},
         **{k: layer[k] for k in ('gamut', 'method', 'options')},
         'lay': lay, 'channel': cut['channel'], 'at': cut['at'] if at is None else at, 'wheel': wheel,
         'unrolled': polar and (axis == 1 or (axis == 2 and not plane['polar'])),
@@ -1649,7 +1665,7 @@ def plot_harmony(layer, scene):
 
     colors = parse(layer['color']).harmony(layer['name'], **{'space': layer['space'], **layer['options']})
     if layer['within']:
-        colors = [c.fit(layer['within'], method=scene['fit']) for c in colors]
+        colors = [c.fit(layer['within'], method=scene['fit'], **scene['fit-options']) for c in colors]
     closed = layer['name'] in ('wheel', 'rectangle', 'square', 'triad')
     lines = [line([*colors, colors[0]] if closed else colors, scene, plain=True)]
     if layer['spokes'] and scene['view'] == 'cie':
@@ -1959,7 +1975,7 @@ def surfaces(layer, scene):
 
     steps = layer['resolution'] or STEPS[scene['detail']]
     return {
-        **{k: scene[k] for k in ('space', 'display', 'fit', 'filter')},
+        **{k: scene[k] for k in SHOWN},
         'surfaces': [(text, d) for text in layer['colors'] if seen(parse(text)) for d in layer['distances']],
         'options': json.dumps({'method': layer['method'], **layer['options']}, sort_keys=True),
         'grid': [steps * 2, SHELLS, steps]

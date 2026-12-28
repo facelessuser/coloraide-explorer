@@ -213,7 +213,7 @@ class TestServer(util.FolderCase):
             'POST', '/model', json.dumps({'scene': given, 'layer': 0, 'full': False}), **{'X-Explorer': '1'}
         )
         self.assertEqual((status, kind), (200, 'application/octet-stream'))
-        options = {k: given[k] for k in ('space', 'display', 'fit', 'detail', 'filter')}
+        options = {k: given[k] for k in (*scene.SHOWN, 'detail')}
         positions, colors = scene.sample({**options, 'gamut': 'srgb', 'full': False}, 0, scene.DETAIL['draft'][0])
         self.assertTrue(body == positions + colors)
 
