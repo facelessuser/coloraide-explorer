@@ -393,19 +393,18 @@ const TESTS = {
     }
   },
 
-  async 'casing goes with its line'() {
+  async 'edges go with their color'() {
     // What ColorAide gets for an Oklab color with the lightness of a gray that is 20 lighter or darker in CIELab
-    for (const [rgb, theme, display, expected] of [
+    for (const [rgb, display, expected] of [
       // Lighter blues stay blue
-      [[0, 0, 1], 'dark', 'srgb', [0.2052, 0.4334, 1.0]],
-      [[0.8, 0.4, 0], 'light', 'srgb', [0.4933, 0.2363, 0.0]],
-      [[0.8, 0.4, 0], 'dark', 'display-p3', [1.0, 0.6013, 0.3121]],
-      // There is no room in the usual direction
-      [[1, 1, 1], 'dark', 'srgb', [0.7778, 0.7778, 0.7778]],
-      [[0, 0, 0], 'light', 'srgb', [0.1894, 0.1894, 0.1894]]
+      [[0, 0, 1], 'srgb', [0.2052, 0.4334, 1.0]],
+      [[0.8, 0.4, 0], 'srgb', [0.4933, 0.2363, 0.0]],
+      [[0.8, 0.4, 0], 'display-p3', [0.4927, 0.2355, 0.0]],
+      [[1, 1, 1], 'srgb', [0.7778, 0.7778, 0.7778]],
+      [[0, 0, 0], 'srgb', [0.1894, 0.1894, 0.1894]]
     ]) {
-      const edge = rim(rgb, theme, display)
-      check(edge.every((v, i) => Math.abs(v - expected[i]) < 0.004), `${rgb} in the ${theme} theme has ${edge} around it`)
+      const edge = rim(rgb, display)
+      check(edge.every((v, i) => Math.abs(v - expected[i]) < 0.004), `${rgb} has ${edge} around it`)
       check(contrast(edge, rgb) > 1.1, `${rgb} and its casing should not look the same`)
     }
     for (const scene of [{view: '2d', space: 'oklab'}, {view: 'cie'}]) {
@@ -505,6 +504,17 @@ const TESTS = {
     point('pointermove', 0, 0)
     await until(() => !probe.hidden && probe.querySelector('.value'), 'values are listed')
     point('pointerleave', 0, 0)
+    // Lines look the same as they do in the chart
+    for (const casing of [true, false]) {
+      const colors = ['#3c3c3c', 'yellow']
+      await show({view: 'reflectance', theme: 'dark', casing, layers: [{type: 'reflectance', colors}]})
+      // The legend and the spectrum take up the upper half if there is little room
+      point('pointermove', 0, 60)
+      await until(() => !probe.hidden && probe.querySelectorAll('i').length === 2, 'curves are listed')
+      same([...probe.querySelectorAll('i')].map(i => Boolean(i.style.boxShadow)), [casing, false], 'casing')
+      point('pointerleave', 0, 0)
+      await until(() => probe.hidden, 'the values are gone')
+    }
   },
 
   async 'say what is wrong'() {

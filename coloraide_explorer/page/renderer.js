@@ -1,9 +1,9 @@
 // Draws a scene. It knows nothing about controls or where the numbers come from, so that a window and an image that is
 // created without one are drawn by exactly the same code.
 
-import {AXES, FONT, MONO, TAU, THEMES, angle, clamp, css, dot, gray, niceStep, tidy} from '/common.js'
+import {AXES, FONT, MONO, TAU, THEMES, angle, clamp, css, dot, gray, niceStep, rim, tidy} from '/common.js'
 import {Chart} from '/chart.js'
-import {Flat} from '/flat.js'
+import {Flat, MARK_SIZE} from '/flat.js'
 
 // How long shapes take to move to where they belong, in milliseconds
 const DURATION = 900
@@ -161,15 +161,17 @@ const LINE = {
 const SHAPES = ['circle', 'hollow', 'diamond', 'pentagon']
 
 const MARK = {
-  attributes: [['position', 3], ['color', 3], ['diameter', 1], ['shape', 1]],
+  attributes: [['position', 3], ['color', 3], ['diameter', 1], ['shape', 1], ['edge', 3]],
   vertex: `
     uniform mat4 camera;
     uniform float px;
     out vec3 paint;
     flat out float span, dots;
     flat out int kind;
+    flat out vec3 around;
     void main() {
       paint = color;
+      around = edge;
       dots = px;
       kind = int(shape + 0.5);
       // Those with corners cover less, so they have to be larger to look the same size
@@ -182,6 +184,7 @@ const MARK = {
     in vec3 paint;
     flat in float span, dots;
     flat in int kind;
+    flat in vec3 around;
     uniform float alpha, bold;
     out vec4 result;
     void main() {
@@ -198,8 +201,8 @@ const MARK = {
       float cover = PAST(0.0) * (1.0 - ring * PAST(4.2 * bold));
       if (cover <= 0.0) discard;
       // Outline markers so they stand out against similar colors
-      vec3 c = mix(mix(vec3(0.0), vec3(1.0), PAST(bold)), paint, PAST(2.0 * bold));
-      c = mix(c, vec3(0.0), ring * PAST(3.4 * bold));
+      vec3 c = mix(around, paint, PAST(bold));
+      c = mix(c, around, ring * PAST(3.4 * bold));
       result = vec4(c, 1.0) * alpha * cover;
     }`
 }
@@ -544,7 +547,7 @@ export class Renderer {
     const marks = plots.map((p, i) => ({
       key: keys[i],
       data: new Float32Array(p.marks.flatMap(
-        m => [...this.toScene(m.point), ...m.point.slice(3), m.size, SHAPES.indexOf(m.shape)]
+        m => [...this.toScene(m.point), ...m.point.slice(3), m.size, SHAPES.indexOf(m.shape), ...rim(m.point.slice(3), scene.display)]
       ))
     }))
     this.target = {to: focus ? this.toScene(focus) : [0, 0, 0], was: null}
@@ -592,7 +595,7 @@ export class Renderer {
     // The largest is first
     this.bySize = [...solids].sort((a, b) => b.size - a.size)
     this.names = plots.flatMap(
-      (p, i) => p.marks.map((m, n) => ({text: m.label, set: marks[i], at: n * 8, size: m.size})).filter(m => m.text)
+      (p, i) => p.marks.map((m, n) => ({text: m.label, set: marks[i], at: n * MARK_SIZE, size: m.size})).filter(m => m.text)
     )
     // Lines are named right where they are, instead of next to it
     this.names.push(...plots.flatMap(p => p.labels.map(({text, point}) => (

@@ -3,6 +3,8 @@
 
 import {AXES, FONT, MONO, TAU, THEMES, angle, angleStep, clamp, css, gray, niceStep, rim, tidy} from '/common.js'
 
+// How many numbers there are for a mark
+export const MARK_SIZE = 11
 // Directions in which the edge of a color wheel is measured
 const BEARINGS = 1440
 
@@ -255,8 +257,8 @@ export class Flat {
     this.paths = renderer.lines.map((l, i) => ({...l, buffer: renderer.buffer('line', paths[i])}))
     // Everything that a legend should stay clear of
     this.spots = renderer.keys.length ? [...this.fills.map(f => f.data), ...paths] : []
-    const marks = new Float32Array(renderer.markSets.flatMap(m => [...this.moved(m.data, 8, seen)]))
-    for (let i = 6; i < marks.length; i += 8) {
+    const marks = new Float32Array(renderer.markSets.flatMap(m => [...this.moved(m.data, MARK_SIZE, seen)]))
+    for (let i = 6; i < marks.length; i += MARK_SIZE) {
       // Without any depth, they need to be larger to stand out as much
       marks[i] *= 1.3
     }
@@ -697,7 +699,7 @@ export class Flat {
       const size = (plain ? 1.5 : clamp(line / 2, 1.5, 3)) * thick
       const color = own || [core, core, core]
       if (casing) {
-        paint(buffer, {line: size + (plain ? 2 : 3), round: 1, tint: [...rim(color, scene.theme, scene.display), 1]})
+        paint(buffer, {line: size + (plain ? 2 : 3), round: 1, tint: [...rim(color, scene.display), 1]})
       }
       paint(buffer, {line: size, round: 1, tint: [...color, 1]})
     }
@@ -753,7 +755,7 @@ export class Flat {
     if (!this.lights.length) {
       return
     }
-    const {gl, scene: {diagram, display, theme, thickness}} = this.renderer
+    const {gl, scene: {diagram, display, thickness}} = this.renderer
     const [locus, ...gamuts] = this.lights
     const filled = gamuts.filter(({shape}) => shape.style !== 'wire')
     if (diagram.fill) {
@@ -778,7 +780,7 @@ export class Flat {
       if (style !== 'cloud') {
         const [r, g, b] = color || ink
         if (casing) {
-          paint(outline, {line: 2.5 * thick + 2, round: 1, tint: [...rim([r, g, b], theme, display), 1]})
+          paint(outline, {line: 2.5 * thick + 2, round: 1, tint: [...rim([r, g, b], display), 1]})
         }
         paint(outline, {line: 2.5 * thick, round: 1, tint: [r, g, b, 1]})
       }
@@ -953,7 +955,7 @@ export class Flat {
       const [u, v] = spots[i]
       const own = color || [theme.text, theme.text, theme.text]
       if (casing) {
-        pen.fillStyle = css(rim(own, scene.theme, scene.display), scene.display)
+        pen.fillStyle = css(rim(own, scene.display), scene.display)
         pen.fillRect(x + u - 1, y + v - 2.5, 22, 5)
       }
       pen.fillStyle = css(own, scene.display)

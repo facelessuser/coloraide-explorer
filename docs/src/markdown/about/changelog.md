@@ -14,8 +14,10 @@ icon: lucide/scroll-text
 -   **NEW**: Add `legend`, which puts the legend of 2D and CIE diagrams inside, above, or to the side of the plot, or turns
     it off. It replaces the one in `diagram`, which still works.
 -   **NEW**: Legends are on the same color as plots, so that colors that can be seen in one can be seen in the other.
--   **NEW**: `casing` is now a lighter or darker version of a line's own color, depending on the theme, instead of black or
-    white, and legends show it as well.
+-   **NEW**: `casing` is now a darker version of a line's own color if it is light, and a lighter one if it is dark, instead
+    of black or white. Legends and what is shown for the pointer have it as well.
+-   **NEW**: Points have a single, thinner edge like that as well, instead of a black and a white one, so that more of their
+    color can be seen.
 -   **FIX**: Legends no longer name `delta-e` layers that have no contours, instead of the ones that do.
 -   **FIX**: Color wheels stay round when dragging or zooming, instead of turning into a rectangle.
 -   **FIX**: What is whole in 3D is no longer cut open after changing the view to 2D and back.

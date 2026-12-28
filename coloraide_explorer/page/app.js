@@ -1235,9 +1235,12 @@ async function inspect() {
     if (!names.length) {
       table.append(element('b'))
     }
-    for (const {label, color, values} of rows) {
+    for (const {label, color, edge, values} of rows) {
       const swatch = element('i')
       swatch.style.background = color
+      if (edge) {
+        swatch.style.boxShadow = `0 0 0 1px ${edge}`
+      }
       table.append(
         element('span', {}, swatch, label), ...values.map(v => element('span', {className: 'value', textContent: v}))
       )

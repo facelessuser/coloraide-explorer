@@ -42,22 +42,20 @@ const DISPLAYS = {
 }
 const OKLAB_LIGHTNESS = [0.2104543, 0.7936178, -0.004072]
 
-// How far the casing of a line is from its own color in the lightness of CIELab
+// How far the edge of a line or point is from its own color in the lightness of CIELab
 const RIM = 20
 
-export function rim(rgb, theme, display) {
-  // The color for the casing of a line: its own, only lighter in the dark theme, and darker in the light one. If there is
-  // no room for that, then it is the other way around.
+export function rim(rgb, display) {
+  // The color for the edge of a line or point: its own, only darker if it is light, and lighter if it is dark
   const {y, to, from} = DISPLAYS[display]
   const light = rgb.map(linear)
   const luminous = dot(light, y)
   const lightness = luminous > 216 / 24389 ? 116 * Math.cbrt(luminous) - 16 : luminous * 24389 / 27
-  const lighter = theme === 'dark' ? lightness + RIM <= 100 : lightness < RIM
-  const target = lightness + (lighter ? RIM : -RIM)
+  const target = lightness + (lightness > 50 ? -RIM : RIM)
   // Steps in the lightness of CIELab look alike and have a predictable contrast, but its blues turn purple. So change the
   // color in Oklab instead, giving it the lightness that a gray of the wanted lightness has there. As colors are not grays,
   // this is slightly off, but close enough.
-  const wanted = Math.cbrt(target > 8 ? ((target + 16) / 116) ** 3 : target * 27 / 24389)
+  const wanted = (target + 16) / 116
   const lms = to.map(row => Math.cbrt(dot(row, light)))
   const old = dot(lms, OKLAB_LIGHTNESS)
   const at = chroma => {

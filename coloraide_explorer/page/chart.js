@@ -321,12 +321,17 @@ export class Chart {
     }
   }
 
-  case(pen, color, width, trace) {
-    // Give a line an edge if its own color would be lost in the background
+  edge(color) {
+    // Get the color for the edge of a line if its own would be lost in the background
     const {theme, display} = this.renderer.scene
     const {back} = THEMES[theme]
-    if (color && contrast(color, [back, back, back]) < 2) {
-      pen.strokeStyle = css(rim(color, theme, display), display)
+    return color && contrast(color, [back, back, back]) < 2 ? css(rim(color, display), display) : null
+  }
+
+  case(pen, color, width, trace) {
+    const edge = this.edge(color)
+    if (edge) {
+      pen.strokeStyle = edge
       pen.lineWidth = width + 1.5
       pen.beginPath()
       trace()
@@ -346,11 +351,11 @@ export class Chart {
     const [v] = this.at(px, py)
     const rows = new Map()
     let spot = 0
-    chart.curves.forEach(({panel, x, y, label, color, series, row}) => {
+    chart.curves.forEach(({panel, x, y, label, color, series, casing, row}) => {
       const i = nearest(x, v)
       spot = x[i]
       if (!rows.has(row)) {
-        rows.set(row, {label, color: this.paint(color, series), values: panels.map(() => '')})
+        rows.set(row, {label, color: this.paint(color, series), edge: this.edge(casing && color), values: panels.map(() => '')})
       }
       const {turn} = panels[panel]
       const short = y[i] === null ? 0 : Number(y[i].toPrecision(4))
