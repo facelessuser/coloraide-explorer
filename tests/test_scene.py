@@ -23,7 +23,7 @@ class TestExamples(util.Case):
         """Test that all examples work, and that there is one for every view."""
 
         views = set()
-        for path in sorted(EXAMPLES.glob('*.json')):
+        for path in sorted(EXAMPLES.rglob('*.json')):
             with self.subTest(example=path.name):
                 result = scene.normalize(json.loads(path.read_text(encoding='utf-8')))
                 self.assertTrue(result['title'])

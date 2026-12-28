@@ -72,9 +72,10 @@ $ hatch run docs:spellcheck
 
 ### Diagrams
 
-Each diagram in the documentation is described by a scene in `docs/scenes`. The images are not kept in the repository, but
-are drawn in `docs/src/markdown/images/diagrams` when the documentation is built, and have the same name as their scene. A
-second image, which ends with `-light`, is shown when the documentation uses its light theme. This needs one of the
+Each diagram in the documentation is described by a scene in `docs/scenes`, or in a folder in it. The images are not
+kept in the repository, but are drawn in `docs/src/markdown/images/diagrams` when the documentation is built, and have
+the same name as their scene. They are not in folders, so every scene needs a name of its own. A second image, which
+ends with `-light`, is shown when the documentation uses its light theme. This needs one of the
 [browsers](../cli.md#browsers) that `render` uses.
 
 `docs:serve` draws images that are missing, or that are older than their scene, as small drafts. Pull requests use drafts

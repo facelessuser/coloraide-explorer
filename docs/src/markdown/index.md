@@ -66,3 +66,5 @@ package. From a checkout of the project, open them with:
 ```console
 $ coloraide-explorer explore --scenes examples
 ```
+
+Some of them are in [folders](window.md#files), which the window lists them by.
