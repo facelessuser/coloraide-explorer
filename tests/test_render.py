@@ -59,6 +59,19 @@ SCENES = {
             'camera': {'azimuth': 45, 'elevation': elevation}
         } for side, elevation in (('above', 30), ('below', -30)) for suffix, title in (('', ''), ('-title', 'M' * 40))
     },
+    **{
+        f'xray-{name}{suffix}': {
+            'space': 'oklab', 'xray': xray, 'walls': False, 'shading': False,
+            'layers': [{**GAMUT, 'color': 'blue'}, *layers],
+            'camera': {'azimuth': azimuth, 'elevation': 10}
+        } for name, azimuth, layers in (
+            # What is plotted is red, which is on the side that can be seen, or on the other one
+            ('front', 25, [{'type': 'colors', 'colors': ['red'], 'labels': True}]),
+            ('behind', 205, [{'type': 'colors', 'colors': ['red'], 'labels': True}]),
+            ('line', 205, [{'type': 'interpolate', 'colors': ['red', 'white'], 'stroke': 'red'}]),
+            ('none', 205, [])
+        ) for suffix, xray in (('', True), ('-off', False))
+    },
     'below-solid': {
         'space': 'srgb', 'theme': 'light', 'camera': {'azimuth': 45, 'elevation': -60},
         'layers': [{'type': 'gamut', 'color': 'blue'}], 'shading': False
@@ -308,6 +321,22 @@ class TestRender(unittest.TestCase):
             with self.subTest(view=name):
                 images = {self.images[f'place-{name}-{p}'].tobytes() for p in ('inside', 'above', 'side', 'none')}
                 self.assertEqual(len(images), 4)
+
+    def test_xray(self):
+        """Test that what is behind a solid is only seen if it should be, and that names go with their colors."""
+
+        images = {name: self.images[f'xray-{name}'].tobytes() for name in (
+            'front', 'front-off', 'behind', 'behind-off', 'line', 'line-off', 'none', 'none-off'
+        )}
+        # There is nothing to hide
+        self.assertEqual(images['front'], images['front-off'])
+        self.assertEqual(images['none'], images['none-off'])
+        self.assertNotEqual(images['front'], images['none'])
+        # It is as if it wasn't there, name included
+        for name in ('behind', 'line'):
+            with self.subTest(name=name):
+                self.assertNotEqual(images[name], images['none'])
+        self.assertEqual(images['behind-off'], images['none'])
 
     def test_walls(self):
         """Test that walls are behind everything, and that there is a line for the axis without them."""

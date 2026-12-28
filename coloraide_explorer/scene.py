@@ -47,6 +47,7 @@ SCENE = {
     'proportions': ('choice', 'cube', 'proportions'),
     'shading': ('bool', True),
     'walls': ('bool', True),
+    'xray': ('bool', True),
     'legend': ('choice', 'inside', 'legends'),
     'thickness': ('times', 1),
     'casing': ('bool', False),

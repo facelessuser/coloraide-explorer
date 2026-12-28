@@ -8,6 +8,7 @@ icon: lucide/scroll-text
 -   **NEW**: The light theme is now white, with plots on a light gray that has a white grid. In the dark theme, plots are
     on a lighter gray. Setting `background` gives plain lines, as before.
 -   **NEW**: Add `walls`, which are behind solids in 3D and have a grid as well. They are there by default.
+-   **NEW**: Add `xray`, which can be turned off to hide lines and colors that are behind solids in 3D.
 -   **NEW**: In 3D, the grid is above solids when they are seen from below, so that it is never in front of them.
 -   **NEW**: Add `legend`, which puts the legend of 2D and CIE diagrams inside, above, or to the side of the plot, or turns
     it off. It replaces the one in `diagram`, which still works.

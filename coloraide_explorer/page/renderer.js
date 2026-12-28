@@ -1320,8 +1320,11 @@ export class Renderer {
       // Follow the color as it moves
       const {data, was} = n.set
       const at = data.slice(n.at, n.at + 3)
-      return [...this.view.project(was ? blend(was.slice(n.at, n.at + 3), at, this.morph) : at), n]
+      const spot = was ? blend(was.slice(n.at, n.at + 3), at, this.morph) : at
+      return [...this.view.project(spot), n, spot]
     }).filter(([x, y, z, n]) => z > 0.1 && (!n.middle || !this.is2D || this.flat.shows(x, y)))
+      // Without its color, a name would seem to belong to what is in front
+      .filter(([,,,, spot]) => this.is2D || this.scene.xray || !this.covered(spot))
       .sort((a, b) => a[1] - b[1])
     for (let i = 0, k = 1; k <= places.length; k++) {
       // Those that are as good as level keep the order that they were given in
@@ -1555,17 +1558,19 @@ export class Renderer {
 
     this.drawSlices(paint, tint, ink)
 
-    // What is plotted can be seen through solids, but only faintly
-    gl.enable(gl.STENCIL_TEST)
-    gl.stencilOp(gl.KEEP, gl.KEEP, gl.INCR)
-    gl.stencilFunc(gl.EQUAL, 0, 0xff)
-    for (const l of this.lines) {
-      // Pieces of a line overlap, so only allow a pixel to be drawn on once
-      gl.clear(gl.STENCIL_BUFFER_BIT)
-      paint(l.buffer, {line: l.width * l.thick, round: 1, clip: false, hidden: true, alpha: 0.4, tint: own(l)})
+    if (scene.xray) {
+      // What is plotted can be seen through solids, but only faintly
+      gl.enable(gl.STENCIL_TEST)
+      gl.stencilOp(gl.KEEP, gl.KEEP, gl.INCR)
+      gl.stencilFunc(gl.EQUAL, 0, 0xff)
+      for (const l of this.lines) {
+        // Pieces of a line overlap, so only allow a pixel to be drawn on once
+        gl.clear(gl.STENCIL_BUFFER_BIT)
+        paint(l.buffer, {line: l.width * l.thick, round: 1, clip: false, hidden: true, alpha: 0.4, tint: own(l)})
+      }
+      gl.disable(gl.STENCIL_TEST)
+      paint(this.marks, {mode: gl.POINTS, hidden: true, alpha: 0.45})
     }
-    gl.disable(gl.STENCIL_TEST)
-    paint(this.marks, {mode: gl.POINTS, hidden: true, alpha: 0.45})
     this.lines.forEach(l => paint(l.buffer, {line: l.width * l.thick, round: 1, clip: false, tint: own(l)}))
     paint(this.marks, {mode: gl.POINTS})
     this.drawClouds(clouds.filter(s => s.layer.opacity > 0 && s.layer.opacity < 1).reverse(), paint, tint)
@@ -1588,7 +1593,9 @@ export class Renderer {
 
     for (const s of wires) {
       const look = {line: s.thick, tint: tint(s) || [text, text, text, 0.35]}
-      paint(s.wire, {...look, alpha: 0.12 * s.layer.opacity, hidden: true})
+      if (scene.xray) {
+        paint(s.wire, {...look, alpha: 0.12 * s.layer.opacity, hidden: true})
+      }
       paint(s.wire, {...look, alpha: 0.6 * s.layer.opacity, write: false})
       paint(s.mesh, {elements: s.topology, alpha: 0.06 * s.layer.opacity, write: false, tint: tint(s)})
     }
@@ -1755,7 +1762,31 @@ export class Renderer {
     if (this.is2D) {
       return this.flat.pick(x, y)
     }
-    const [origin, direction] = this.view.ray(x, y)
+    const found = this.strike(...this.view.ray(x, y))
+    if (!found) {
+      return null
+    }
+    const {best: {at, corners, weights, stride}, from} = found
+    const shift = stride === 6 ? 3 : 0
+    const rgb = AXES.map(d => clamp(corners.reduce((sum, c, i) => sum + from[c + shift + d] * weights[i], 0), 0, 1))
+    return {point: this.fromScene(at), color: css(rgb, this.scene.display)}
+  }
+
+  covered(spot) {
+    // Check if something opaque is in front of a spot, other than what it is right on
+
+    const {projection} = this.scene
+    const {eye, back} = this.view
+    const toward = projection === 'orthographic' ? back : AXES.map(d => eye[d] - spot[d])
+    const far = Math.hypot(...toward)
+    const unit = AXES.map(d => toward[d] / far)
+    const found = this.strike(AXES.map(d => spot[d] + unit[d] * 0.02), unit)
+    return Boolean(found) && (projection === 'orthographic' || found.best.t < far)
+  }
+
+  strike(origin, direction) {
+    // Find the closest place on something opaque that a ray gets to
+
     const cut = this.plane()
     const [ox, oy, oz] = origin
     const [dx, dy, dz] = direction
@@ -1816,12 +1847,6 @@ export class Renderer {
         from = capData
       }
     }
-    if (!best) {
-      return null
-    }
-    const {corners, weights, stride} = best
-    const shift = stride === 6 ? 3 : 0
-    const rgb = AXES.map(d => clamp(corners.reduce((sum, c, i) => sum + from[c + shift + d] * weights[i], 0), 0, 1))
-    return {point: this.fromScene(best.at), color: css(rgb, this.scene.display)}
+    return best && {best, from}
   }
 }

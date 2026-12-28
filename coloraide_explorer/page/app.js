@@ -920,7 +920,7 @@ function buildDrawing() {
     ...controls(
       state, info.fields,
       [
-        ...flat ? [] : ['projection', 'shading', 'walls'],
+        ...flat ? [] : ['projection', 'shading', 'walls', 'xray'],
         ...state.view === 'cie' || state.view in info.charts ? [] : ['proportions', 'detail'],
         ...['2d', 'cie'].includes(state.view) ? ['legend'] : [],
         'thickness',
@@ -932,7 +932,8 @@ function buildDrawing() {
         'size',
         'scale'
       ],
-      () => refresh()
+      () => refresh(),
+      {xray: 'X-ray'}
     )
   )
 }

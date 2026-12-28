@@ -44,6 +44,7 @@ Field         | Default         | Description
 `proportions` | `"cube"`        | How axes compare in 3D, see [Proportions](3d.md#proportions).
 `shading`     | `true`          | Whether light falls on solids in 3D.
 `walls`       | `true`          | Whether there are walls behind solids in 3D, see [Grid](3d.md#grid).
+`xray`        | `true`          | Whether what is behind solids in 3D can still be seen, see [X-Ray](3d.md#x-ray).
 `legend`      | `"inside"`      | Where the legend is in 2D and CIE diagrams, see [Legend](2d.md#legend).
 `thickness`   | `1`             | How many times thicker than usual lines are, from 0.25 to 10.
 `casing`      | `false`         | A thin border around lines that keeps them apart from what is behind them.
