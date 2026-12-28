@@ -115,9 +115,15 @@ summary {
   cursor: pointer;
 }
 
-#files select + label {
+#files .beside + label {
   display: block;
   margin-top: 8px;
+}
+
+.beside {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
 }
 
 .fields {

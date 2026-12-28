@@ -583,6 +583,52 @@ const TESTS = {
     $('open').dispatchEvent(new Event('change'))
     await until(() => drawn().scene.space === 'oklab', 'the first one is shown')
     same(asked, [], 'questions, as there is nothing to lose')
+    await settle()
+
+    // Go back to what was saved, only asking if there is more to lose than where it is seen from
+    const saved = state()
+    drag(40, 20)
+    await settle()
+    check(state().camera.azimuth !== saved.camera.azimuth, 'It should have turned')
+    $('reset').click()
+    await until(() => state().camera.azimuth === saved.camera.azimuth, 'it is turned back')
+    await settle()
+    same(asked, [], 'questions, as it only turned')
+    same(state(), saved, 'scene after turning it')
+    same(drawn().scene.camera, saved.camera, 'camera that is drawn')
+
+    set(control('Space'), 'srgb')
+    await settle()
+    sure = false
+    $('reset').click()
+    await until(() => asked.length, 'it asks')
+    await settle()
+    same(state().space, 'srgb', 'space, as the answer was no')
+    sure = true
+    $('reset').click()
+    await until(() => state().space === 'oklab', 'the change is gone')
+    await settle()
+    same(state(), saved, 'scene after changing it')
+    same($('open').selectedOptions[0].text, 'first', 'file that it belongs to')
+  },
+
+  async 'reset the range in 2D'() {
+    window.confirm = () => true
+    window.prompt = () => 'flat'
+    await show({view: '2d', space: 'oklab', cut: {channel: 'l', at: 0.7}, plane: {x: [-0.1, 0.1], y: [-0.1, 0.1]}})
+    // One of them may be wider, as both are to scale
+    const range = () => [...drawn().flat.frame.x, ...drawn().flat.frame.y]
+    const before = range()
+    $('save-as').click()
+    await until(() => $('status').textContent.startsWith('Saved flat'), 'it is saved')
+    // All of it is shown, which is not what was saved
+    $('scene').dispatchEvent(new MouseEvent('dblclick', {bubbles: true}))
+    await until(() => state().plane.x === null && drawn().flat.frame?.x[0] < before[0], 'everything is shown')
+    $('reset').click()
+    await until(() => state().plane.x, 'the range is back')
+    await settle()
+    same(state().plane.x, [-0.1, 0.1], 'range')
+    range().forEach((v, i) => near(v, before[i], 'range that is drawn'))
   },
 
   async 'save an image'() {

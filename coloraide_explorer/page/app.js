@@ -1449,7 +1449,7 @@ function saveAs() {
 }
 
 async function open(name) {
-  // Go to another scene, or a new one if there is no name
+  // Go to another scene, or a new one if there is no name. If it is the current one, it is read again.
 
   if (essence(state) !== original &&
       !window.confirm(`Discard the changes to ${current ? baseName(current) : 'this scene'}?`)) {
@@ -1488,6 +1488,7 @@ function setup() {
     // It may not have been opened after all
     $('open').value = current
   }
+  act('reset', () => open(current))
   // This is about the screen, not the scene, so it is kept by the browser
   try {
     $('upscale').value = localStorage.getItem(UPSCALE) || ''

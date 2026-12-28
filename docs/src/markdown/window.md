@@ -26,6 +26,9 @@ Scenes work like files in an editor. Whatever is opened, from the command line o
 writes to. "Save scene as…" creates another file, and from then on, that is the one being worked on. A new scene has no file
 until it is saved. Names without a folder go next to the current scene, or in `scenes` if it is new.
 
+"Reset" goes back to how the scene was saved, including where it is seen from, and a new scene starts over. It asks first if
+anything else than where it is seen from was changed.
+
 The list has every scene in the folder `scenes` of where the command is run from. Use `--scenes` for another folder:
 
 ```console
