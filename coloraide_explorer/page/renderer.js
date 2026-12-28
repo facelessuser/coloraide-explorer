@@ -1,18 +1,14 @@
 // Draws a scene. It knows nothing about controls or where the numbers come from, so that a window and an image that is
 // created without one are drawn by exactly the same code.
 
-import {AXES, FONT, MONO, TAU, THEMES, angle, clamp, css, dot, gray, niceStep, rim, tidy} from '/common.js'
+import {AXES, FONT, TAU, THEMES, blend, clamp, css, gray, niceStep, rim} from '/common.js'
 import {Chart} from '/chart.js'
 import {Flat, MARK_SIZE} from '/flat.js'
+import {globe, lattice, volume} from '/geometry.js'
+import {Spatial} from '/spatial.js'
 
 // How long shapes take to move to where they belong, in milliseconds
 const DURATION = 900
-// How much room the title takes at the top
-const TITLE = 56
-// How many triangles are looked at together to find those that a ray gets to
-const BUNDLE = 16
-// How many of those bundles are first looked at together
-const BATCH = 32
 
 // Browsers smooth edges with only a few samples for each pixel, and not at all where a shader decides what to leave out. So
 // what is still is drawn this many times, a fraction of a pixel apart, and averaged. With up to 8, sums are always exact, as
@@ -21,15 +17,6 @@ const PASSES = 8
 const SHIFTS = [[0, 0], [1, -3], [-1, 3], [-3, -1], [3, 2], [-2, -4], [2, 1], [-4, -2]].map(s => s.map(v => v / 8))
 
 const same = (a, b) => a.length === b.length && a.every((v, i) => v === b[i])
-// Put two empty bits in front of each of the 10 bits of a number
-const spread = n => {
-  let v = n & 0x3ff
-  v = (v | v << 16) & 0x30000ff
-  v = (v | v << 8) & 0x300f00f
-  v = (v | v << 4) & 0x30c30c3
-  return (v | v << 2) & 0x9249249
-}
-const blend = (a, b, t) => b.map((v, i) => a[i] + (v - a[i]) * t)
 
 // Every value that is fed to a shader is fed twice, where it was and where it will be. What a shader sees under the name
 // of the value is somewhere in between.
@@ -223,15 +210,6 @@ const PICTURE = {
     }`
 }
 
-// A cube split into tetrahedra around one of its diagonals
-const TETRAHEDRA = [[0, 1, 3, 7], [0, 3, 2, 7], [0, 2, 6, 7], [0, 6, 4, 7], [0, 4, 5, 7], [0, 5, 1, 7]]
-
-// Whether a gamut is filled in where it is cut
-// How much room there is in 3D between what can be plotted and the grid and walls around it
-const PADDING = 0.08
-
-export const faced = ({type, style, face}) => type === 'slice' || style === 'solid' || (style === 'wire' && face)
-
 export class Renderer {
   constructor(under, canvas, over) {
     // Labels that belong to the axes are underneath the model, and those that belong to colors are on top
@@ -257,14 +235,12 @@ export class Renderer {
     this.steps = 0
     this.average = null
     this.shift = [0, 0]
-    this.topologies = new Map()
     this.solids = []
     this.slices = []
     this.lines = []
     this.scene = null
     this.fit = null
     this.view = null
-    this.marks = this.buffer('mark')
     this.markSets = []
     this.names = []
     // What is written below everything else, and how much room that takes
@@ -274,8 +250,8 @@ export class Renderer {
     this.start = 0
     this.moving = false
     this.paper = null
-    // Triangles grouped by where they are, by the places of their corners
-    this.bundles = new WeakMap()
+    // Each of these arranges and draws one kind of scene, and has the same methods as the others
+    this.spatial = new Spatial(this)
     this.sheet = new Flat(this)
     this.graph = new Chart(this)
   }
@@ -374,84 +350,14 @@ export class Renderer {
     this.gl.deleteBuffer(target.buffer)
   }
 
-  topology([H, R, L], shell) {
-    // How the points of a lattice connect
-
-    const key = `${H}|${R}|${L}|${shell}`
-    if (this.topologies.has(key)) {
-      return this.topologies.get(key)
-    }
-    const at = (h, r, l) => ((h % H) * (R + 1) + r) * (L + 1) + l
-    const faces = []
-    const wire = []
-    const quad = (a, b, c, d) => faces.push(a, b, c, a, c, d)
-    // Draw the same number of wires no matter how fine the lattice is
-    const [hueStep, lightStep, radiusStep] = [H / 24, L / 10, R / 4]
-    for (let h = 0; h < H; h++) {
-      const upright = h % hueStep === 0
-      for (let l = 0; l < L; l++) {
-        quad(at(h, R, l), at(h + 1, R, l), at(h + 1, R, l + 1), at(h, R, l + 1))
-        if (shell) {
-          quad(at(h, 0, l), at(h, 0, l + 1), at(h + 1, 0, l + 1), at(h + 1, 0, l))
-        }
-        if (upright) {
-          wire.push(at(h, R, l), at(h, R, l + 1))
-        }
-      }
-      for (let r = 0; r < R; r++) {
-        quad(at(h, r, 0), at(h + 1, r, 0), at(h + 1, r + 1, 0), at(h, r + 1, 0))
-        quad(at(h, r, L), at(h, r + 1, L), at(h + 1, r + 1, L), at(h + 1, r, L))
-        if (upright) {
-          wire.push(at(h, r, 0), at(h, r + 1, 0), at(h, r, L), at(h, r + 1, L))
-        }
-      }
-      for (let l = 0; l <= L; l += lightStep) {
-        wire.push(at(h, R, l), at(h + 1, R, l))
-      }
-      for (let r = radiusStep; r < R; r += radiusStep) {
-        wire.push(at(h, r, 0), at(h + 1, r, 0), at(h, r, L), at(h + 1, r, L))
-      }
-    }
-    return this.connected(key, {at, faces, wire})
-  }
-
-  globe([H, R, L]) {
-    // The same for a ball, where everything meets at the top and bottom, so it is already closed there
-
-    const key = `${H}|${R}|${L}|globe`
-    if (this.topologies.has(key)) {
-      return this.topologies.get(key)
-    }
-    const at = (h, r, l) => ((h % H) * (R + 1) + r) * (L + 1) + l
-    const faces = []
-    const wire = []
-    const even = (count, size) => new Set(Array.from({length: count}, (_, i) => Math.round(i * size / count)))
-    const [upright, level] = [even(12, H), even(8, L)]
-    for (let h = 0; h < H; h++) {
-      for (let l = 0; l < L; l++) {
-        const [a, b, c, d] = [at(h, R, l), at(h + 1, R, l), at(h + 1, R, l + 1), at(h, R, l + 1)]
-        faces.push(a, b, c, a, c, d)
-        if (upright.has(h)) {
-          wire.push(a, d)
-        }
-        if (l && level.has(l)) {
-          wire.push(a, b)
-        }
-      }
-    }
-    return this.connected(key, {at, faces, wire})
-  }
-
-  connected(key, {at, faces, wire}) {
-    // Remember how points connect
+  elements(faces) {
+    // How the points of a solid connect
     const {gl} = this
-    const elements = gl.createBuffer()
+    const buffer = gl.createBuffer()
     gl.bindVertexArray(null)
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, elements)
-    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(faces), gl.STATIC_DRAW)
-    const result = {at, faces: new Uint32Array(faces), wire, elements, surface: [...new Set(faces)]}
-    this.topologies.set(key, result)
-    return result
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, buffer)
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, faces, gl.STATIC_DRAW)
+    return {buffer, count: faces.length}
   }
 
   sift(table) {
@@ -502,7 +408,7 @@ export class Renderer {
       const given = [models[i]].flat()
       return given.filter(Boolean).map((model, n) => {
         const {grid} = model
-        const topology = grid ? this.globe(grid) : this.topology(detail, layout.shell)
+        const topology = grid ? globe(grid) : lattice(detail, layout.shell)
         const key = grid ? `${keys[i]}|surface|${n}` : keys[i]
         return {layer, model, tint, thick, at, topology, key, detail: grid || detail}
       })
@@ -516,7 +422,7 @@ export class Renderer {
 
     const shapes = shown.map(({layer, model, tint, thick, key, at, topology, detail: grid}) => {
       const position = this.pose(model.position)
-      const volume = this.volume(position, topology.faces)
+      const size = volume(position, topology.faces)
       return {
         layer,
         tint,
@@ -524,13 +430,13 @@ export class Renderer {
         key,
         at,
         position,
-        volume,
+        volume: size,
         topology,
         detail: grid,
         round: Boolean(model.grid),
         color: model.color,
         full: model.full,
-        size: Math.abs(volume)
+        size: Math.abs(size)
       }
     })
     // A slice is all that is shown of what it is cut out of
@@ -564,30 +470,6 @@ export class Renderer {
       s.waits = this.moving && (!found || Boolean(found.was || found.waits))
     }
 
-    before.solids.forEach(s => ['mesh', 'wire', 'cap', 'contour'].forEach(n => this.release(s[n])))
-    before.slices.forEach(s => ['cap', 'contour'].forEach(n => this.release(s[n])))
-    before.lines.forEach(l => this.release(l.buffer))
-    for (const s of solids) {
-      const {was, topology} = s
-      const wire = (p, c) => s.layer.style === 'wire' ? this.segments(topology.wire, p, c) : new Float32Array(0)
-      s.mesh = this.buffer('solid', this.weave(s.position, s.color), was && this.weave(was.position, was.color))
-      s.wire = this.buffer('line', wire(s.position, s.color), was && wire(was.position, was.color))
-      s.cap = this.buffer('solid')
-      s.contour = this.buffer('line')
-      s.capData = null
-      s.cutKey = ''
-    }
-    for (const s of slices) {
-      s.cap = this.buffer('solid')
-      s.contour = this.buffer('line')
-      s.capData = null
-      this.open(s, this.plane(s.at))
-      s.center = this.center(s.capData)
-    }
-    lines.forEach(l => { l.buffer = this.buffer('line', l.data, l.was) })
-    const join = get => new Float32Array(marks.flatMap(m => [...get(m)]))
-    this.upload(this.marks, join(m => m.data), marks.some(m => m.was) ? join(m => m.was || m.data) : null)
-
     this.solids = solids
     this.slices = slices.sort((a, b) => b.size - a.size)
     this.lines = lines
@@ -601,12 +483,12 @@ export class Renderer {
     this.names.push(...plots.flatMap(p => p.labels.map(({text, point}) => (
       {text, set: {data: new Float32Array(this.toScene(point))}, at: 0, size: 0, middle: true}
     ))))
-    this.flat.reset()
+    this.stage.reset()
   }
 
-  get flat() {
-    // What draws everything that is flat
-    return this.chart ? this.graph : this.sheet
+  get stage() {
+    // What arranges and draws the scene
+    return !this.is2D ? this.spatial : this.chart ? this.graph : this.sheet
   }
 
   get is2D() {
@@ -671,43 +553,14 @@ export class Renderer {
 
     if (this.moving) {
       this.moving = false
-      this.solids.forEach(s => {
-        s.was = null
-        this.still(s.mesh)
-        this.still(s.wire)
-      })
+      this.solids.forEach(s => { s.was = null })
       this.slices.forEach(s => { s.waits = false })
-      this.lines.forEach(l => {
-        l.was = null
-        this.still(l.buffer)
-      })
+      this.lines.forEach(l => { l.was = null })
       this.markSets.forEach(m => { m.was = null })
-      this.still(this.marks)
       this.target.was = null
+      // Only what is in 3D moves
+      this.spatial.settle()
     }
-  }
-
-  weave(position, color) {
-    const count = position.length / 3
-    const data = new Float32Array(count * 6)
-    for (let i = 0; i < count; i++) {
-      for (let d = 0; d < 3; d++) {
-        data[i * 6 + d] = position[i * 3 + d]
-        data[i * 6 + 3 + d] = color[i * 3 + d]
-      }
-    }
-    return data
-  }
-
-  segments(pairs, position, color) {
-    const data = new Float32Array(pairs.length * 6)
-    pairs.forEach((p, i) => {
-      for (let d = 0; d < 3; d++) {
-        data[i * 6 + d] = position[p * 3 + d]
-        data[i * 6 + 3 + d] = color[p * 3 + d]
-      }
-    })
-    return data
   }
 
   measure(shapes, points) {
@@ -778,7 +631,7 @@ export class Renderer {
     })
     const spans = lo.map((v, d) => hi[d] - v)
     // Padding is part of the size, so that everything still fits
-    const room = this.scene.view === '3d' ? PADDING : 0
+    const room = this.stage.padding
     const flat = (kind === 'polar' ? 2 : 1.65) - room * 2
     let scale = spans.map((s, d) => (d < 2 ? flat : 1.6 - room) / s)
     if (this.scene.proportions === 'true') {
@@ -825,18 +678,6 @@ export class Renderer {
     return target
   }
 
-  volume(p, faces) {
-    // The sign tells which way the faces are turned
-    let sum = 0
-    for (let i = 0; i < faces.length; i += 3) {
-      const [a, b, c] = [faces[i] * 3, faces[i + 1] * 3, faces[i + 2] * 3]
-      sum += p[a] * (p[b + 1] * p[c + 2] - p[b + 2] * p[c + 1]) +
-        p[a + 1] * (p[b + 2] * p[c] - p[b] * p[c + 2]) +
-        p[a + 2] * (p[b] * p[c + 1] - p[b + 1] * p[c])
-    }
-    return sum / 6
-  }
-
   // ---- Cutting ----
 
   plane({channel, at, flip} = this.scene.cut) {
@@ -876,417 +717,16 @@ export class Renderer {
     const slice = this.slices.find(s => s.key === key)
     if (slice && slice.at.channel === channel && slice.at.at !== at) {
       slice.at = {...slice.at, at}
-      this.open(slice, this.plane(slice.at))
-      slice.center = this.center(slice.capData)
     }
   }
 
-  center(cap) {
-    // Get the middle of what fills in a cut
-    const sum = [0, 0, 0]
-    const count = (cap?.length || 0) / 6
-    for (let i = 0; i < count; i++) {
-      AXES.forEach(d => { sum[d] += cap[i * 6 + d] / count })
-    }
-    return sum
-  }
-
-  open(solid, cut) {
-    // Close a solid where it has been cut, and outline it
-    const {cap, outline} = this.slice(solid, cut, faced(solid.layer))
-    if (cap) {
-      solid.capData = cap
-      this.upload(solid.cap, cap)
-    }
-    this.upload(solid.contour, outline)
-  }
-
-  slice(solid, cut, fill) {
-    // Get the triangles that fill in a solid where it has been cut, if asked to, and the segments of its outline. A cut
-    // is a plane, unless it has a radius, and then it is a tube.
-
-    // This runs for every step that a cut is dragged, so it avoids creating anything that it doesn't have to
-
-    const {position, color, detail: [H, R, L], topology: {faces}} = solid
-    const [nx, ny, nz, nd] = cut
-    const {radius} = cut
-    const total = position.length / 3
-    const side = new Float32Array(total)
-    for (let i = 0, p = 0; i < total; i++, p += 3) {
-      side[i] = radius === undefined ?
-        position[p] * nx + position[p + 1] * ny + position[p + 2] * nz - nd :
-        Math.sqrt(position[p] * position[p] + position[p + 1] * position[p + 1]) - radius
-    }
-
-    let out = new Float32Array(1 << 16)
-    let size = 0
-    const emit = (a, b, plain) => {
-      if (size + 6 > out.length) {
-        const larger = new Float32Array(out.length * 2)
-        larger.set(out)
-        out = larger
-      }
-      const t = side[a] / (side[a] - side[b])
-      const p = a * 3
-      const q = b * 3
-      for (let d = 0; d < 3; d++) {
-        out[size + d] = position[p + d] + (position[q + d] - position[p + d]) * t
-        out[size + 3 + d] = plain ? 0 : color[p + d] + (color[q + d] - color[p + d]) * t
-      }
-      size += 6
-    }
-
-    let cap = null
-    if (fill && solid.full) {
-      const across = R + 1
-      const up = L + 1
-      const cell = new Uint32Array(8)
-      const above = new Uint32Array(4)
-      const below = new Uint32Array(4)
-      for (let h = 0; h < H; h++) {
-        const here = h * across * up
-        const next = (h + 1) % H * across * up
-        for (let r = 0; r < R; r++) {
-          for (let l = 0; l < L; l++) {
-            const a = here + r * up + l
-            const b = next + r * up + l
-            const first = side[a] > 0
-            if (first === side[b] > 0 && first === side[a + up] > 0 && first === side[b + up] > 0 &&
-                first === side[a + 1] > 0 && first === side[b + 1] > 0 &&
-                first === side[a + up + 1] > 0 && first === side[b + up + 1] > 0) {
-              continue
-            }
-            cell[0] = a
-            cell[1] = b
-            cell[2] = a + up
-            cell[3] = b + up
-            for (let k = 0; k < 4; k++) {
-              cell[k + 4] = cell[k] + 1
-            }
-            for (const tetrahedron of TETRAHEDRA) {
-              let n = 0
-              let m = 0
-              for (let k = 0; k < 4; k++) {
-                const c = cell[tetrahedron[k]]
-                if (side[c] > 0) {
-                  above[n++] = c
-                } else {
-                  below[m++] = c
-                }
-              }
-              if (n === 2) {
-                emit(above[0], below[0])
-                emit(above[0], below[1])
-                emit(above[1], below[1])
-                emit(above[0], below[0])
-                emit(above[1], below[1])
-                emit(above[1], below[0])
-              } else if (n === 1) {
-                emit(above[0], below[0])
-                emit(above[0], below[1])
-                emit(above[0], below[2])
-              } else if (m === 1) {
-                emit(above[0], below[0])
-                emit(above[1], below[0])
-                emit(above[2], below[0])
-              }
-            }
-          }
-        }
-      }
-      cap = out.slice(0, size)
-      size = 0
-    }
-
-    for (let i = 0; i < faces.length; i += 3) {
-      const a = faces[i]
-      const b = faces[i + 1]
-      const c = faces[i + 2]
-      const [x, y, z] = [side[a] > 0, side[b] > 0, side[c] > 0]
-      if (x === y && y === z) {
-        continue
-      }
-      if (x !== y) {
-        emit(a, b, true)
-      }
-      if (y !== z) {
-        emit(b, c, true)
-      }
-      if (z !== x) {
-        emit(c, a, true)
-      }
-    }
-    return {cap, outline: out.slice(0, size)}
-  }
-
-  // ---- Camera ----
-
-  look(width, height) {
-    const {camera, projection} = this.scene
-    const {distance} = camera
-    const yaw = camera.azimuth * Math.PI / 180
-    const pitch = camera.elevation * Math.PI / 180
-    const flat = projection === 'orthographic'
-    const back = [Math.cos(pitch) * Math.cos(yaw), Math.cos(pitch) * Math.sin(yaw), Math.sin(pitch)]
-    const right = [-Math.sin(yaw), Math.cos(yaw), 0]
-    const up = [
-      back[1] * right[2] - back[2] * right[1],
-      back[2] * right[0] - back[0] * right[2],
-      back[0] * right[1] - back[1] * right[0]
-    ]
-    const {to, was} = this.target
-    const target = was ? blend(was, to, this.morph) : to
-    const eye = back.map((v, d) => v * distance + target[d])
-    // Fit the scene to the narrowest side
-    const tall = height - this.foot
-    const sy = 3.4 * Math.min(1, width / tall) * tall / height
-    const sx = sy * height / width
-    const [near, far] = [0.1, 100]
-    const rows = [[...right.map(v => v * sx), 0], [...up.map(v => v * sy), 0]]
-    if (flat) {
-      // Depth is relative to the middle of the scene
-      rows.push([...back.map(v => -v / 10 * distance), 0], [0, 0, 0, distance])
-    } else {
-      const k = (far + near) / (far - near)
-      rows.push([...back.map(v => -v * k), distance * k - 2 * far * near / (far - near)], [...back.map(v => -v), distance])
-    }
-    rows.forEach(r => { r[3] -= dot(r, target) })
-    let lift = 0
-    const raise = by => {
-      lift += by
-      rows[1] = rows[1].map((v, i) => v + by * rows[3][i])
-    }
-    // Move it up to the middle of what is left of the height
-    raise(this.foot / height)
-    const project = p => {
-      const w = dot(rows[3], p) + rows[3][3]
-      return [((dot(rows[0], p) + rows[0][3]) / w + 1) / 2 * width, (1 - (dot(rows[1], p) + rows[1][3]) / w) / 2 * height, w]
-    }
-    const ray = (x, y) => {
-      const nx = (x / width * 2 - 1) / sx
-      const ny = (1 - y / height * 2 - lift) / sy
-      return flat ?
-        [eye.map((v, d) => v + (right[d] * nx + up[d] * ny) * distance), back.map(v => -v)] :
-        [eye, right.map((v, d) => v * nx + up[d] * ny - back[d])]
-    }
-    this.view = {width, height, back, right, eye: flat ? back.map(v => v * 1000) : eye, project, ray}
-    if (this.scene.title && camera.elevation < 0) {
-      // The grid is on top, so keep what is written around it out of the title, unless it takes more than a bit
-      const highest = Math.min(...this.signs().map(({point}) => project(point))
-        .filter(([, , w]) => w > 0.1)
-        .map(([, y]) => y))
-      raise(-clamp(TITLE - highest, 0, TITLE * 1.5) / height * 2)
-    }
-    const matrix = new Float32Array(16)
-    rows.forEach((r, i) => r.forEach((v, j) => { matrix[j * 4 + i] = v }))
-    this.view.matrix = matrix
-  }
-
-  // ---- Axes ----
-
-  ticks(d) {
-    const {lo, hi, steps} = this.fit
-    const count = Math.round((hi[d] - lo[d]) / steps[d])
-    return Array.from({length: count + 1}, (_, n) => Number((lo[d] + n * steps[d]).toPrecision(6)))
-  }
-
-  ground() {
-    // The grid is always behind everything, which is above it when seen from below
-    const {fit: {lo, hi}, scene: {camera}} = this
-    return camera.elevation < 0 ? this.along(hi[2], 2) + PADDING : this.along(lo[2], 2) - PADDING
-  }
-
-  edges() {
-    // Where the grid and the walls end along every axis, which is a bit further out than the last ticks
-    const {lo, hi} = this.fit
-    return AXES.map(d => [this.along(lo[d], d) - PADDING, this.along(hi[d], d) + PADDING])
-  }
+  // ---- What is written ----
 
   board(alpha, line = 1.5) {
     // What plots are on, and how to draw their grid. What belongs to a theme may not suit any other background.
     const {text, back, plot} = THEMES[this.scene.theme]
     return plot && !this.background ? {fill: plot, grid: gray(back), alpha: 1, line} :
       {fill: null, grid: gray(text), alpha, line: 1}
-  }
-
-  drawGrid(pen) {
-    const {fit, scene: {walls}, view: {project, back}} = this
-    const z = this.ground()
-    const NEAR = 0.1
-    const trace = (points, joined = false) => {
-      // Leave out what is behind the camera
-      let last = null
-      let drawing = joined
-      for (const p of points) {
-        const [x, y, w] = project(p)
-        if (last && (w > NEAR) !== (last.w > NEAR)) {
-          const t = (NEAR - last.w) / (w - last.w)
-          const [cx, cy] = project(blend(last.p, p, t))
-          pen[drawing ? 'lineTo' : 'moveTo'](cx, cy)
-          drawing = joined || w > NEAR
-        }
-        if (w > NEAR) {
-          pen[drawing ? 'lineTo' : 'moveTo'](x, y)
-          drawing = true
-        }
-        last = {p, w}
-      }
-    }
-    const sides = this.edges()
-    // Walls go from the grid to the other end
-    const ends = sides[2]
-    const levels = this.ticks(2).map(t => this.along(t, 2))
-    const lines = []
-    const outlines = []
-    if (fit.kind === 'polar') {
-      const [, reach] = sides[0]
-      const at = (a, r, h = z) => [r * Math.cos(a), r * Math.sin(a), h]
-      const arc = (r, from, to, h = z) => Array.from({length: 121}, (_, k) => at(from + (to - from) * k / 120, r, h))
-      const ring = r => arc(r, 0, TAU)
-      lines.push(...this.ticks(0).filter(v => v > 0)
-        .map(t => ring(this.along(t, 0))))
-      lines.push(...Array.from({length: 12}, (_, k) => [at(0, 0), at(k / 12 * TAU, reach)]))
-      outlines.push(ring(reach))
-      if (walls) {
-        // Half of a cylinder, on the side that is away from the camera
-        const from = Math.atan2(back[1], back[0]) + TAU / 4
-        const to = from + TAU / 2
-        outlines.push([...arc(reach, from, to, ends[0]), ...arc(reach, to, from, ends[1]), at(from, reach, ends[0])])
-        lines.push(...levels.map(h => arc(reach, from, to, h)))
-        lines.push(...[from, to].map(a => ends.map(h => at(a, reach, h))))
-        for (let k = Math.ceil(from / TAU * 12); k <= to / TAU * 12; k++) {
-          lines.push(ends.map(h => at(k / 12 * TAU, reach, h)))
-        }
-      }
-    } else {
-      const [[x0, x1], [y0, y1]] = sides
-      lines.push(...this.ticks(0).map(t => [[this.along(t, 0), y0, z], [this.along(t, 0), y1, z]]))
-      lines.push(...this.ticks(1).map(t => [[x0, this.along(t, 1), z], [x1, this.along(t, 1), z]]))
-      outlines.push([[x0, y0, z], [x1, y0, z], [x1, y1, z], [x0, y1, z], [x0, y0, z]])
-      for (const d of walls ? [0, 1] : []) {
-        // The two sides that are away from the camera
-        const far = sides[d][back[d] > 0 ? 0 : 1]
-        const at = (v, h) => d ? [v, far, h] : [far, v, h]
-        const [a, b] = sides[1 - d]
-        outlines.push([at(a, ends[0]), at(b, ends[0]), at(b, ends[1]), at(a, ends[1]), at(a, ends[0])])
-        lines.push(...levels.map(h => [at(a, h), at(b, h)]))
-        lines.push(...this.ticks(1 - d).map(t => ends.map(h => at(this.along(t, 1 - d), h))))
-      }
-    }
-    const {fill, grid, alpha, line} = this.board(0.35, 2)
-    pen.save()
-    if (fill) {
-      pen.fillStyle = fill
-      for (const o of outlines) {
-        pen.beginPath()
-        trace(o, true)
-        pen.fill()
-      }
-    }
-    pen.strokeStyle = grid
-    pen.globalAlpha = alpha
-    pen.lineWidth = line
-    pen.beginPath()
-    lines.forEach(l => trace(l))
-    pen.stroke()
-    pen.restore()
-  }
-
-  signs() {
-    // Everything that is written around the grid, and where
-
-    const {fit, layout: {names, turn}, view: {back}} = this
-    const z = this.ground()
-    const list = []
-    const write = (text, point, strong = false) => list.push({text, point, strong})
-    if (fit.kind === 'polar') {
-      const [, reach] = this.edges()[0]
-      const ring = (a, r) => [Math.cos(a) * r, Math.sin(a) * r, z]
-      for (let k = 0; k < 12; k++) {
-        write(angle(k / 12 * turn, turn), ring(k / 12 * TAU, reach * 1.1))
-      }
-      // Name the channels on the side that faces the camera
-      const a = Math.atan2(back[1], back[0])
-      write(names[0], ring(a, reach * 1.27), true)
-      const spoke = Math.round((a + 0.75) / (TAU / 12)) * TAU / 12
-      this.ticks(0).filter(v => v > 0)
-        .slice(0, -1)
-        .forEach(t => write(tidy(t), ring(spoke, this.along(t, 0))))
-      write(names[1], ring(spoke + 0.13, (reach - PADDING) * 0.93), true)
-    } else {
-      const [x, y] = this.edges()
-      const near = [x, y].map((side, d) => side[back[d] > 0 ? 1 : 0])
-      const out = near.map(Math.sign)
-      this.ticks(0).forEach(t => write(tidy(t), [this.along(t, 0), near[1] + out[1] * 0.12, z]))
-      this.ticks(1).forEach(t => write(tidy(t), [near[0] + out[0] * 0.12, this.along(t, 1), z]))
-      write(names[0], [(x[0] + x[1]) / 2, near[1] + out[1] * 0.32, z], true)
-      write(names[1], [near[0] + out[0] * 0.32, (y[0] + y[1]) / 2, z], true)
-    }
-    return list
-  }
-
-  drawAxes(pen) {
-    const theme = THEMES[this.scene.theme]
-    const {project, right} = this.view
-    const {fit, layout: {names}, scene: {walls}} = this
-    const z = this.ground()
-    this.drawGrid(pen)
-    pen.textAlign = 'center'
-    const taken = []
-    for (const {text, point, strong} of this.signs()) {
-      const [x, y, w] = project(point)
-      if (w > 0.1) {
-        pen.font = strong ? `700 15px ${MONO}` : `12px ${MONO}`
-        pen.fillStyle = gray(strong ? theme.text : theme.muted)
-        pen.fillText(text, x, y)
-        taken.push([x - pen.measureText(text).width / 2, x + pen.measureText(text).width / 2, y])
-      }
-    }
-
-    let corner = null
-    if (fit.kind === 'polar') {
-      const [, reach] = this.edges()[0]
-      corner = [0, 1].map(d => -right[d] * reach * (walls ? 1 : 1.2))
-    } else {
-      const [x, y] = this.edges()
-      // The corner that is furthest left, where it can't cover the solid
-      corner = x.flatMap(a => y.map(b => [a, b])).sort((a, b) => project([...a, 0])[0] - project([...b, 0])[0])[0]
-    }
-
-    const [bottom, top] = this.edges()[2]
-    const [x0, y0] = project([...corner, bottom])
-    const [x1, y1] = project([...corner, top])
-    // Looking straight down, there is no height to label
-    if (Math.hypot(x1 - x0, y1 - y0) > 60) {
-      const marks = this.ticks(2).map(t => [t, ...project([...corner, this.along(t, 2)])])
-      pen.strokeStyle = gray(theme.muted)
-      pen.lineWidth = 1
-      pen.beginPath()
-      pen.moveTo(x0, y0)
-      pen.lineTo(x1, y1)
-      for (const [, x, y] of marks) {
-        pen.moveTo(x, y)
-        pen.lineTo(x - 5, y)
-      }
-      if (!walls) {
-        // Otherwise, the edge of a wall is right there
-        pen.stroke()
-      }
-      pen.font = `12px ${MONO}`
-      pen.fillStyle = gray(theme.muted)
-      pen.textAlign = 'right'
-      marks.forEach(([t, x, y]) => {
-        // Go past what is already there
-        const {width} = pen.measureText(tidy(t))
-        const other = walls && taken.find(([a, b, line]) => a < x - 5 && b > x - 13 - width && Math.abs(line - y) < 13)
-        pen.fillText(tidy(t), other ? other[0] - 8 : x - 9, y)
-      })
-      pen.font = `700 15px ${MONO}`
-      pen.fillStyle = gray(theme.text)
-      pen.textAlign = 'center'
-      // On the side that is away from the grid
-      pen.fillText(names[2], z > 0 ? x0 : x1, z > 0 ? y0 + 16 : y1 - 16)
-    }
   }
 
   arrange(width) {
@@ -1346,9 +786,7 @@ export class Renderer {
       const at = data.slice(n.at, n.at + 3)
       const spot = was ? blend(was.slice(n.at, n.at + 3), at, this.morph) : at
       return [...this.view.project(spot), n, spot]
-    }).filter(([x, y, z, n]) => z > 0.1 && (!n.middle || !this.is2D || this.flat.shows(x, y)))
-      // Without its color, a name would seem to belong to what is in front
-      .filter(([,,,, spot]) => this.is2D || this.scene.xray || !this.covered(spot))
+    }).filter(([x, y, depth, name, spot]) => this.stage.canName(x, y, depth, spot, name))
       .sort((a, b) => a[1] - b[1])
     for (let i = 0, k = 1; k <= places.length; k++) {
       // Those that are as good as level keep the order that they were given in
@@ -1423,24 +861,13 @@ export class Renderer {
     }
     this.morph = this.progress()
     this.foot = this.arrange(width)
-    if (!this.is2D) {
-      this.look(width, height)
-    }
-
-    this.paper = {w, h, px, cut: this.plane()}
-    if (this.is2D) {
-      this.flat.prepare(width, height)
-    }
+    this.paper = {w, h, px}
+    this.stage.prepare(width, height)
     // Charts are not drawn with shapes, so there is nothing to smooth
     this.passes = this.chart ? 0 : 1
     this.shift = SHIFTS[0]
     this.drawShapes()
-    if (this.is2D) {
-      this.flat.drawText(px)
-    } else {
-      this.drawAxes(this.pen(this.under, px))
-      this.drawNames(this.pen(this.over, px))
-    }
+    this.stage.drawText(px)
   }
 
   refine() {
@@ -1526,7 +953,7 @@ export class Renderer {
   drawShapes() {
     // Draw everything but text and axes
 
-    const {gl, scene, paper: {w, h, px, cut}} = this
+    const {gl, paper: {w, h, px}} = this
     gl.viewport(0, 0, w, h)
     gl.clearColor(0, 0, 0, 0)
     gl.depthMask(true)
@@ -1534,150 +961,9 @@ export class Renderer {
     gl.enable(gl.DEPTH_TEST)
     gl.enable(gl.BLEND)
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
-
-    const {text} = THEMES[scene.theme]
-    const ink = [text, text, text, 1]
-    // Lines have the colors that they go through, unless they stand for something else
-    const own = l => l.tint ? [...l.tint, 1] : l.plain ? ink : null
-    if (this.is2D) {
-      this.flat.drawShapes(h, px)
-      return
-    }
-    const paint = (...args) => this.paint(...args)
-
-    const solid = this.bySize.filter(s => s.layer.style === 'solid')
-    const opaque = solid.filter(s => s.layer.opacity === 1)
-    const clear = solid.filter(s => s.layer.opacity < 1)
-    const wires = this.bySize.filter(s => s.layer.style === 'wire')
-    const clouds = this.bySize.filter(s => s.layer.style === 'cloud')
-    const shade = scene.shading ? 1 : 0
-    const tint = s => s.tint ? [...s.tint, 1] : null
-
-    opaque.forEach(s => paint(s.mesh, {elements: s.topology, shade, tint: tint(s)}))
-    clouds.filter(s => s.layer.opacity === 1).forEach(s => paint(s.mesh, {mode: gl.POINTS, size: 2.6, tint: tint(s)}))
-
-    if (cut) {
-      const key = cut.join()
-      gl.enable(gl.POLYGON_OFFSET_FILL)
-      this.bySize.forEach((s, i) => {
-        // It takes too long to fill in a solid for every frame, so wait until it stops
-        if (s.was) {
-          return
-        }
-        if (s.cutKey !== key) {
-          s.cutKey = key
-          this.open(s, cut)
-        }
-        // Every cut is on the same plane, so stack them with the smallest on top
-        gl.polygonOffset(-i, -i * 2)
-        paint(s.cap, {clip: false, tint: tint(s), alpha: s.layer.opacity === 1 ? 1 : 0.5 + s.layer.opacity / 2, write: true})
-      })
-      gl.disable(gl.POLYGON_OFFSET_FILL)
-      // The face of a solid is enough when it is the only one, but wires don't have a face
-      const outlined = this.solids.length > 1 ? ['solid', 'wire'] : ['wire']
-      this.bySize.filter(s => outlined.includes(s.layer.style) && !s.was).forEach(
-        s => paint(s.contour, {line: 1.5 * s.thick, clip: false, tint: ink})
-      )
-    }
-
-    this.drawSlices(paint, tint, ink)
-
-    if (scene.xray) {
-      // What is plotted can be seen through solids, but only faintly
-      gl.enable(gl.STENCIL_TEST)
-      gl.stencilOp(gl.KEEP, gl.KEEP, gl.INCR)
-      gl.stencilFunc(gl.EQUAL, 0, 0xff)
-      for (const l of this.lines) {
-        // Pieces of a line overlap, so only allow a pixel to be drawn on once
-        gl.clear(gl.STENCIL_BUFFER_BIT)
-        paint(l.buffer, {line: l.width * l.thick, round: 1, clip: false, hidden: true, alpha: 0.4, tint: own(l)})
-      }
-      gl.disable(gl.STENCIL_TEST)
-      paint(this.marks, {mode: gl.POINTS, hidden: true, alpha: 0.45})
-    }
-    this.lines.forEach(l => paint(l.buffer, {line: l.width * l.thick, round: 1, clip: false, tint: own(l)}))
-    paint(this.marks, {mode: gl.POINTS})
-    this.drawClouds(clouds.filter(s => s.layer.opacity > 0 && s.layer.opacity < 1).reverse(), paint, tint)
-
-    // Draw what is seen through from back to front
-    gl.enable(gl.CULL_FACE)
-    const halves = (list, inside) => list.forEach(s => {
-      gl.cullFace((s.volume > 0) === inside ? gl.FRONT : gl.BACK)
-      paint(s.mesh, {elements: s.topology, shade, alpha: s.layer.opacity, write: false, tint: tint(s)})
-    })
-    // Gamuts are around each other, and around surfaces, which are next to each other, or around the same color
-    const around = clear.filter(s => !s.round)
-    halves(around, true)
-    for (const list of this.nested(clear.filter(s => s.round))) {
-      halves(list, true)
-      halves([...list].reverse(), false)
-    }
-    halves([...around].reverse(), false)
-    gl.disable(gl.CULL_FACE)
-
-    for (const s of wires) {
-      const look = {line: s.thick, tint: tint(s) || [text, text, text, 0.35]}
-      if (scene.xray) {
-        paint(s.wire, {...look, alpha: 0.12 * s.layer.opacity, hidden: true})
-      }
-      paint(s.wire, {...look, alpha: 0.6 * s.layer.opacity, write: false})
-      paint(s.mesh, {elements: s.topology, alpha: 0.06 * s.layer.opacity, write: false, tint: tint(s)})
-    }
+    this.stage.drawShapes(h, px)
     gl.bindVertexArray(null)
     gl.depthMask(true)
-  }
-
-  nested(surfaces) {
-    // Group surfaces by the color that they are around, from back to front, with the largest of each first
-    const {back} = this.view
-    const groups = new Map()
-    for (const s of surfaces) {
-      // The first point of the lattice is in the middle
-      const middle = s.position.slice(0, 3)
-      const key = middle.join()
-      if (!groups.has(key)) {
-        groups.set(key, {depth: dot(back, middle), list: []})
-      }
-      groups.get(key).list.push(s)
-    }
-    return [...groups.values()].sort((a, b) => a.depth - b.depth).map(g => g.list)
-  }
-
-  drawClouds(clouds, paint, tint) {
-    // Draw points that can be seen through, with the smallest cloud first
-
-    const {gl} = this
-    for (const s of clouds) {
-      // There are so many points that all of them together would still be solid, so only have those in front
-      const look = {mode: gl.POINTS, size: 2.6, tint: tint(s), alpha: s.layer.opacity}
-      gl.colorMask(false, false, false, false)
-      paint(s.mesh, {...look, write: true})
-      gl.colorMask(true, true, true, true)
-      // Several can be in the same place
-      gl.clear(gl.STENCIL_BUFFER_BIT)
-      gl.enable(gl.STENCIL_TEST)
-      paint(s.mesh, look)
-      gl.disable(gl.STENCIL_TEST)
-    }
-  }
-
-  drawSlices(paint, tint, ink) {
-    // Draw what is inside of everything else, which the cut of the scene has nothing to do with
-
-    const {gl, view: {back}} = this
-    const shown = this.slices.filter(s => !s.waits)
-    const depth = s => dot(back, s.center)
-    // Those that can be seen through are last, from back to front
-    const clear = shown.filter(s => s.layer.opacity < 1).sort((a, b) => depth(a) - depth(b))
-    gl.enable(gl.POLYGON_OFFSET_FILL)
-    for (const s of [...shown.filter(o => o.layer.opacity === 1), ...clear]) {
-      // Several can be in the same place, and so can the cut, so have the smallest on top
-      const i = this.solids.length + this.slices.indexOf(s)
-      gl.polygonOffset(-i, -i * 2)
-      paint(s.cap, {clip: false, tint: tint(s), alpha: s.layer.opacity, write: true})
-    }
-    gl.disable(gl.POLYGON_OFFSET_FILL)
-    shown.forEach(s => paint(s.contour, {line: 1.5 * s.thick, clip: false, tint: ink}))
   }
 
   paint(target, {
@@ -1690,7 +976,7 @@ export class Renderer {
     round = 0,
     tint = null,
     bold = 1,
-    clip = true,
+    clip = null,
     write = alpha === 1,
     hidden = false
   } = {}) {
@@ -1699,7 +985,7 @@ export class Renderer {
     if (!target.count) {
       return
     }
-    const {gl, paper: {w, h, px, cut}} = this
+    const {gl, paper: {w, h, px}} = this
     const {program, uniforms: u, instanced} = this.programs[target.kind]
     gl.useProgram(program)
     const matrix = [...this.view.matrix]
@@ -1723,13 +1009,13 @@ export class Renderer {
     gl.uniform1f(u.round || null, round)
     gl.uniform1f(u.bold || null, bold)
     gl.uniform4fv(u.tint || null, tint || [0, 0, 0, 0])
-    gl.uniform4fv(u.cut || null, clip && cut ? cut : [0, 0, 0, 1])
+    gl.uniform4fv(u.cut || null, clip || [0, 0, 0, 1])
     gl.depthMask(write && !hidden)
     gl.depthFunc(hidden ? gl.GREATER : gl.LEQUAL)
     gl.bindVertexArray(target.vao)
     if (elements) {
-      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, elements.elements)
-      gl.drawElements(mode, elements.faces.length, gl.UNSIGNED_INT, 0)
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, elements.buffer)
+      gl.drawElements(mode, elements.count, gl.UNSIGNED_INT, 0)
     } else if (instanced) {
       gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, target.count)
     } else {
@@ -1778,176 +1064,7 @@ export class Renderer {
   // ---- Picking ----
 
   pick(x, y) {
-    // Find the closest visible color on an opaque solid
-
-    if (this.moving) {
-      return null
-    }
-    if (this.is2D) {
-      return this.flat.pick(x, y)
-    }
-    const found = this.strike(...this.view.ray(x, y))
-    if (!found) {
-      return null
-    }
-    const {best: {at, corners, weights, stride}, from} = found
-    const shift = stride === 6 ? 3 : 0
-    const rgb = AXES.map(d => clamp(corners.reduce((sum, c, i) => sum + from[c + shift + d] * weights[i], 0), 0, 1))
-    return {point: this.fromScene(at), color: css(rgb, this.scene.display)}
-  }
-
-  covered(spot) {
-    // Check if something opaque is in front of a spot, other than what it is right on
-
-    const {projection} = this.scene
-    const {eye, back} = this.view
-    const toward = projection === 'orthographic' ? back : AXES.map(d => eye[d] - spot[d])
-    const far = Math.hypot(...toward)
-    const unit = AXES.map(d => toward[d] / far)
-    return Boolean(this.strike(
-      AXES.map(d => spot[d] + unit[d] * 0.02), unit, projection === 'orthographic' ? Infinity : far
-    ))
-  }
-
-  bundle(list, stride, faces) {
-    // Sort triangles by where they are, and get spheres around every so many of them, and around batches of those
-
-    if (!this.bundles.has(list)) {
-      const total = (faces ? faces.length : list.length / stride) / 3
-      const corner = (k, d) => list[(faces ? faces[k] : k) * stride + d]
-      const low = [Infinity, Infinity, Infinity]
-      const high = [-Infinity, -Infinity, -Infinity]
-      for (let k = 0; k < total * 3; k++) {
-        for (let d = 0; d < 3; d++) {
-          const at = corner(k, d)
-          low[d] = Math.min(low[d], at)
-          high[d] = Math.max(high[d], at)
-        }
-      }
-      // With the bits of all axes taking turns, those that are close to each other mostly end up close in order as well
-      const fine = 1023 / Math.max(...AXES.map(d => high[d] - low[d]), 1e-9)
-      const keys = new Float64Array(total)
-      for (let i = 0; i < total; i++) {
-        let key = 0
-        for (let d = 0; d < 3; d++) {
-          key |= spread((corner(i * 3, d) - low[d]) * fine) << d
-        }
-        keys[i] = key * total + i
-      }
-      const order = Uint32Array.from(keys.sort(), key => key % total)
-      const small = this.spheres(
-        total * 3, BUNDLE * 3, (k, d) => corner(order[Math.floor(k / 3)] * 3 + k % 3, d), () => 0
-      )
-      const large = this.spheres(small.length / 4, BATCH, (k, d) => small[k * 4 + d], k => Math.sqrt(small[k * 4 + 3]))
-      this.bundles.set(list, {order, small, large})
-    }
-    return this.bundles.get(list)
-  }
-
-  spheres(total, size, place, reach) {
-    // Get the center and the squared radius of a sphere around every so many things in a row
-
-    const around = new Float64Array(Math.ceil(total / size) * 4)
-    for (let i = 0, n = 0; i < total; i += size, n += 4) {
-      const low = [Infinity, Infinity, Infinity]
-      const high = [-Infinity, -Infinity, -Infinity]
-      for (let k = i; k < Math.min(i + size, total); k++) {
-        const room = reach(k)
-        for (let d = 0; d < 3; d++) {
-          const at = place(k, d)
-          low[d] = Math.min(low[d], at - room)
-          high[d] = Math.max(high[d], at + room)
-        }
-      }
-      // A little more, so that rounding never leaves anything out
-      const radius = Math.hypot(...AXES.map(d => high[d] - low[d])) / 2 + 1e-6
-      around.set([...AXES.map(d => (low[d] + high[d]) / 2), radius * radius], n)
-    }
-    return around
-  }
-
-  strike(origin, direction, within = null) {
-    // Find the closest place on something opaque that a ray gets to, or any that is within a distance
-
-    const cut = this.plane()
-    const [ox, oy, oz] = origin
-    const [dx, dy, dz] = direction
-    let best = null
-    const test = (list, stride, a, b, c, clip) => {
-      const [ax, ay, az] = [list[a], list[a + 1], list[a + 2]]
-      const [ux, uy, uz] = [list[b] - ax, list[b + 1] - ay, list[b + 2] - az]
-      const [vx, vy, vz] = [list[c] - ax, list[c + 1] - ay, list[c + 2] - az]
-      const [px, py, pz] = [dy * vz - dz * vy, dz * vx - dx * vz, dx * vy - dy * vx]
-      const det = ux * px + uy * py + uz * pz
-      if (Math.abs(det) < 1e-12) {
-        return
-      }
-      const [tx, ty, tz] = [ox - ax, oy - ay, oz - az]
-      const v = (tx * px + ty * py + tz * pz) / det
-      const [qx, qy, qz] = [ty * uz - tz * uy, tz * ux - tx * uz, tx * uy - ty * ux]
-      const w = (dx * qx + dy * qy + dz * qz) / det
-      const t = (vx * qx + vy * qy + vz * qz) / det
-      if (v < 0 || w < 0 || v + w > 1 || t <= 0 || (best && t >= best.t) || (within !== null && t >= within)) {
-        return
-      }
-      const at = [ox + dx * t, oy + dy * t, oz + dz * t]
-      if (clip && cut && dot(cut, at) > cut[3]) {
-        return
-      }
-      best = {t, at, corners: [a, b, c], weights: [1 - v - w, v, w], stride}
-    }
-    const length = dx * dx + dy * dy + dz * dz
-    const near = (around, n) => {
-      const [x, y, z] = [around[n] - ox, around[n + 1] - oy, around[n + 2] - oz]
-      const along = x * dx + y * dy + z * dz
-      return x * x + y * y + z * z - along * along / length <= around[n + 3]
-    }
-    const search = (list, stride, faces, clip) => {
-      // Test all triangles, other than those that are in a sphere that the ray is nowhere near
-      const last = best
-      const {order, small, large} = this.bundle(list, stride, faces)
-      const bundles = small.length / 4
-      for (let i = 0; i < bundles; i++) {
-        if (i % BATCH === 0 && !near(large, i / BATCH * 4)) {
-          i += BATCH - 1
-          continue
-        }
-        if (!near(small, i * 4)) {
-          continue
-        }
-        const end = Math.min((i + 1) * BUNDLE, order.length)
-        for (let n = i * BUNDLE; n < end; n++) {
-          const k = order[n] * 3
-          const [a, b, c] = faces ? [faces[k], faces[k + 1], faces[k + 2]] : [k, k + 1, k + 2]
-          test(list, stride, a * stride, b * stride, c * stride, clip)
-          if (best && within !== null) {
-            return true
-          }
-        }
-      }
-      return best !== last
-    }
-    let from = null
-    for (const s of this.solids) {
-      if (best && within !== null) {
-        break
-      }
-      if (!faced(s.layer) || s.layer.opacity < 1) {
-        continue
-      }
-      // Only the cut of a wire can have a face
-      if (s.layer.style === 'solid' && search(s.position, 3, s.topology.faces, true)) {
-        from = s.color
-      }
-      if (cut && s.capData && search(s.capData, 6, null, false)) {
-        from = s.capData
-      }
-    }
-    for (const {layer, capData, waits} of this.slices) {
-      if (!waits && layer.opacity === 1 && capData && search(capData, 6, null, false)) {
-        from = capData
-      }
-    }
-    return best && {best, from}
+    // Find what is at a position
+    return this.moving ? null : this.stage.pick(x, y)
   }
 }

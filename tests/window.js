@@ -89,7 +89,7 @@ async function settle() {
   let last = null
   await until(() => {
     const now = JSON.stringify([drawn().scene, $('json').value, $('status').textContent])
-    if (waiting || drawn().moving || (drawn().is2D && !drawn().flat.frame) || now !== last) {
+    if (waiting || drawn().moving || (drawn().is2D && !drawn().stage.frame) || now !== last) {
       since = performance.now()
     }
     last = now
@@ -175,27 +175,27 @@ const TESTS = {
 
   async 'a wheel stays round'() {
     await show({view: '2d', space: 'oklch', cut: {channel: 'l', at: 0.7}})
-    check(drawn().flat.frame.whole, 'It should start out round')
-    const {reach} = drawn().flat.frame
+    check(drawn().stage.frame.whole, 'It should start out round')
+    const {reach} = drawn().stage.frame
     drag(60, 30)
     await settle()
-    check(drawn().flat.frame.whole, 'It should still be round after dragging')
+    check(drawn().stage.frame.whole, 'It should still be round after dragging')
     same(state().plane.x, null, 'range after dragging')
     scroll(-300)
     await settle()
-    const {frame} = drawn().flat
+    const {frame} = drawn().stage
     check(frame.whole && frame.reach < reach, 'It should be round after zooming in')
     const {x, y} = state().plane
     same(x, y, 'ranges')
     same(-x[0], x[1], 'both ends')
     $('scene').dispatchEvent(new MouseEvent('dblclick'))
     await settle()
-    near(drawn().flat.frame.reach, reach, 'reach after a double click')
+    near(drawn().stage.frame.reach, reach, 'reach after a double click')
   },
 
   async 'move and zoom in 2D'() {
     await show({view: '2d', space: 'oklab', cut: {channel: 'l', at: 0.7}})
-    const {x, y, w} = drawn().flat.frame
+    const {x, y, w} = drawn().stage.frame
     drag(50, 0)
     await settle()
     const moved = state().plane
@@ -216,7 +216,7 @@ const TESTS = {
   async 'move and zoom in a chart'() {
     await show({view: 'easing', layers: [{type: 'easing'}]})
     // Nothing happens while there is something new to draw
-    drawn().flat.reset()
+    drawn().stage.reset()
     drag(50, 0)
     scroll(100)
     press('+')
@@ -225,7 +225,7 @@ const TESTS = {
     set(control('Theme'), 'light')
     await settle()
     same(state().plane.x, null, 'range')
-    const {x} = drawn().flat.frame
+    const {x} = drawn().stage.frame
     press('+')
     await settle()
     const range = state().plane.x
@@ -384,7 +384,7 @@ const TESTS = {
     for (const space of ['srgb', 'hsl']) {
       await show({space})
       const {position} = drawn().solids[0]
-      const edges = drawn().edges()
+      const edges = drawn().stage.edges()
       for (const [d, [low, high]] of edges.entries()) {
         const values = position.filter((_, i) => i % 3 === d)
         near(values.reduce((a, b) => Math.min(a, b)) - low, 0.08, `${space}, below ${d}`, 0.01)
@@ -639,13 +639,13 @@ const TESTS = {
     window.prompt = () => 'flat'
     await show({view: '2d', space: 'oklab', cut: {channel: 'l', at: 0.7}, plane: {x: [-0.1, 0.1], y: [-0.1, 0.1]}})
     // One of them may be wider, as both are to scale
-    const range = () => [...drawn().flat.frame.x, ...drawn().flat.frame.y]
+    const range = () => [...drawn().stage.frame.x, ...drawn().stage.frame.y]
     const before = range()
     $('save-as').click()
     await until(() => $('status').textContent.startsWith('Saved flat'), 'it is saved')
     // All of it is shown, which is not what was saved
     $('scene').dispatchEvent(new MouseEvent('dblclick', {bubbles: true}))
-    await until(() => state().plane.x === null && drawn().flat.frame?.x[0] < before[0], 'everything is shown')
+    await until(() => state().plane.x === null && drawn().stage.frame?.x[0] < before[0], 'everything is shown')
     $('reset').click()
     await until(() => state().plane.x, 'the range is back')
     await settle()

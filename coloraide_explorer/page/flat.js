@@ -1,7 +1,8 @@
-// Draws what is flat: the face of a cut straight on, or a CIE diagram. The renderer still does the cutting and the drawing,
-// this decides where everything goes.
+// Draws what is flat: the face of a cut straight on, or a CIE diagram. This decides where everything
+// goes, and the renderer does the drawing.
 
 import {AXES, FONT, MONO, TAU, THEMES, angle, angleStep, clamp, css, gray, niceStep, rim, tidy} from '/common.js'
+import {slice} from '/geometry.js'
 
 // How many numbers there are for a mark
 export const MARK_SIZE = 11
@@ -30,6 +31,7 @@ const GRAY = 96 / 255
 export class Flat {
   constructor(renderer) {
     this.renderer = renderer
+    this.padding = 0
     this.marks = renderer.buffer('mark')
     this.disc = renderer.buffer('solid')
     this.fills = []
@@ -186,7 +188,7 @@ export class Flat {
 
     // Which side is cut away doesn't matter here
     const cuts = this.way.tube ? Object.assign([0, 0, 0, 0], {radius: this.level() * renderer.fit.scale[0]}) : renderer.plane()
-    const pieces = renderer.bySize.map(s => ({solid: s, ...renderer.slice(s, cuts, s.layer.style !== 'wire')}))
+    const pieces = renderer.bySize.map(s => ({solid: s, ...slice(s, cuts, s.layer.style !== 'wire')}))
     if (this.way.even) {
       // The first one decides, all others are relative to it
       const first = pieces.find(p => p.solid === renderer.solids[0])
@@ -630,6 +632,11 @@ export class Flat {
     return px >= left && px <= left + w && py >= top && py <= top + h
   }
 
+  canName(x, y, depth, spot, {middle}) {
+    // Whether something can be named. What is at a mark is, as marks at the edge are drawn whole.
+    return !middle || this.shows(x, y)
+  }
+
   at(px, py) {
     // What is at a position on the screen
     const {left, top, w, h, x, y} = this.frame
@@ -650,7 +657,7 @@ export class Flat {
     const {text, back} = THEMES[scene.theme]
     const ink = [text, text, text, 1]
     const tint = s => s.tint ? [...s.tint, 1] : null
-    const paint = (target, look) => renderer.paint(target, {clip: false, ...look})
+    const paint = (target, look) => renderer.paint(target, look)
     const within = extra => gl.scissor(
       Math.round((left - extra) * px), Math.round((height - top - h - extra) * px),
       Math.round((w + extra * 2) * px), Math.round((h + extra * 2) * px)
@@ -711,8 +718,6 @@ export class Flat {
     paint(this.marks, {mode: gl.POINTS, bold: 1.4})
     gl.disable(gl.STENCIL_TEST)
     gl.disable(gl.SCISSOR_TEST)
-    gl.bindVertexArray(null)
-    gl.depthMask(true)
   }
 
   confine(radius) {
@@ -731,7 +736,7 @@ export class Flat {
     gl.stencilFunc(gl.ALWAYS, 1, 0xff)
     gl.stencilOp(gl.KEEP, gl.KEEP, gl.REPLACE)
     gl.colorMask(false, false, false, false)
-    renderer.paint(this.disc, {clip: false})
+    renderer.paint(this.disc)
     gl.colorMask(true, true, true, true)
     gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP)
     gl.stencilFunc(gl.EQUAL, 1, 0xff)

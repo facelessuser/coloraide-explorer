@@ -122,8 +122,10 @@ File               | Description
 `filters.py`       | Filters the colors that are shown.
 `curves.py`        | The curves that are in charts.
 `page/renderer.js` | Draws a scene, the same way for the window and for images.
-`page/flat.js`     | Arranges 2D scenes and CIE diagrams.
+`page/spatial.js`  | Draws 3D scenes.
+`page/flat.js`     | Draws 2D scenes and CIE diagrams.
 `page/chart.js`    | Draws charts.
+`page/geometry.js` | The shapes of solids, cutting them open, and finding what a ray gets to.
 `page/common.js`   | What the drawing code has in common.
 `page/app.js`      | The window.
 

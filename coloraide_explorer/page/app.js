@@ -1,7 +1,8 @@
 // The window: controls that edit a scene, or, when asked to render, a page that nobody sees and that draws what it is given
 
 import {css} from '/common.js'
-import {Renderer, faced} from '/renderer.js'
+import {Renderer} from '/renderer.js'
+import {faced} from '/spatial.js'
 
 const $ = id => document.getElementById(id)
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v))
@@ -476,7 +477,7 @@ function widget(name, {kind, choices}, target, apply) {
   }
   if (kind === 'unit?') {
     // What it is when nobody decides is up to the drawing
-    const range = element('input', {type: 'range', min: 0, max: 1, step: 0.01, value: value ?? renderer.flat.backing})
+    const range = element('input', {type: 'range', min: 0, max: 1, step: 0.01, value: value ?? renderer.sheet.backing})
     const auto = element('input', {type: 'checkbox', checked: value === null})
     range.ariaLabel = name
     range.oninput = () => {
@@ -485,7 +486,7 @@ function widget(name, {kind, choices}, target, apply) {
     }
     auto.onchange = () => {
       apply(auto.checked ? null : Number(range.value))
-      range.value = target[name] ?? renderer.flat.backing
+      range.value = target[name] ?? renderer.sheet.backing
     }
     return element('div', {className: 'auto'}, range, element('label', {}, auto, 'Auto'))
   }
@@ -851,13 +852,13 @@ function buildCut() {
       turn(state.camera.azimuth + turned, state.camera.elevation)
     }
     range.oninput = () => {
-      renderer.flat.hold = true
+      renderer.sheet.hold = true
       number.value = Number(Number(range.value).toPrecision(4))
       move(Number(number.value))
     }
     range.onchange = () => {
-      renderer.flat.hold = false
-      renderer.flat.reset()
+      renderer.sheet.hold = false
+      renderer.sheet.reset()
       redraw()
     }
     number.onchange = () => {
@@ -1189,12 +1190,12 @@ function show(x, y) {
   }
   moved()
   // The next move may come before this one is drawn
-  renderer.flat.refit()
+  renderer.stage.refit()
 }
 
 function pan(dx, dy) {
   // Move by pixels of the drawing
-  const {x, y, w, h, whole} = renderer.flat.frame
+  const {x, y, w, h, whole} = renderer.stage.frame
   if (whole || (!dx && !dy)) {
     // A wheel stays in the middle, and a click is not a move
     return
@@ -1205,18 +1206,18 @@ function pan(dx, dy) {
 
 function magnify(factor, px, py) {
   // Keep what is under the pointer where it is
-  if (!renderer.flat.frame) {
+  if (!renderer.stage.frame) {
     // A new scene is about to be drawn
     return
   }
-  const {x, y, whole, reach} = renderer.flat.frame
+  const {x, y, whole, reach} = renderer.stage.frame
   if (whole) {
     // A wheel stays round, and only changes how far out it goes
     const range = [-reach * factor, reach * factor]
     show(range, range)
     return
   }
-  const [u, v] = renderer.flat.at(px, py)
+  const [u, v] = renderer.stage.at(px, py)
   show(x.map(n => u + (n - u) * factor), y.map(n => v + (n - v) * factor))
 }
 
@@ -1314,7 +1315,7 @@ function interact() {
   })
   canvas.addEventListener('pointermove', e => {
     if (last && renderer.is2D) {
-      if (renderer.flat.frame) {
+      if (renderer.stage.frame) {
         pan((e.clientX - last[0]) / upscale(), (e.clientY - last[1]) / upscale())
       }
       last = [e.clientX, e.clientY]
@@ -1356,10 +1357,10 @@ function interact() {
   canvas.addEventListener('keydown', e => {
     const turns = {ArrowLeft: [5, 0], ArrowRight: [-5, 0], ArrowUp: [0, 5], ArrowDown: [0, -5]}
     if (renderer.is2D) {
-      if (!renderer.flat.frame) {
+      if (!renderer.stage.frame) {
         return
       }
-      const {left, top, w, h} = renderer.flat.frame
+      const {left, top, w, h} = renderer.stage.frame
       if (e.key in turns) {
         e.preventDefault()
         const [x, y] = turns[e.key]

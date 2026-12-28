@@ -15,6 +15,7 @@ const nearest = (list, v) => {
 export class Chart {
   constructor(renderer) {
     this.renderer = renderer
+    this.padding = 0
     this.frame = null
   }
 

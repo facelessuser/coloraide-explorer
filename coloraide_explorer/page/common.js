@@ -16,6 +16,7 @@ export const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 export const css = (rgb, space = 'srgb') => `color(${space} ${rgb.map(v => v.toFixed(5)).join(' ')})`
 export const gray = v => css([v, v, v])
 export const tidy = v => String(Number(v.toPrecision(6)))
+export const blend = (a, b, t) => b.map((v, i) => a[i] + (v - a[i]) * t)
 
 const linear = v => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4
 const encode = v => v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055
