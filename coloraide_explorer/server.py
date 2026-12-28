@@ -8,6 +8,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from itertools import pairwise
 from pathlib import Path
 from urllib.parse import urlsplit
+from .__meta__ import __version__
 from . import chromaticity, filters, geometry
 from . import scene as scenes
 from .color import Color
@@ -234,7 +235,8 @@ class Handler(BaseHTTPRequestHandler):
         elif path == '/info':
             files = self.server.files
             self.respond({
-                **scenes.info(), 'files': files.list(), 'first': files.first, 'folder': str(files.folder)
+                **scenes.info(), 'files': files.list(), 'first': files.first, 'folder': str(files.folder),
+                'version': __version__
             })
         else:
             self.respond({'error': 'Not found'}, status=404)

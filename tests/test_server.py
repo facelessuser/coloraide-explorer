@@ -3,7 +3,7 @@ import http.client
 import json
 import threading
 from pathlib import Path
-from coloraide_explorer import geometry, scene
+from coloraide_explorer import __version__, geometry, scene
 from coloraide_explorer.fields import DETAIL, SceneError
 from coloraide_explorer.server import PAGE, Files, Jobs, Server
 from . import util
@@ -177,6 +177,7 @@ class TestServer(util.FolderCase):
         info = json.loads(self.request('GET', '/info')[2])
         self.assertEqual(info['files'], [])
         self.assertEqual(Path(info['folder']), self.folder / 'scenes')
+        self.assertEqual(info['version'], __version__)
 
     def test_strangers(self):
         """Test that other sites are not answered."""

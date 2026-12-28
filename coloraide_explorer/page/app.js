@@ -1545,6 +1545,7 @@ function setup() {
 
 async function start() {
   info = await (await fetch('/info')).json()
+  $('version').textContent = `ColorAide Explorer ${info.version}`
   const working = new URLSearchParams(location.search).has('render')
   try {
     renderer = new Renderer($('under'), $('scene'), $('over'))

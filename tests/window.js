@@ -395,6 +395,7 @@ const TESTS = {
     await settle()
     same([drawn().scene.projection, drawn().scene.theme], ['orthographic', 'light'], 'drawn')
     same(document.documentElement.style.colorScheme, 'light', 'theme of the window')
+    check(/^ColorAide Explorer \d+\.\d+/.test($('version').textContent), 'It should say which version it is')
   },
 
   async 'there is room around solids'() {
