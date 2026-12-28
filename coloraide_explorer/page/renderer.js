@@ -486,8 +486,8 @@ export class Renderer {
     this.scene = scene
     this.layout = layout
     this.diagram = diagram && {...diagram, regions: plots.flatMap(p => p.regions.map(r => ({...r, thick: p.thickness, casing: p.casing}))), notes: plots.flatMap(p => p.notes)}
-    // What line has which meaning, if there are several
-    this.keys = plots.flatMap(p => p.keys)
+    // What line has which meaning, if there are several. Charts have their own.
+    this.keys = plots.flatMap(({keys: own = [], casing}) => own.map(k => ({...k, casing})))
     this.scores = plots.map(p => p.scores).filter(Boolean)
     this.chart = chart
     this.sift(table)

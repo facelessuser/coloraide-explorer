@@ -1,11 +1,6 @@
 // Draws line charts: panels on top of each other that share what is across, below the colors that go with it
 
-import {FONT, MONO, TAU, THEMES, angle, angleStep, clamp, css, gray, niceStep, tidy} from '/common.js'
-
-const luminance = rgb => {
-  const [r, g, b] = rgb.map(v => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)
-  return r * 0.2126 + g * 0.7152 + b * 0.0722
-}
+import {FONT, MONO, TAU, THEMES, angle, angleStep, clamp, contrast, css, gray, niceStep, rim, tidy} from '/common.js'
 
 const nearest = (list, v) => {
   // Find the closest in a sorted list
@@ -328,19 +323,14 @@ export class Chart {
 
   case(pen, color, width, trace) {
     // Give a line an edge if its own color would be lost in the background
-    const {text, back} = THEMES[this.renderer.scene.theme]
-    if (!color) {
-      return
-    }
-    const [low, high] = [luminance(color), luminance([back, back, back])].sort((a, b) => a - b)
-    if ((high + 0.05) / (low + 0.05) < 2) {
-      pen.strokeStyle = gray(text)
-      pen.globalAlpha = 0.75
+    const {theme, display} = this.renderer.scene
+    const {back} = THEMES[theme]
+    if (color && contrast(color, [back, back, back]) < 2) {
+      pen.strokeStyle = css(rim(color, theme, display), display)
       pen.lineWidth = width + 1.5
       pen.beginPath()
       trace()
       pen.stroke()
-      pen.globalAlpha = 1
     }
   }
 

@@ -1,7 +1,7 @@
 // Draws what is flat: the face of a cut straight on, or a CIE diagram. The renderer still does the cutting and the drawing,
 // this decides where everything goes.
 
-import {AXES, FONT, MONO, TAU, THEMES, angle, angleStep, clamp, css, gray, niceStep, tidy} from '/common.js'
+import {AXES, FONT, MONO, TAU, THEMES, angle, angleStep, clamp, css, gray, niceStep, rim, tidy} from '/common.js'
 
 // Directions in which the edge of a color wheel is measured
 const BEARINGS = 1440
@@ -24,9 +24,6 @@ const inside = (points, x, y) => {
 
 // For lines in front of all the colors of a CIE diagram, `#606060`
 const GRAY = 96 / 255
-
-// Black or white, whichever stands out more
-const contrast = ([r, g, b]) => r * 0.3 + g * 0.6 + b * 0.1 > 0.4 ? 0 : 1
 
 export class Flat {
   constructor(renderer) {
@@ -696,14 +693,13 @@ export class Flat {
     // from everything, and leave it to marks to show the colors.
     // Nothing stands out from every color, but gray is still seen next to white, where white itself would not be.
     const core = this.bright ? GRAY : text > back ? 1 : 0
-    const edge = contrast([core, core, core])
     for (const {buffer, width: line, thick, casing, plain, tint: own} of this.paths) {
       const size = (plain ? 1.5 : clamp(line / 2, 1.5, 3)) * thick
-      const around = own ? contrast(own) : edge
+      const color = own || [core, core, core]
       if (casing) {
-        paint(buffer, {line: size + (plain ? 2 : 3), round: 1, tint: [around, around, around, 1]})
+        paint(buffer, {line: size + (plain ? 2 : 3), round: 1, tint: [...rim(color, scene.theme, scene.display), 1]})
       }
-      paint(buffer, {line: size, round: 1, tint: own ? [...own, 1] : [core, core, core, 1]})
+      paint(buffer, {line: size, round: 1, tint: [...color, 1]})
     }
     // Marks at the edge are drawn whole
     within(12)
@@ -757,7 +753,7 @@ export class Flat {
     if (!this.lights.length) {
       return
     }
-    const {gl, scene: {diagram, thickness}} = this.renderer
+    const {gl, scene: {diagram, display, theme, thickness}} = this.renderer
     const [locus, ...gamuts] = this.lights
     const filled = gamuts.filter(({shape}) => shape.style !== 'wire')
     if (diagram.fill) {
@@ -781,9 +777,8 @@ export class Flat {
     for (const {outline, shape: {style, color, thick, casing}} of gamuts) {
       if (style !== 'cloud') {
         const [r, g, b] = color || ink
-        const edge = contrast([r, g, b])
         if (casing) {
-          paint(outline, {line: 2.5 * thick + 2, round: 1, tint: [edge, edge, edge, 1]})
+          paint(outline, {line: 2.5 * thick + 2, round: 1, tint: [...rim([r, g, b], theme, display), 1]})
         }
         paint(outline, {line: 2.5 * thick, round: 1, tint: [r, g, b, 1]})
       }
@@ -954,9 +949,14 @@ export class Flat {
       pen.fillRect(x, y, width, height)
       pen.globalAlpha = 1
     }
-    entries.forEach(({label, color}, i) => {
+    entries.forEach(({label, color, casing}, i) => {
       const [u, v] = spots[i]
-      pen.fillStyle = color ? css(color, scene.display) : gray(theme.text)
+      const own = color || [theme.text, theme.text, theme.text]
+      if (casing) {
+        pen.fillStyle = css(rim(own, scene.theme, scene.display), scene.display)
+        pen.fillRect(x + u - 1, y + v - 2.5, 22, 5)
+      }
+      pen.fillStyle = css(own, scene.display)
       pen.fillRect(x + u, y + v - 1.5, 20, 3)
       pen.fillStyle = gray(theme.text)
       pen.fillText(label, x + u + 28, y + v)

@@ -17,6 +17,67 @@ export const css = (rgb, space = 'srgb') => `color(${space} ${rgb.map(v => v.toF
 export const gray = v => css([v, v, v])
 export const tidy = v => String(Number(v.toPrecision(6)))
 
+const linear = v => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4
+const encode = v => v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055
+
+const luminance = rgb => dot(rgb.map(linear), [0.2126, 0.7152, 0.0722])
+
+export function contrast(a, b) {
+  const [low, high] = [luminance(a), luminance(b)].sort((x, y) => x - y)
+  return (high + 0.05) / (low + 0.05)
+}
+
+// From what a display shows, as linear light, to luminance, and to and from the LMS of Oklab
+const DISPLAYS = {
+  'srgb': {
+    y: [0.212639, 0.7151687, 0.0721923],
+    to: [[0.4122215, 0.5363325, 0.051446], [0.2119035, 0.6806996, 0.107397], [0.0883025, 0.2817188, 0.6299787]],
+    from: [[4.0767416, -3.3077115, 0.23097], [-1.268438, 2.6097573, -0.3413194], [-0.0041961, -0.7034186, 1.7076147]]
+  },
+  'display-p3': {
+    y: [0.2289746, 0.6917385, 0.0792869],
+    to: [[0.4813799, 0.4621184, 0.0565018], [0.2288319, 0.6532168, 0.1179512], [0.0839458, 0.2241653, 0.691889]],
+    from: [[3.127769, -2.2571358, 0.1293668], [-1.091009, 2.4133317, -0.3223227], [-0.0260108, -0.5080413, 1.5340521]]
+  }
+}
+const OKLAB_LIGHTNESS = [0.2104543, 0.7936178, -0.004072]
+
+// How far the casing of a line is from its own color in the lightness of CIELab
+const RIM = 20
+
+export function rim(rgb, theme, display) {
+  // The color for the casing of a line: its own, only lighter in the dark theme, and darker in the light one. If there is
+  // no room for that, then it is the other way around.
+  const {y, to, from} = DISPLAYS[display]
+  const light = rgb.map(linear)
+  const luminous = dot(light, y)
+  const lightness = luminous > 216 / 24389 ? 116 * Math.cbrt(luminous) - 16 : luminous * 24389 / 27
+  const lighter = theme === 'dark' ? lightness + RIM <= 100 : lightness < RIM
+  const target = lightness + (lighter ? RIM : -RIM)
+  // Steps in the lightness of CIELab look alike and have a predictable contrast, but its blues turn purple. So change the
+  // color in Oklab instead, giving it the lightness that a gray of the wanted lightness has there. As colors are not grays,
+  // this is slightly off, but close enough.
+  const wanted = Math.cbrt(target > 8 ? ((target + 16) / 116) ** 3 : target * 27 / 24389)
+  const lms = to.map(row => Math.cbrt(dot(row, light)))
+  const old = dot(lms, OKLAB_LIGHTNESS)
+  const at = chroma => {
+    const changed = lms.map(v => (wanted + (v - old) * chroma) ** 3)
+    return from.map(row => dot(row, changed))
+  }
+  // Only be as colorful as the display allows
+  const fits = chroma => at(chroma).every(v => v > -1e-4 && v < 1.0001)
+  let [low, high] = fits(1) ? [1, 1] : [0, 1]
+  while (high - low > 1e-3) {
+    const middle = (low + high) / 2
+    if (fits(middle)) {
+      low = middle
+    } else {
+      high = middle
+    }
+  }
+  return at(low).map(v => encode(clamp(v, 0, 1)))
+}
+
 const DEGREES = [1, 2, 5, 10, 15, 30, 45, 60, 90, 180, 360]
 // Hues are not always in degrees. What a full turn is tells what they are in.
 const isRadians = turn => Math.abs(turn - TAU) < 1e-9

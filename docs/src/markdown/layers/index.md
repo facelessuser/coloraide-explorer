@@ -50,8 +50,10 @@ Field       | Default | Description
 -   `thickness` is on every layer that has lines. Marks and grids don't change.
 
 -   `casing` is in 2D and CIE diagrams, and for reflectance curves, where only those that are close to the background get it.
-    Gamuts only have it in CIE diagrams. To have it on all layers, set it on the scene, and to always have it, set it in
-    [`defaults.json`](../scenes/index.md#defaults).
+    It is the line's own color in Oklab, about 20 lighter in the dark theme, or darker in the light theme, as measured by
+    the lightness of CIELAB. Lines that are already too light or dark for that, such as white ones, get the opposite. It
+    is also around the lines in legends. Gamuts only have it in CIE diagrams. To have it on all layers, set it on the
+    scene, and to always have it, set it in [`defaults.json`](../scenes/index.md#defaults).
 
 -   `stroke` is on `colors`, `interpolate`, `mix`, `average`, `harmony`, `gamut-map`, `munsell`, `spectral-locus`,
     `black-body`, `temperature`, and `dominant-wavelength`. Without it, paths have their own colors in 3D. In 2D and CIE

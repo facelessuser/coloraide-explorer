@@ -1,5 +1,6 @@
 // Use the window like someone would, by working its controls. `test_window.py` adds this to the page.
 
+import {contrast, rim} from '/common.js'
 import {Renderer} from '/renderer.js'
 
 const $ = id => document.getElementById(id)
@@ -389,6 +390,26 @@ const TESTS = {
         near(values.reduce((a, b) => Math.min(a, b)) - low, 0.08, `${space}, below ${d}`, 0.01)
         near(high - values.reduce((a, b) => Math.max(a, b)), 0.08, `${space}, above ${d}`, 0.01)
       }
+    }
+  },
+
+  async 'casing goes with its line'() {
+    // What ColorAide gets for an Oklab color with the lightness of a gray that is 20 lighter or darker in CIELab
+    for (const [rgb, theme, display, expected] of [
+      // Lighter blues stay blue
+      [[0, 0, 1], 'dark', 'srgb', [0.2052, 0.4334, 1.0]],
+      [[0.8, 0.4, 0], 'light', 'srgb', [0.4933, 0.2363, 0.0]],
+      [[0.8, 0.4, 0], 'dark', 'display-p3', [1.0, 0.6013, 0.3121]],
+      // There is no room in the usual direction
+      [[1, 1, 1], 'dark', 'srgb', [0.7778, 0.7778, 0.7778]],
+      [[0, 0, 0], 'light', 'srgb', [0.1894, 0.1894, 0.1894]]
+    ]) {
+      const edge = rim(rgb, theme, display)
+      check(edge.every((v, i) => Math.abs(v - expected[i]) < 0.004), `${rgb} in the ${theme} theme has ${edge} around it`)
+      check(contrast(edge, rgb) > 1.1, `${rgb} and its casing should not look the same`)
+    }
+    for (const scene of [{view: '2d', space: 'oklab'}, {view: 'cie'}]) {
+      await show({...scene, casing: true, layers: [{type: 'gamut'}, {type: 'interpolate'}]})
     }
   },
 
