@@ -129,5 +129,6 @@ File               | Description
 `page/common.js`   | What the drawing code has in common.
 `page/app.js`      | The window.
 
-To add a kind of layer, describe its fields in `LAYERS`, in `scene.py`, and add a function to `PLOTS`. The window creates the
-controls. A test makes sure that its fields are in the documentation.
+To add a kind of layer, write a function that plots it, and describe it in `LAYERS`, in `scene.py`: where it is shown, its
+fields, and what is special about it, such as having points or a solid. Fields that all layers with lines or points have are
+added to it, and the window creates the controls. A test makes sure that its fields are in the documentation.

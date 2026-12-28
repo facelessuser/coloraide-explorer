@@ -341,6 +341,24 @@ const TESTS = {
     }
   },
 
+  async 'use a layer that it knows nothing about'() {
+    await show({space: 'oklab', layers: []})
+    set($('add'), 'made-up')
+    await until(() => drawn().solids.length === 1, 'its solid is shown')
+    await settle()
+    same([has('Stroke', 'layers'), has('Edge', 'layers'), has('Extra', 'layers')], [true, true, false], 'fields in 3D')
+    same([drawn().lines.length, drawn().markSets[0].data.length > 0], [1, true], 'line and point')
+    set(control('View'), '2d')
+    await until(() => drawn().scene.view === '2d', '2D is shown')
+    await settle()
+    same([has('Extra', 'layers'), drawn().solids.length], [true, 1], 'field and solid in 2D')
+    near(drawn().scene.cut.at, 0.628, 'lightness of the color it wants to see', 0.01)
+    // It is drawn again wherever the slice is moved to
+    set(document.querySelector('#cut input[type="range"]'), 0.4)
+    await settle()
+    same(drawn().names[0].text, '0.40', 'where it was told that the slice is')
+  },
+
   async 'hide and remove layers'() {
     await show({layers: [{type: 'gamut'}, {type: 'gamut', gamut: 'display-p3', style: 'wire'}, {type: 'colors'}]})
     const boxes = () => [...document.querySelectorAll('#layers header input')]

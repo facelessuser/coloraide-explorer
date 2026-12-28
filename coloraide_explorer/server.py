@@ -271,8 +271,9 @@ class Handler(BaseHTTPRequestHandler):
         elif path == '/model':
             scene = scenes.normalize(data['scene'])
             layer = scene['layers'][data['layer']]
-            if layer['type'] == 'delta-e':
-                options = scenes.surfaces(layer, scene)
+            surfaces = scenes.LAYERS[layer['type']].surfaces
+            if surfaces:
+                options = surfaces(layer, scene)
                 count = options['grid'][0] * len(options['surfaces'])
                 body = server.models.get(options, scenes.sample_surfaces, count) if count else b''
                 self.respond(body, 'application/octet-stream')

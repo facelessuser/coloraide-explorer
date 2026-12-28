@@ -7,6 +7,28 @@ from pathlib import Path
 from coloraide_explorer import commands, scene
 
 
+def made_up():
+    """Describe a kind of layer that has a bit of everything, as if someone just added it."""
+
+    def plot(layer, given):
+        color = scene.parse(layer['mark'])
+        # Only what is asked for again tells where the slice is by now
+        label = '' if given['view'] == '3d' else f"{given['cut']['at'] or 0:.2f}"
+        return {
+            'marks': [scene.mark(color, given, label=label)],
+            'lines': [scene.line([color, scene.Color('white')], given)]
+        }
+
+    fields = {
+        'gamut': ('choice', 'display-p3', 'gamuts'), 'within': ('choice', '', 'limits'), 'mark': ('text', 'red'),
+        'extra': ('bool', False)
+    }
+    return scene.Layer(
+        plot, ['2d', '3d'], fields, only={'extra': ['2d']}, points=True, solid=True, follows=True,
+        through=lambda layer: [layer['mark']]
+    )
+
+
 def has_browser():
     """Check whether there is something to draw with."""
 

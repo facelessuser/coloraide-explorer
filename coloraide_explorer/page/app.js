@@ -55,11 +55,11 @@ const models = new Map()
 // Everything that colors are filtered with, one after the other. Only several of them are a list.
 const filtersOf = scene => [scene.filter].flat().filter(f => f.name)
 
-function model(scene, index, layout) {
+function model(scene, index, layout, inside) {
   // The inside of a solid is only of interest if something reveals it
 
   const layer = scene.layers[index]
-  const full = layer.type === 'slice' || layer.style === 'cloud' || (faced(layer) && Boolean(scene.cut.channel))
+  const full = inside || layer.style === 'cloud' || (faced(layer) && Boolean(scene.cut.channel))
   const key = [scene.space, layer.gamut, layer.within, scene.display, scene.fit, JSON.stringify(scene['fit-options']), scene.detail, filtersOf(scene).length && JSON.stringify(scene.filter), layout.flat && [layout.order, layout.fixed]].join('|')
   // One that has an inside is good for everything
   return models.get(`${key}|true`) || recall(models, 24, `${key}|${full}`, async () => {
@@ -124,8 +124,9 @@ async function prepare(raw, quick = false) {
       if (plots[i].surfaces) {
         return surround(scene, i, plots[i].surfaces)
       }
-      const shaped = layer.type === 'gamut' ? !plotted.diagram && !plotted.chart : plots[i].slice
-      return shaped && layer.visible && !plots[i].error ? model(scene, i, layout) : null
+      const shaped = info.traits[layer.type].solid && info.views[layer.type].includes(scene.view)
+      const drawn = shaped && !plotted.diagram && !plotted.chart && layer.visible && !plots[i].error
+      return drawn ? model(scene, i, layout, Boolean(plots[i].slice)) : null
     }
   ))
   await Promise.all(plots.map(async (p, i) => {
@@ -439,7 +440,7 @@ function widget(name, {kind, choices}, target, apply) {
     return weigh(target.colors, value, apply)
   }
   if (kind === 'shade') {
-    return shade(value, ['gamut', 'slice'].includes(target.type) ? hints.color : 'automatic', apply)
+    return shade(value, info.traits[target.type].solid ? hints.color : 'automatic', apply)
   }
   if (target.type === 'slice' && name === 'channel') {
     const select = element('select', {}, ...Object.entries(info.spaces[state.space].cuts).map(crossing))
@@ -596,6 +597,9 @@ function suits(name) {
   // Whether a layer, or one of its fields, makes sense for what is shown
   return !info.views[name] || info.views[name].includes(state.view)
 }
+
+// Whether something that can be seen has a trait
+const some = trait => state.layers.some(l => l.visible && info.traits[l.type][trait])
 
 // What brings sliders up to date with what is shown
 let sliders = []
@@ -842,7 +846,7 @@ function buildCut() {
       through.value = ''
       if (flat) {
         moved()
-        if (state.layers.some(l => l.visible && ['delta-e', 'mapped'].includes(l.type))) {
+        if (some('follows')) {
           // What is just as different, and what colors are mapped, depends on where the slice is
           refresh({dragging: true})
         }
@@ -988,7 +992,7 @@ function moved() {
   overlook()
   remember()
   redraw()
-  if (state.view === '2d' && state.layers.some(l => l.visible && l.type === 'mapped')) {
+  if (state.view === '2d' && some('fills')) {
     // Mapped colors are only those that were in sight, so get the others once this comes to rest
     clearTimeout(filling)
     filling = setTimeout(() => refresh({animate: false}), 250)

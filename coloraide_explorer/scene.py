@@ -2,8 +2,8 @@
 Scenes: what can be described, and how a description is turned into geometry.
 
 A scene is plain JSON. Everything it can contain is declared in `SCENE` and `LAYERS`. Descriptions are checked against
-these, and the window builds its controls from them, so a new kind of layer only needs an entry in `LAYERS` and a
-function in `PLOTS`.
+these, and the window builds its controls from them, so a new kind of layer only needs a function that plots it, and an
+entry in `LAYERS`.
 """
 import json
 import math
@@ -80,214 +80,14 @@ DIAGRAM = {
 }
 # What everything is looked at through
 FILTER: dict[str, Any] = {'name': ('choice', '', 'filters'), 'amount': ('number?', None), 'options': ('options', {})}
-LAYERS: dict[str, dict[str, Any]] = {
-    'gamut': {
-        'gamut': ('choice', 'srgb', 'gamuts'),
-        'style': ('choice', 'solid', 'styles'),
-        'face': ('bool', False),
-        'opacity': ('unit', 1),
-        'color': ('shade', ''),
-        'within': ('choice', '', 'limits'),
-        'lightness': ('numbers', []),
-        'luminance': ('numbers', []),
-    },
-    'slice': {
-        'gamut': ('choice', 'srgb', 'gamuts'),
-        'channel': ('text', ''),
-        'at': ('number?', None),
-        'through': ('text', ''),
-        'opacity': ('unit', 1),
-        'color': ('shade', ''),
-        'within': ('choice', '', 'limits'),
-    },
-    'colors': {
-        'colors': ('colors', ['red', 'lime', 'blue']),
-        'connect': ('bool', False),
-        'labels': ('bool', False),
-    },
-    'interpolate': {
-        'colors': ('colors', ['blue', 'yellow']),
-        'space': ('choice', 'oklab', 'any-space'),
-        'method': ('choice', 'linear', 'interpolations'),
-        'hue': ('choice', 'shorter', 'hues'),
-        'easing': ('easing', ''),
-        'extrapolate': ('bool', False),
-        'range': ('range', None),
-        'steps': ('count', 0),
-        'at': ('numbers', []),
-        'options': ('options', {}),
-        'labels': ('bool', False),
-    },
-    'mix': {
-        'colors': ('colors', ['orange', 'purple', 'white']),
-        'weights': ('weights', [3, 2, 1]),
-        'space': ('choice', 'oklab', 'any-space'),
-        'method': ('choice', 'linear', 'interpolations'),
-        'hue': ('choice', 'shorter', 'hues'),
-        'pairs': ('bool', True),
-        'options': ('options', {}),
-        'labels': ('bool', False),
-    },
-    'average': {
-        'colors': ('colors', ['red', 'yellow', 'blue']),
-        'weights': ('weights', []),
-        'space': ('choice', 'oklab', 'any-space'),
-        'options': ('options', {}),
-        'labels': ('bool', False),
-    },
-    'harmony': {
-        'color': ('text', 'orange'),
-        'name': ('choice', 'triad', 'harmonies'),
-        'space': ('choice', 'oklch', 'solid-spaces'),
-        'within': ('choice', '', 'limits'),
-        'spokes': ('bool', False),
-        'options': ('options', {}),
-        'labels': ('bool', False),
-    },
-    'gamut-map': {
-        'colors': ('colors', ['color(display-p3 0 1 0)']),
-        'gamut': ('choice', 'srgb', 'gamuts'),
-        'methods': ('choices', ['raytrace'], 'methods'),
-        'path': ('bool', False),
-        'trace': ('bool', False),
-        'options': ('options', {}),
-        'labels': ('bool', True),
-    },
-    'mapped': {
-        'gamut': ('choice', 'srgb', 'gamuts'),
-        'method': ('choice', 'raytrace', 'methods'),
-        'options': ('options', {}),
-        'opacity': ('unit', 1),
-    },
-    'gamut-sweep': {
-        'color': ('text', 'oklch(70% 0.25 0)'),
-        'space': ('choice', 'oklch', 'any-space'),
-        'channel': ('text', 'h'),
-        'range': ('range', None),
-        'gamut': ('choice', 'srgb', 'gamuts'),
-        'methods': ('choices', ['clip', 'minde-chroma', 'raytrace'], 'methods'),
-        'options': ('options', {}),
-        'shift': ('bool', True),
-        'difference': ('choice', '2000', 'differences'),
-    },
-    'delta-e': {
-        'colors': ('colors', ['#5080c0']),
-        'method': ('choice', '2000', 'differences'),
-        'distances': ('numbers', [5, 10, 20]),
-        'style': ('choice', 'solid', 'styles'),
-        'face': ('bool', False),
-        'opacity': ('unit', 0.4),
-        'resolution': ('steps?', None),
-        'color': ('shade', ''),
-        'options': ('options', {}),
-        'labels': ('bool', True),
-    },
-    'munsell': {
-        'value': ('numbers', [5]),
-        'chroma': ('numbers', [2, 4, 6, 8]),
-        'hues': ('count', 10),
-        'rings': ('bool', True),
-        'spokes': ('bool', True),
-        'dots': ('bool', False),
-        'within': ('choice', 'macadam-limits', 'limits'),
-        'labels': ('bool', True),
-        'scores': ('bool', False),
-    },
-    'reflectance': {
-        'colors': ('colors', ['orange']),
-        'parts': ('bool', False),
-        'steps': ('count', 0),
-        'at': ('numbers', []),
-    },
-    'easing': {
-        'easing': ('easing', 'ease'),
-        'handles': ('bool', True),
-        'extrapolate': ('bool', False),
-    },
-    'spectral-locus': {},
-    'white-points': {
-        'whites': ('choices', ['D50', 'D65'], 'whites'),
-        'labels': ('bool', True),
-    },
-    'black-body': {
-        'isotherms': ('numbers', [1000, 1500, 2000, 3000, 4000, 6000, 10000]),
-        'duv': ('number', 0.03),
-        'method': ('choice', 'robertson-1968', 'temperatures'),
-        'labels': ('bool', True),
-    },
-    'temperature': {
-        'temperatures': ('numbers', [6500]),
-        'duv': ('numbers', []),
-        'colors': ('colors', []),
-        'method': ('choice', 'robertson-1968', 'temperatures'),
-        'labels': ('bool', True),
-    },
-    'dominant-wavelength': {
-        'colors': ('colors', ['cyan']),
-        'wavelengths': ('numbers', []),
-        'white': ('choice', '', 'own-white'),
-        'labels': ('bool', True),
-    },
-}
-# Layers with lines that can be given a color. Others are either charts, or have a `color` that does the same.
-STROKED = (
-    'colors', 'interpolate', 'mix', 'average', 'harmony', 'gamut-map', 'munsell', 'spectral-locus', 'black-body',
-    'temperature', 'dominant-wavelength'
-)
-# Layers with points, all of which have an edge that can be given a color
-EDGED = (
-    'colors', 'interpolate', 'mix', 'average', 'harmony', 'gamut-map', 'delta-e', 'munsell', 'white-points',
-    'temperature', 'dominant-wavelength'
-)
-# Everything that has lines can have thicker ones, with or without a border around them
-for _name, _fields in LAYERS.items():
-    if _name not in ('white-points', 'mapped'):
-        _fields['thickness'] = ('times', 1)
-        # Slices are only in 3D, where there are no borders
-        if _name != 'slice':
-            _fields['casing'] = ('bool', False)
-    if _name in STROKED:
-        _fields['stroke'] = ('shade', '')
-    if _name in EDGED:
-        _fields['edge'] = ('shade', '')
-# What only makes sense in some views
-SOLID = ['3d', '2d', 'cie']
-VIEWS = {
-    **dict.fromkeys(('gamut', 'colors', 'mix', 'average', 'harmony', 'gamut-map', 'delta-e', 'munsell'), SOLID),
-    # In 2D, a slice is all there is
-    'slice': ['3d'],
-    'mapped': ['2d'],
-    'interpolate': [*SOLID, 'channels'],
-    'interpolate.labels': SOLID,
-    'interpolate.stroke': SOLID,
-    'interpolate.edge': SOLID,
-    **{f'delta-e.{name}': ['3d'] for name in ('style', 'face', 'opacity', 'resolution')},
-    # Chromaticities are not from the space that would be measured
-    'munsell.scores': ['3d', '2d'],
-    'gamut-sweep': ['mapping'],
-    'reflectance': ['reflectance'],
-    'easing': ['easing'],
-    'spectral-locus': ['3d', '2d'],
-    'white-points': ['cie'],
-    'black-body': ['cie'],
-    'temperature': ['cie'],
-    'dominant-wavelength': ['cie'],
-    # In 2D, a wire with a face would be the same as a solid
-    'gamut.face': ['3d'],
-    'gamut.within': ['3d', '2d'],
-    'gamut.lightness': ['cie'],
-    'gamut.luminance': ['cie'],
-    # In 3D, and where lines have no color of their own, there is no need for a border
-    **{f'{name}.casing': ['2d', 'cie'] for name in LAYERS if 'casing' in LAYERS[name]},
-    'gamut.casing': ['cie'],
-    'reflectance.casing': ['reflectance']
-}
 # What the views are called, and what those that are charts need
 TITLES = {
     '3d': '3D', '2d': '2D', 'cie': 'a CIE diagram', 'channels': 'a channel chart', 'reflectance': 'a reflectance chart',
     'easing': 'an easing chart', 'mapping': 'a gamut mapping chart'
 }
 CHARTS = {'channels': 'interpolate', 'reflectance': 'reflectance', 'easing': 'easing', 'mapping': 'gamut-sweep'}
+# Where colors are shown by where they are, which charts don't do
+SOLID = ['3d', '2d', 'cie']
 # How far interpolations go if they are extrapolated, which is the same as what easings show
 BEYOND = (-0.5, 1.5)
 # How many colors there are in a row
@@ -321,6 +121,69 @@ STARTER = {
 
 class SceneError(ValueError):
     """Something in a scene does not make sense."""
+
+
+class Layer:
+    """
+    Everything there is to know about a kind of layer.
+
+    This is all that the rest of the code goes by, here as well as in the window, so nothing has to know a layer by name
+    just because of what it has in common with others.
+    """
+
+    # Where lines have borders, unless a layer says otherwise. In 3D, there is no need for one.
+    BORDERED = ['2d', 'cie']
+
+    def __init__(
+        self, plot, views, fields=None, *, only=None, lines=True, points=False, solid=False, surfaces=None,
+        contours=False, fills=False, follows=False, through=None
+    ):
+        """
+        Initialize.
+
+        - `plot`: a function that is given a layer and the scene, and gets everything that is drawn.
+        - `views`: where it is shown.
+        - `fields`: what can be set. What layers have in common is added to it.
+        - `only`: fields that are not in all of these views, and which ones they are in.
+        - `lines`: whether it has lines, which can be thicker, and have a border and a color.
+        - `points`: whether it has points, which have an edge that can be given a color.
+        - `solid`: whether it is, or is cut out of, the solid that its fields `gamut` and `within` describe.
+        - `surfaces`: a function that is given a layer and the scene, and gets what is needed to sample its surfaces.
+        - `contours`: whether it has lines that need a color to tell them apart from those of other layers.
+        - `fills`: whether it fills a slice, no matter what else is on it, and so follows it as well.
+        - `follows`: whether what is drawn depends on where the slice is.
+        - `through`: a function that is given a layer, and gets the colors that a slice goes through by default.
+        """
+
+        self.plot = plot
+        self.views = views
+        self.fields: dict[str, Any] = {**(fields or {})}
+        self.only: dict[str, Any] = {}
+        self.solid = solid
+        self.surfaces = surfaces
+        self.contours = contours
+        self.fills = fills
+        self.follows = follows or fills
+        self.through = through
+
+        drawn = [v for v in views if v not in CHARTS]
+        if lines:
+            self.fields['thickness'] = ('times', 1)
+            if views != ['3d']:
+                self.fields['casing'] = ('bool', False)
+                self.only['casing'] = self.BORDERED
+            # What charts draw has colors of its own, and so has what is given a `color`
+            if drawn and self.fields.get('color', ('',))[0] != 'shade':
+                self.fields['stroke'] = ('shade', '')
+        if points:
+            self.fields['edge'] = ('shade', '')
+        if len(drawn) < len(views):
+            self.only.update((name, drawn) for name in ('stroke', 'edge') if name in self.fields)
+        self.only.update(only or {})
+
+        unknown = [*(n for n in self.only if n not in self.fields), *(v for v in views if v not in TITLES)]
+        if unknown:
+            raise ValueError(f"There is no '{unknown[0]}'")
 
 
 # ---- What color spaces look like ----
@@ -594,7 +457,7 @@ def normalize(scene):
         kind = layer.get('type') if isinstance(layer, dict) else None
         if kind not in LAYERS:
             raise SceneError(f"Layer {i}: 'type' cannot be {kind!r}, only: {', '.join(LAYERS)}")
-        fields = {'visible': ('bool', True), **LAYERS[kind]}
+        fields = {'visible': ('bool', True), **LAYERS[kind].fields}
         given = {k: v for k, v in layer.items() if k != 'type'}
         checked = check(f'Layer {i} ({kind})', given, fields)
         if kind == 'slice':
@@ -647,7 +510,7 @@ def takes_text(parents, target, name):
     if not parents:
         fields = SCENE
     elif parents[0] == 'layers':
-        fields = LAYERS.get(target.get('type'), {})
+        fields = LAYERS[target['type']].fields if target.get('type') in LAYERS else {}
     else:
         parts: dict[str, Any] = {'camera': CAMERA, 'cut': CUT, 'plane': PLANE, 'diagram': DIAGRAM, 'filter': FILTER}
         fields = parts.get(parents[0], {})
@@ -748,12 +611,8 @@ def aim(scene):
         # Differences are from a color, and Munsell has a value. Without being told otherwise, that is what to look at.
         layers = [la for la in scene['layers'] if la['visible']]
         # Those that are not a color are reported by their layer
-        colors = (
-            c for la in layers for c in (
-                la['colors'] if la['type'] == 'delta-e' else
-                [f'color(--munsell 0 {v} 0)' for v in la['value']] if la['type'] == 'munsell' else []
-            )
-        )
+        given = ((LAYERS[la['type']].through, la) for la in layers)
+        colors = (c for get, la in given if get for c in get(la))
         through = next((c for c in colors if Color.match(c.strip(), fullmatch=True)), '')
     return through
 
@@ -766,7 +625,7 @@ def locate(scene):
         return None
     if through:
         return reach(channel, through, scene['space'], laid(scene))
-    if scene['cut']['at'] is None and any(la['visible'] and la['type'] == 'mapped' for la in scene['layers']):
+    if scene['cut']['at'] is None and any(la['visible'] and LAYERS[la['type']].fills for la in scene['layers']):
         # Usually, this is up to the gamuts, but here there is more than those
         lay = laid(scene)
         axis = lay['slices'][channel]
@@ -2380,26 +2239,240 @@ def plot_dominant_wavelength(layer, scene):
     return {'marks': marks, 'lines': lines, 'report': report}
 
 
-PLOTS = {
-    'gamut': plot_gamut,
-    'slice': plot_slice,
-    'colors': plot_colors,
-    'interpolate': plot_interpolate,
-    'mix': plot_mix,
-    'average': plot_average,
-    'harmony': plot_harmony,
-    'gamut-map': plot_gamut_map,
-    'mapped': plot_mapped,
-    'gamut-sweep': plot_gamut_sweep,
-    'delta-e': plot_delta_e,
-    'munsell': plot_munsell,
-    'reflectance': plot_reflectance,
-    'easing': plot_easing,
-    'spectral-locus': plot_spectral_locus,
-    'white-points': plot_white_points,
-    'black-body': plot_black_body,
-    'temperature': plot_temperature,
-    'dominant-wavelength': plot_dominant_wavelength,
+# Every layer there is, in the order that they are offered
+LAYERS: dict[str, Layer] = {
+    'gamut': Layer(
+        plot_gamut, SOLID,
+        {
+            'gamut': ('choice', 'srgb', 'gamuts'),
+            'style': ('choice', 'solid', 'styles'),
+            'face': ('bool', False),
+            'opacity': ('unit', 1),
+            'color': ('shade', ''),
+            'within': ('choice', '', 'limits'),
+            'lightness': ('numbers', []),
+            'luminance': ('numbers', []),
+        },
+        # In 2D, a wire with a face would be the same as a solid
+        only={
+            'face': ['3d'], 'within': ['3d', '2d'], 'lightness': ['cie'], 'luminance': ['cie'], 'casing': ['cie']
+        },
+        solid=True
+    ),
+    # In 2D, a slice is all there is
+    'slice': Layer(
+        plot_slice, ['3d'],
+        {
+            'gamut': ('choice', 'srgb', 'gamuts'),
+            'channel': ('text', ''),
+            'at': ('number?', None),
+            'through': ('text', ''),
+            'opacity': ('unit', 1),
+            'color': ('shade', ''),
+            'within': ('choice', '', 'limits'),
+        },
+        solid=True
+    ),
+    'colors': Layer(
+        plot_colors, SOLID,
+        {
+            'colors': ('colors', ['red', 'lime', 'blue']),
+            'connect': ('bool', False),
+            'labels': ('bool', False),
+        },
+        points=True
+    ),
+    'interpolate': Layer(
+        plot_interpolate, [*SOLID, 'channels'],
+        {
+            'colors': ('colors', ['blue', 'yellow']),
+            'space': ('choice', 'oklab', 'any-space'),
+            'method': ('choice', 'linear', 'interpolations'),
+            'hue': ('choice', 'shorter', 'hues'),
+            'easing': ('easing', ''),
+            'extrapolate': ('bool', False),
+            'range': ('range', None),
+            'steps': ('count', 0),
+            'at': ('numbers', []),
+            'options': ('options', {}),
+            'labels': ('bool', False),
+        },
+        only={'labels': SOLID},
+        points=True
+    ),
+    'mix': Layer(
+        plot_mix, SOLID,
+        {
+            'colors': ('colors', ['orange', 'purple', 'white']),
+            'weights': ('weights', [3, 2, 1]),
+            'space': ('choice', 'oklab', 'any-space'),
+            'method': ('choice', 'linear', 'interpolations'),
+            'hue': ('choice', 'shorter', 'hues'),
+            'pairs': ('bool', True),
+            'options': ('options', {}),
+            'labels': ('bool', False),
+        },
+        points=True
+    ),
+    'average': Layer(
+        plot_average, SOLID,
+        {
+            'colors': ('colors', ['red', 'yellow', 'blue']),
+            'weights': ('weights', []),
+            'space': ('choice', 'oklab', 'any-space'),
+            'options': ('options', {}),
+            'labels': ('bool', False),
+        },
+        points=True
+    ),
+    'harmony': Layer(
+        plot_harmony, SOLID,
+        {
+            'color': ('text', 'orange'),
+            'name': ('choice', 'triad', 'harmonies'),
+            'space': ('choice', 'oklch', 'solid-spaces'),
+            'within': ('choice', '', 'limits'),
+            'spokes': ('bool', False),
+            'options': ('options', {}),
+            'labels': ('bool', False),
+        },
+        points=True
+    ),
+    'gamut-map': Layer(
+        plot_gamut_map, SOLID,
+        {
+            'colors': ('colors', ['color(display-p3 0 1 0)']),
+            'gamut': ('choice', 'srgb', 'gamuts'),
+            'methods': ('choices', ['raytrace'], 'methods'),
+            'path': ('bool', False),
+            'trace': ('bool', False),
+            'options': ('options', {}),
+            'labels': ('bool', True),
+        },
+        points=True
+    ),
+    'mapped': Layer(
+        plot_mapped, ['2d'],
+        {
+            'gamut': ('choice', 'srgb', 'gamuts'),
+            'method': ('choice', 'raytrace', 'methods'),
+            'options': ('options', {}),
+            'opacity': ('unit', 1),
+        },
+        lines=False,
+        fills=True
+    ),
+    'gamut-sweep': Layer(
+        plot_gamut_sweep, ['mapping'],
+        {
+            'color': ('text', 'oklch(70% 0.25 0)'),
+            'space': ('choice', 'oklch', 'any-space'),
+            'channel': ('text', 'h'),
+            'range': ('range', None),
+            'gamut': ('choice', 'srgb', 'gamuts'),
+            'methods': ('choices', ['clip', 'minde-chroma', 'raytrace'], 'methods'),
+            'options': ('options', {}),
+            'shift': ('bool', True),
+            'difference': ('choice', '2000', 'differences'),
+        }
+    ),
+    'delta-e': Layer(
+        plot_delta_e, SOLID,
+        {
+            'colors': ('colors', ['#5080c0']),
+            'method': ('choice', '2000', 'differences'),
+            'distances': ('numbers', [5, 10, 20]),
+            'style': ('choice', 'solid', 'styles'),
+            'face': ('bool', False),
+            'opacity': ('unit', 0.4),
+            'resolution': ('steps?', None),
+            'color': ('shade', ''),
+            'options': ('options', {}),
+            'labels': ('bool', True),
+        },
+        only={'style': ['3d'], 'face': ['3d'], 'opacity': ['3d'], 'resolution': ['3d']},
+        points=True,
+        contours=True,
+        follows=True,
+        through=lambda layer: layer['colors'],
+        surfaces=surfaces
+    ),
+    'munsell': Layer(
+        plot_munsell, SOLID,
+        {
+            'value': ('numbers', [5]),
+            'chroma': ('numbers', [2, 4, 6, 8]),
+            'hues': ('count', 10),
+            'rings': ('bool', True),
+            'spokes': ('bool', True),
+            'dots': ('bool', False),
+            'within': ('choice', 'macadam-limits', 'limits'),
+            'labels': ('bool', True),
+            'scores': ('bool', False),
+        },
+        # Chromaticities are not from the space that would be measured
+        only={'scores': ['3d', '2d']},
+        points=True,
+        through=lambda layer: [f'color(--munsell 0 {v} 0)' for v in layer['value']]
+    ),
+    'reflectance': Layer(
+        plot_reflectance, ['reflectance'],
+        {
+            'colors': ('colors', ['orange']),
+            'parts': ('bool', False),
+            'steps': ('count', 0),
+            'at': ('numbers', []),
+        },
+        only={'casing': ['reflectance']}
+    ),
+    'easing': Layer(
+        plot_easing, ['easing'],
+        {
+            'easing': ('easing', 'ease'),
+            'handles': ('bool', True),
+            'extrapolate': ('bool', False),
+        }
+    ),
+    'spectral-locus': Layer(plot_spectral_locus, ['3d', '2d']),
+    'white-points': Layer(
+        plot_white_points, ['cie'],
+        {
+            'whites': ('choices', ['D50', 'D65'], 'whites'),
+            'labels': ('bool', True),
+        },
+        lines=False,
+        points=True
+    ),
+    'black-body': Layer(
+        plot_black_body, ['cie'],
+        {
+            'isotherms': ('numbers', [1000, 1500, 2000, 3000, 4000, 6000, 10000]),
+            'duv': ('number', 0.03),
+            'method': ('choice', 'robertson-1968', 'temperatures'),
+            'labels': ('bool', True),
+        }
+    ),
+    'temperature': Layer(
+        plot_temperature, ['cie'],
+        {
+            'temperatures': ('numbers', [6500]),
+            'duv': ('numbers', []),
+            'colors': ('colors', []),
+            'method': ('choice', 'robertson-1968', 'temperatures'),
+            'labels': ('bool', True),
+        },
+        points=True
+    ),
+    'dominant-wavelength': Layer(
+        plot_dominant_wavelength, ['cie'],
+        {
+            'colors': ('colors', ['cyan']),
+            'wavelengths': ('numbers', []),
+            'white': ('choice', '', 'own-white'),
+            'labels': ('bool', True),
+        },
+        points=True
+    ),
 }
 
 
@@ -2433,7 +2506,8 @@ def plot(scene):
         if not layer['visible']:
             plots.append(tidy({}))
             continue
-        views = VIEWS.get(layer['type'], [scene['view']])
+        kind = LAYERS[layer['type']]
+        views = kind.views
         if scene['view'] not in views:
             text = f'Only shown in {TITLES[views[0]]}' if len(views) == 1 else f"Not shown in {TITLES[scene['view']]}"
             if (layer['type'], scene['view']) == ('spectral-locus', 'cie'):
@@ -2442,7 +2516,7 @@ def plot(scene):
             continue
         try:
             stroke, edge = (shade(layer, name, scene) for name in ('stroke', 'edge'))
-            result = tidy(PLOTS[layer['type']](layer, scene))
+            result = tidy(kind.plot(layer, scene))
             if stroke:
                 for entry in result['lines']:
                     # Rays already have colors that say what they are
@@ -2489,7 +2563,7 @@ def plot(scene):
 def tell_methods(scene, plots, colors):
     """Give contours of different layers different colors, and only then say which is which."""
 
-    contours = [(layer, p) for layer, p in zip(scene['layers'], plots) if layer['type'] == 'delta-e']
+    contours = [(layer, p) for layer, p in zip(scene['layers'], plots) if LAYERS[layer['type']].contours]
     drawn = [(layer, p) for layer, p in contours if p['lines']]
     for _, p in contours:
         if len(drawn) < 2 or not p['lines']:
@@ -2525,8 +2599,16 @@ def info():
         'plane': fields(PLANE),
         'diagram': fields(DIAGRAM),
         'filter': fields(FILTER),
-        'views': VIEWS,
+        'views': {
+            **{name: layer.views for name, layer in LAYERS.items()},
+            **{f'{name}.{field}': views for name, layer in LAYERS.items() for field, views in layer.only.items()}
+        },
         'charts': CHARTS,
         'starter': normalize(STARTER),
-        'layers': {name: fields(group) for name, group in LAYERS.items()}
+        'layers': {name: fields(layer.fields) for name, layer in LAYERS.items()},
+        # What the window has to know about layers
+        'traits': {
+            name: {'solid': layer.solid, 'fills': layer.fills, 'follows': layer.follows}
+            for name, layer in LAYERS.items()
+        }
     }

@@ -5,6 +5,7 @@ import statistics
 from array import array
 from itertools import combinations
 from pathlib import Path
+from unittest import mock
 from coloraide.everything import ColorAll as Color
 from coloraide_explorer import scene
 from . import util
@@ -64,7 +65,7 @@ class TestNormalize(util.Case):
         """Test that layers are filled in."""
 
         layer = scene.normalize({'layers': [{'type': 'gamut'}]})['layers'][0]
-        self.assertEqual(set(layer), {'type', 'visible', *scene.LAYERS['gamut']})
+        self.assertEqual(set(layer), {'type', 'visible', *scene.LAYERS['gamut'].fields})
         self.assertTrue(layer['visible'])
 
     def test_stable(self):
@@ -524,7 +525,7 @@ class TestPlot(util.Case):
                         # And so is what is mapped
                         self.assertTrue(p['field'])
                     else:
-                        self.assertEqual(drawn, view in scene.VIEWS.get(name, [view]))
+                        self.assertEqual(drawn, view in scene.LAYERS[name].views)
                         self.assertTrue(drawn or p['report'])
 
     def test_slice(self):
@@ -1003,7 +1004,7 @@ class TestPlot(util.Case):
                 pointed.add(kind)
                 with self.subTest(kind=kind, view=view):
                     self.assertClose(self.plot({**layer, 'edge': 'gray'}, **options)['plots'][0]['edge'], gray)
-        self.assertEqual(pointed, set(scene.EDGED))
+        self.assertEqual(pointed, {name for name, layer in scene.LAYERS.items() if 'edge' in layer.fields})
 
     def test_stroke_bad(self):
         """Test that a color that isn't one is reported by the layer."""
@@ -1363,6 +1364,62 @@ class TestCharts(util.Case):
         self.assertIn('Every row needs the same', plots[1]['error'])
 
 
+class TestLayer(util.Case):
+    """Test describing layers."""
+
+    def test_made_up(self):
+        """Test that a layer works everywhere once it is described."""
+
+        with mock.patch.dict(scene.LAYERS, {'made-up': util.made_up()}):
+            info = scene.info()
+            self.assertEqual(info['views']['made-up'], ['2d', '3d'])
+            self.assertEqual(info['views']['made-up.extra'], ['2d'])
+            self.assertEqual(info['views']['made-up.casing'], ['2d', 'cie'])
+            self.assertEqual(info['traits']['made-up'], {'solid': True, 'fills': False, 'follows': True})
+            common = ['thickness', 'casing', 'stroke', 'edge']
+            self.assertEqual([*info['layers']['made-up']], ['gamut', 'within', 'mark', 'extra', *common])
+
+            layer = {'type': 'made-up', 'stroke': 'lime', 'edge': 'blue', 'thickness': 2}
+            self.assertClose(self.plot(layer)['plots'][0]['lines'][0]['tint'], [0, 1, 0])
+            result = self.plot(layer, view='2d', space='oklab', cut={'channel': 'l'})
+            p = result['plots'][0]
+            self.assertEqual((len(p['marks']), p['thickness']), (1, 2))
+            self.assertClose(p['lines'][0]['tint'], [0, 1, 0])
+            self.assertClose(p['edge'], [0, 0, 1])
+            # The slice goes through the color it asks for
+            self.assertAlmostEqual(result['at'], Color('red').convert('oklab')['lightness'])
+            self.assertEqual(
+                self.plot(layer, view='cie')['plots'][0]['report'], [{'text': 'Not shown in a CIE diagram'}]
+            )
+            self.fails("does not have 'x'", {'layers': [{'type': 'made-up', 'x': 1}]})
+            self.assertTrue(scene.takes_text(['layers', '0'], layer, 'mark'))
+
+    def test_traits(self):
+        """Test what layers get for what they have."""
+
+        def fields(*args, **options):
+            return [*scene.Layer(None, *args, **options).fields]
+
+        self.assertEqual(fields(['cie'], lines=False), [])
+        self.assertEqual(fields(['cie']), ['thickness', 'casing', 'stroke'])
+        # There are no borders in 3D
+        self.assertEqual(fields(['3d']), ['thickness', 'stroke'])
+        # Charts have colors of their own, and `color` does the same as `stroke`
+        self.assertEqual(fields(['easing']), ['thickness', 'casing'])
+        self.assertEqual(fields(['2d'], {'color': ('shade', '')}), ['color', 'thickness', 'casing'])
+        self.assertEqual(fields(['2d'], {'color': ('text', '')}), ['color', 'thickness', 'casing', 'stroke'])
+        both = scene.Layer(None, ['2d', 'channels'], points=True)
+        self.assertEqual((both.only['stroke'], both.only['edge']), (['2d'], ['2d']))
+        self.assertTrue(scene.Layer(None, ['2d'], fills=True).follows)
+
+    def test_mistakes(self):
+        """Test that what a layer says about views and fields has to exist."""
+
+        for text, args, options in (("'4d'", ['4d'], {}), ("'sharp'", ['2d'], {'only': {'sharp': ['2d']}})):
+            with self.subTest(text=text), self.assertRaisesRegex(ValueError, text):
+                scene.Layer(None, args, **options)
+
+
 class TestInfo(util.Case):
     """Test what the window is told."""
 
@@ -1371,7 +1428,7 @@ class TestInfo(util.Case):
 
         info = scene.info()
         json.dumps(info, allow_nan=False)
-        self.assertEqual(set(info['layers']), set(scene.PLOTS) | {'gamut'})
+        self.assertEqual([*info['layers']], [*scene.LAYERS])
         for fields in (info['fields'], *info['layers'].values()):
             for name, field in fields.items():
                 if field['choices']:
