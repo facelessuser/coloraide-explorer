@@ -18,6 +18,7 @@ icon: lucide/scroll-text
     of black or white. Legends and what is shown for the pointer have it as well.
 -   **NEW**: Points have a single, thinner edge like that as well, instead of a black and a white one, so that more of their
     color can be seen.
+-   **NEW**: Points with corners, such as colors that are out of gamut, are smaller, so that they look as large as others.
 -   **FIX**: Legends no longer name `delta-e` layers that have no contours, instead of the ones that do.
 -   **FIX**: Color wheels stay round when dragging or zooming, instead of turning into a rectangle.
 -   **FIX**: What is whole in 3D is no longer cut open after changing the view to 2D and back.

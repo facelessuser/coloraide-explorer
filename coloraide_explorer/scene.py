@@ -1720,7 +1720,7 @@ def plot_gamut_map(layer, scene):
         color = parse(text)
         # What is inside of the gamut is already where it ends up
         outside = not color.in_gamut(layer['gamut'])
-        marks.append(mark(color, scene, 13 if outside else 11, shape='diamond' if outside else 'circle'))
+        marks.append(mark(color, scene, shape='diamond' if outside else 'circle'))
         for method in layer['methods']:
             mapped, runs = trace.fit(color, layer['gamut'], method=method, **layer['options'])
             steps = plot_rays(runs, layer['labels'], scene) if runs and layer['trace'] else None

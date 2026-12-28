@@ -174,8 +174,8 @@ const MARK = {
       around = edge;
       dots = px;
       kind = int(shape + 0.5);
-      // Those with corners cover less, so they have to be larger to look the same size
-      span = diameter * (kind == 2 ? 1.3 : kind == 3 ? 1.35 : 1.0);
+      // Those with corners have to be larger to cover as much as a circle, and so look the same size
+      span = diameter * (kind == 2 ? 1.253 : kind == 3 ? 1.149 : 1.0);
       gl_Position = camera * vec4(position, 1.0);
       gl_Position.z -= 0.0006 * gl_Position.w;
       gl_PointSize = span * px;
