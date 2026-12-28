@@ -387,10 +387,57 @@ const TESTS = {
     await settle()
     same(drawn().solids.map(s => s.layer.gamut), ['display-p3'], 'solids')
     boxes()[0].click()
-    document.querySelectorAll('#layers header button')[1].click()
+    document.querySelectorAll('#layers header button:not(.toggle)')[1].click()
     await settle()
     same(drawn().solids.map(s => s.layer.gamut), ['srgb'], 'solids')
     same(state().layers.map(l => l.type), ['gamut', 'colors'], 'layers')
+  },
+
+  async 'close layers'() {
+    await show({layers: [
+      {type: 'gamut', gamut: 'display-p3'},
+      {type: 'interpolate', colors: ['red', 'blue'], space: 'oklab'},
+      {type: 'colors', colors: ['nope']}
+    ]})
+    const boxes = () => [...document.querySelectorAll('#layers .layer')]
+    const toggles = () => boxes().map(b => b.querySelector('.toggle'))
+    const seen = name => boxes().map(b => Boolean(b.querySelector(name)?.checkVisibility()))
+    same(seen('.fields'), [true, true, true], 'fields')
+    same(seen('.toggle span'), [false, false, false], 'summaries')
+    toggles().forEach(t => t.click())
+    same(seen('.fields'), [false, false, false], 'fields of layers that are closed')
+    // It has to be clear which is which, and what is wrong
+    same(toggles().map(t => t.textContent), [
+      'gamut · display-p3 · solid',
+      'interpolate · red, blue · oklab',
+      'colors · nope'
+    ], 'summaries')
+    same(seen('.toggle span'), [true, true, true], 'summaries')
+    same(seen('.error'), [false, false, true], 'errors')
+    // They can still be hidden, and stay closed when others are removed
+    boxes()[0].querySelector('header input').click()
+    toggles()[1].click()
+    boxes()[2].querySelector('header button:not(.toggle)').click()
+    await settle()
+    same(toggles().map(t => t.ariaExpanded), ['false', 'true'], 'layers that are open')
+    same(drawn().solids.length, 0, 'solids')
+    check(!$('json').value.includes('closed'), 'It is not a part of the scene')
+  },
+
+  async 'close sections'() {
+    await show({layers: [{type: 'colors', colors: ['nope']}]})
+    const sections = [...document.querySelectorAll('#panel details')]
+    const open = () => sections.filter(s => s.open).map(s => s.dataset.name)
+    same(open(), ['scene', 'layers', 'cut'], 'sections that are open')
+    const heading = sections[1].querySelector('summary')
+    const mark = () => getComputedStyle(heading, '::after').content
+    same(mark(), 'none', 'mark of a section that is open')
+    heading.click()
+    same(open(), ['scene', 'cut'], 'sections that are open')
+    check(mark().includes('error'), 'It should tell that something is wrong')
+    same(JSON.parse(localStorage.getItem('explorer-sections')), {layers: false}, 'what is remembered')
+    heading.click()
+    same(JSON.parse(localStorage.getItem('explorer-sections')), {layers: true}, 'what is remembered')
   },
 
   async 'fields follow the style'() {

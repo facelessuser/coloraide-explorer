@@ -29,21 +29,21 @@
         <ul id="found" tabindex="-1" hidden></ul>
       </div>
     </section>
-    <section>
-      <h2>Scene</h2>
+    <details data-name="scene" open>
+      <summary>Scene</summary>
       <div id="basics" class="fields"></div>
-    </section>
-    <section>
-      <h2>Layers</h2>
+    </details>
+    <details data-name="layers" open>
+      <summary>Layers</summary>
       <div id="layers"></div>
       <label for="add">Add a layer</label>
       <select id="add"></select>
-    </section>
-    <section>
-      <h2 id="cut-title">Cut open</h2>
+    </details>
+    <details data-name="cut" open>
+      <summary id="cut-title">Cut open</summary>
       <div id="cut" class="fields"></div>
-    </section>
-    <details>
+    </details>
+    <details data-name="drawing">
       <summary>Drawing</summary>
       <div id="drawing" class="fields"></div>
       <div id="only-here">
@@ -60,7 +60,7 @@
         </select>
       </div>
     </details>
-    <details>
+    <details data-name="json">
       <summary>Scene as JSON</summary>
       <textarea id="json" rows="16" spellcheck="false" aria-label="Scene as JSON"></textarea>
       <button type="button" id="apply">Apply JSON</button>

@@ -104,15 +104,16 @@ body {
   overflow-y: auto;
 }
 
-h2,
 summary {
   margin: 0 0 10px;
   font-weight: 700;
   font-size: 15px;
+  cursor: pointer;
 }
 
-summary {
-  cursor: pointer;
+/* What went wrong should not be missed */
+details:not([open]):has(.error) > summary::after {
+  content: " (error)";
 }
 
 /* Unlike what is above it, this is not a part of the scene */
@@ -273,18 +274,54 @@ button {
 
 .layer header {
   display: grid;
-  grid-template-columns: 16px 1fr auto;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
   gap: 8px;
   align-items: center;
   margin-bottom: 8px;
 }
 
-.layer header strong {
-  font-size: 14px;
-}
-
 .layer header button {
   width: auto;
+}
+
+#layers .toggle {
+  padding: 4px 0;
+  overflow: hidden;
+  color: var(--muted);
+  white-space: nowrap;
+  text-align: left;
+  text-overflow: ellipsis;
+  background: none;
+  border: 0;
+}
+
+.layer .toggle::before {
+  display: inline-block;
+  width: 14px;
+  color: var(--text);
+  font-size: 10px;
+  content: "\25B6";
+}
+
+.layer .toggle[aria-expanded="true"]::before {
+  content: "\25BC";
+}
+
+.layer .toggle strong {
+  color: var(--text);
+}
+
+.layer.closed header {
+  margin-bottom: 0;
+}
+
+/* What went wrong is still there */
+.layer.closed :is(.fields, .report) {
+  display: none;
+}
+
+.layer:not(.closed) .toggle span {
+  display: none;
 }
 
 .report {

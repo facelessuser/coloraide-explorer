@@ -46,10 +46,13 @@ is back after returning to the search.
 
 ## Controls
 
+Every section can be closed, and the browser remembers which ones are.
+
 -   **Scene** has the title, the view, the color space, and more of what is the same for all layers.
 
 -   **Layers** is what is drawn. Each can be hidden, or removed. Some of them report what they found, such as the difference
-    between a color and what it was mapped to.
+    between a color and what it was mapped to. Use the name of a layer to close it, after which there is a summary next to
+    it. Layers are open again when another scene is opened.
 
 -   **Cut open** is where solids are cut in 3D. In 2D, this is the slice that is shown.
 

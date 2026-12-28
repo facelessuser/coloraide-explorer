@@ -26,6 +26,7 @@ icon: lucide/scroll-text
     create one when saving. `render --all` includes them as well.
 -   **NEW**: Scenes can be searched, by their name as well as by what is in them.
 -   **NEW**: The controls of the window can be hidden, to have more room for the scene.
+-   **NEW**: Sections of the controls can be closed, and so can individual layers, which then show a summary.
 -   **NEW**: Show the version at the bottom of the window's controls.
 -   **FIX**: Legends no longer name `delta-e` layers that have no contours, instead of the ones that do.
 -   **FIX**: `casing` no longer fills the gaps of dashed lines in legends.

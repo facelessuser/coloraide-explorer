@@ -184,6 +184,7 @@ const status = text => { $('status').textContent = text }
 const ROOM = 900
 const UPSCALE = 'explorer-upscale'
 const FOLDED = 'explorer-folded'
+const SECTIONS = 'explorer-sections'
 
 function upscale() {
   // Get how much larger to draw everything. What fits a small window is lost in a large one.
@@ -758,6 +759,20 @@ function tie(layer, names, made) {
   }
 }
 
+// Layers that only show their header, which is of no interest to anyone else, so it isn't a part of the scene
+const closed = new WeakSet()
+
+function summarize(layer) {
+  // Tell layers of the same type apart by the first two things that are text, which are what they are about
+  return Object.keys(info.layers[layer.type])
+    .slice(0, 3)
+    .map(name => [layer[name]].flat())
+    .filter(values => values.length && values.every(v => v && typeof v === 'string'))
+    .slice(0, 2)
+    .map(values => values.join(', '))
+    .join(' · ')
+}
+
 function buildLayers() {
   sliders = []
   $('add').replaceChildren(
@@ -777,6 +792,25 @@ function buildLayers() {
       buildLayers()
       refresh()
     }
+    const summary = element('span')
+    const toggle = element(
+      'button', {type: 'button', className: 'toggle'}, element('strong', {textContent: layer.type}), summary
+    )
+    const box = element('div', {className: 'layer'})
+    const update = () => {
+      const about = summarize(layer)
+      summary.textContent = about && ` · ${about}`
+      toggle.title = closed.has(layer) ? about : ''
+      toggle.ariaExpanded = String(!closed.has(layer))
+      box.classList.toggle('closed', closed.has(layer))
+    }
+    toggle.onclick = () => {
+      if (!closed.delete(layer)) {
+        closed.add(layer)
+      }
+      update()
+    }
+    update()
     const fields = info.layers[layer.type]
     const names = Object.keys(fields).filter(
       name => suits(`${layer.type}.${name}`) && (name !== 'face' || layer.style === 'wire')
@@ -799,12 +833,12 @@ function buildLayers() {
     if (layer.type === 'slice' && names.length) {
       changed = tie(layer, names, made)
     }
-    return element(
-      'div', {className: 'layer'},
-      element('header', {}, visible, element('strong', {textContent: layer.type}), remove),
+    box.append(
+      element('header', {}, visible, toggle, remove),
       element('div', {className: 'fields'}, ...made),
       element('div', {className: 'results'}, ...report(i))
     )
+    return box
   }))
 }
 
@@ -1645,6 +1679,23 @@ function fold(folded) {
   $('fold').title = folded ? 'Show the controls' : 'Hide the controls'
 }
 
+function sections() {
+  // Open and close sections like they were the last time
+  let saved = {}
+  try {
+    saved = JSON.parse(kept(SECTIONS) || '{}')
+  } catch { /* Then they are how they usually are */ }
+  for (const section of document.querySelectorAll('#panel details')) {
+    const {name} = section.dataset
+    section.open = saved[name] ?? section.open
+    section.querySelector('summary').addEventListener('click', () => {
+      // It is about to change
+      saved[name] = !section.open
+      keep(SECTIONS, JSON.stringify(saved))
+    })
+  }
+}
+
 async function choose(path) {
   try {
     await open(path)
@@ -1668,6 +1719,7 @@ function setup() {
     overlook()
     redraw()
   }
+  sections()
   fold(kept(FOLDED) === 'yes')
   $('fold').onclick = () => {
     const folded = $('fold').ariaExpanded === 'true'
