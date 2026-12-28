@@ -285,10 +285,70 @@ button {
   text-align: center;
 }
 
+#fold {
+  position: absolute;
+  top: 50%;
+  right: 0;
+  width: 16px;
+  height: 56px;
+  padding: 0;
+  color: var(--muted);
+  font-size: 20px;
+  line-height: 1;
+  background: var(--raised);
+  border-right: 0;
+  border-radius: 5px 0 0 5px;
+  transform: translateY(-50%);
+}
+
+#fold:hover {
+  color: var(--text);
+}
+
+#fold::before {
+  content: "›";
+}
+
+#fold[aria-expanded="false"]::before {
+  content: "‹";
+}
+
+/* With little room, the controls are below, where they are not in the way */
+@media (min-width: 760.02px) {
+  body {
+    overflow: hidden;
+  }
+
+  /* It keeps its width, so that nothing in it moves around while it slides out of the window */
+  #panel {
+    width: 340px;
+  }
+
+  body:has(#fold[aria-expanded="false"]) {
+    grid-template-columns: minmax(0, 1fr) 0;
+  }
+
+  body:has(#fold[aria-expanded="false"]) #panel {
+    visibility: hidden;
+  }
+}
+
+@media (min-width: 760.02px) and (prefers-reduced-motion: no-preference) {
+  body.folding,
+  .folding #panel {
+    transition: 0.25s ease-in-out;
+    transition-property: grid-template-columns, visibility;
+  }
+}
+
 @media (max-width: 760px) {
   body {
     grid-template-columns: minmax(0, 1fr);
     height: auto;
+  }
+
+  #fold {
+    display: none;
   }
 
   #view {

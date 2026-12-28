@@ -22,6 +22,7 @@ icon: lucide/scroll-text
 -   **NEW**: Points with corners, such as colors that are out of gamut, are smaller, so that they look as large as others.
 -   **NEW**: Add `fit-options`, which are the options of the gamut mapping method in `fit`.
 -   **NEW**: Add a button to the window that resets a scene to how it was saved.
+-   **NEW**: The controls of the window can be hidden, to have more room for the scene.
 -   **NEW**: Show the version at the bottom of the window's controls.
 -   **FIX**: Legends no longer name `delta-e` layers that have no contours, instead of the ones that do.
 -   **FIX**: `casing` no longer fills the gaps of dashed lines in legends.

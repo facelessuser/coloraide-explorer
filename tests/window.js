@@ -302,6 +302,27 @@ const TESTS = {
     near(drawn().slices[0].at.at, 0.628, 'lightness of red', 0.01)
   },
 
+  async 'hide and show the controls'() {
+    await show({})
+    const canvas = $('scene')
+    const view = $('view')
+    const room = () => view.clientWidth
+    const shown = () => window.getComputedStyle($('panel')).visibility === 'visible'
+    const before = room()
+    const fits = () => until(() => {
+      return Math.abs(canvas.width / canvas.height - room() / view.clientHeight) < 0.01
+    }, 'the drawing fits')
+    check(shown(), 'The controls are there by default')
+    $('fold').click()
+    await until(() => !shown() && room() === window.innerWidth, 'the controls are gone')
+    same([$('fold').title, $('fold').getAttribute('aria-expanded')], ['Show the controls', 'false'], 'button')
+    await fits()
+    $('fold').click()
+    await until(() => shown() && room() === before, 'the controls are back')
+    same([$('fold').title, $('fold').getAttribute('aria-expanded')], ['Hide the controls', 'true'], 'button')
+    await fits()
+  },
+
   async 'how opaque a diagram is'() {
     await show({view: 'cie'})
     const range = control('Opacity', 'cut')

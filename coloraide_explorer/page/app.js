@@ -35,17 +35,17 @@ async function numbers(path, body) {
   return new Float32Array(await response.arrayBuffer())
 }
 
-function recall(kept, most, key, get) {
+function recall(saved, most, key, get) {
   // Only get what isn't there yet, and keep the most recent
-  const found = kept.get(key)
+  const found = saved.get(key)
   if (found) {
     return found
   }
   const promise = get()
-  kept.set(key, promise)
-  promise.catch(() => kept.delete(key))
-  if (kept.size > most) {
-    kept.delete(kept.keys().next().value)
+  saved.set(key, promise)
+  promise.catch(() => saved.delete(key))
+  if (saved.size > most) {
+    saved.delete(saved.keys().next().value)
   }
   return promise
 }
@@ -183,6 +183,7 @@ const status = text => { $('status').textContent = text }
 // The size up to which lines and text look right as they are
 const ROOM = 900
 const UPSCALE = 'explorer-upscale'
+const FOLDED = 'explorer-folded'
 
 function upscale() {
   // Get how much larger to draw everything. What fits a small window is lost in a large one.
@@ -238,29 +239,36 @@ function sync(scene = renderer.scene, at = scene?.cut.at) {
   }
 }
 
+function paint() {
+  // Draw right away
+  dirty = false
+  const view = $('view')
+  const {moving} = renderer
+  try {
+    // There are as many pixels as ever, they are only used for a smaller drawing
+    const larger = upscale()
+    const px = Math.max(2, window.devicePixelRatio || 1) * larger
+    renderer.draw(view.clientWidth / larger, view.clientHeight / larger, px)
+    if (renderer.moving) {
+      redraw()
+    } else if (moving) {
+      look()
+    }
+    clearTimeout(rest)
+    rest = setTimeout(refine, 100)
+  } catch (e) {
+    status(e.message)
+  }
+}
+
 function redraw() {
   sync()
   clearTimeout(rest)
   if (!dirty) {
     dirty = true
     requestAnimationFrame(() => {
-      dirty = false
-      const view = $('view')
-      const {moving} = renderer
-      try {
-        // There are as many pixels as ever, they are only used for a smaller drawing
-        const larger = upscale()
-        const px = Math.max(2, window.devicePixelRatio || 1) * larger
-        renderer.draw(view.clientWidth / larger, view.clientHeight / larger, px)
-        if (renderer.moving) {
-          redraw()
-        } else if (moving) {
-          look()
-        }
-        clearTimeout(rest)
-        rest = setTimeout(refine, 100)
-      } catch (e) {
-        status(e.message)
+      if (dirty) {
+        paint()
       }
     })
   }
@@ -1381,7 +1389,11 @@ function interact() {
       zoom(e.key === '-' ? 1.1 : 1 / 1.1)
     }
   })
-  new ResizeObserver(redraw).observe($('view'))
+  // What was drawn for another size would be stretched until the next frame, so don't wait for that
+  new ResizeObserver(() => {
+    sync()
+    paint()
+  }).observe($('view'))
 }
 
 function download(blob, name) {
@@ -1493,6 +1505,29 @@ function act(id, action) {
   })
 }
 
+// What is about the screen, and not about the scene, is kept by the browser
+
+function kept(name) {
+  try {
+    return localStorage.getItem(name) || ''
+  } catch {
+    // It may not be allowed to keep anything
+    return ''
+  }
+}
+
+function keep(name, value) {
+  try {
+    localStorage.setItem(name, value)
+  } catch { /* Then it only lasts until the window is closed */ }
+}
+
+function fold(folded) {
+  // Hide the controls, or show them again. What is drawn follows, as there is more room or less.
+  $('fold').ariaExpanded = String(!folded)
+  $('fold').title = folded ? 'Show the controls' : 'Hide the controls'
+}
+
 function setup() {
   $('open').onchange = async e => {
     try {
@@ -1504,19 +1539,22 @@ function setup() {
     $('open').value = current
   }
   act('reset', () => open(current))
-  // This is about the screen, not the scene, so it is kept by the browser
-  try {
-    $('upscale').value = localStorage.getItem(UPSCALE) || ''
-  } catch { /* It may not be allowed to keep anything */ }
+  $('upscale').value = kept(UPSCALE)
   if ($('upscale').selectedIndex < 0) {
     $('upscale').value = ''
   }
   $('upscale').onchange = e => {
-    try {
-      localStorage.setItem(UPSCALE, e.target.value)
-    } catch { /* Then it only lasts until the window is closed */ }
+    keep(UPSCALE, e.target.value)
     overlook()
     redraw()
+  }
+  fold(kept(FOLDED) === 'yes')
+  $('fold').onclick = () => {
+    const folded = $('fold').ariaExpanded === 'true'
+    // From here on it is animated, but not when the window opens
+    document.body.classList.add('folding')
+    fold(folded)
+    keep(FOLDED, folded ? 'yes' : '')
   }
   $('add').onchange = e => {
     const type = e.target.value

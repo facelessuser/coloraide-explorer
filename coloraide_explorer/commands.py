@@ -55,8 +55,12 @@ def is_firefox(browser):
     return 'firefox' in Path(browser).name.lower()
 
 
-def launch(browser, profile, url, software=False):
-    """Start a browser that nobody sees, with a profile of its own, and if asked to, without using the graphics card."""
+def launch(browser, profile, url, software=False, size=None):
+    """
+    Start a browser that nobody sees, with a profile of its own, and if asked to, without using the graphics card.
+
+    A `size` is only for Chromium, which has a small window. Images don't depend on it.
+    """
 
     os.makedirs(profile, exist_ok=True)
     if is_firefox(browser):
@@ -68,6 +72,8 @@ def launch(browser, profile, url, software=False):
         ]
         if software:
             options.append('--use-angle=swiftshader')
+        if size:
+            options.append(f'--window-size={size[0]},{size[1]}')
     try:
         return subprocess.Popen([browser, *options, url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     except OSError as e:

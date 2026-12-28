@@ -49,6 +49,9 @@ $ coloraide-explorer explore --scenes path/to/folder
 -   **Scene as JSON** is the full scene, including everything that has its default. Edit it, or paste another one, and use
     "Apply JSON".
 
+The arrow on the edge of the controls hides them, which leaves more room for the scene, and shows them again. In a narrow
+window, they are below the scene instead, and are always there.
+
 What every value does is described in [Scenes](scenes/index.md) and [Layers](layers/index.md).
 
 A color that is only there to tell things apart, such as that of an outline, has "Per theme" next to it. Turn it on to have

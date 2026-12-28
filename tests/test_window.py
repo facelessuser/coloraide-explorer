@@ -77,7 +77,9 @@ class TestWindow(unittest.TestCase):
         server.RequestHandlerClass = WindowHandler
         server.results, server.reached, server.heard = None, 'the start', threading.Event()
         threading.Thread(target=server.serve_forever, daemon=True).start()
-        process = commands.launch(commands.find_browser(), os.path.join(temp.name, 'profile'), server.url)
+        # Large enough to not have the controls below the scene
+        browser, profile = commands.find_browser(), os.path.join(temp.name, 'profile')
+        process = commands.launch(browser, profile, server.url, size=(1000, 700))
         try:
             while server.results is None:
                 if not server.heard.wait(PATIENCE):
