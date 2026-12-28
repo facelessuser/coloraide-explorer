@@ -89,6 +89,25 @@ class TestFiles(util.FolderCase):
         self.assertIn('path', files.save({}, 'gamut/cie/other', path))
         self.assertEqual(files.open('gamut/cie/mine')['scene']['title'], 'Mine')
 
+    def test_describe(self):
+        """Test what scenes can be found by, and that those that are broken can be found as well."""
+
+        folder = self.folder / 'scenes' / 'mix'
+        folder.mkdir(parents=True)
+        layers = [{'type': 'gamut'}, {'type': 'mix'}, {'type': 'gamut'}]
+        for name, text in (
+            ('a', json.dumps({'title': 'Mine', 'view': '2d', 'space': 'oklab', 'layers': layers})),
+            ('b', json.dumps({'view': 'cie', 'layers': []})),
+            ('c', '{'), ('d', '{"view": "nope"}'), ('e', '[1]')
+        ):
+            (folder / f'{name}.json').write_text(text, 'utf-8')
+        found = Files().describe()
+        self.assertEqual({f['group'] for f in found}, {'mix'})
+        self.assertEqual([(f['name'], f['title'], f['about']) for f in found], [
+            ('a', 'Mine', ['2d', 'oklab', 'gamut', 'mix']), ('b', '', ['cie']), ('c', '', []),
+            ('d', '', []), ('e', '', [])
+        ])
+
     def test_groups(self):
         """Test that scenes are listed by the folder they are in, and which ones are not listed."""
 

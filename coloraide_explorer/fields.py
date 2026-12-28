@@ -67,6 +67,8 @@ TITLES = {
 CHARTS = {'channels': 'interpolate', 'reflectance': 'reflectance', 'easing': 'easing', 'mapping': 'gamut-sweep'}
 # Where colors are shown by where they are, which charts don't do
 SOLID = ['3d', '2d', 'cie']
+# Views that are the same in any color space
+SPACELESS = ['cie', 'reflectance', 'easing']
 
 
 class SceneError(ValueError):

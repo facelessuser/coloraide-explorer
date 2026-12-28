@@ -319,6 +319,96 @@ function belongs(path, files = info.files) {
   $('open').title = path
   $('save-scene').textContent = path ? `Save to ${baseName(path)}` : 'Save scene as…'
   $('save-as').hidden = !path
+  mark()
+}
+
+// All scenes, with what they can be found by
+let described = []
+// Whether someone is searching, as the scenes that are found cover other things
+let searching = false
+
+function mark() {
+  // Show which of the scenes that were found is open
+  for (const button of $('found').querySelectorAll('button')) {
+    button.ariaCurrent = String(button.value === current)
+  }
+}
+
+function seek() {
+  // Show the scenes that have all the words that were typed, or parts of them, somewhere
+  const words = $('search').value.toLowerCase().match(/\S+/g) || []
+  const found = described.filter(({group, name, title, about}) => {
+    const text = [group, name, title, ...about].join('\n').toLowerCase()
+    return words.every(w => text.includes(w))
+  })
+  $('found').hidden = !searching || !words.length
+  $('found').replaceChildren(...found.map(({path, group, name, title, about}) => {
+    // Everything that it can be found by is there, so that it is clear why it was
+    const details = [title, about.join(', ')].filter(Boolean)
+    const button = element(
+      'button', {type: 'button', value: path}, group ? `${group}/${name}` : name,
+      ...details.map(d => element('small', {textContent: d}))
+    )
+    button.onclick = () => choose(path)
+    return element('li', {}, button)
+  }), ...found.length ? [] : [element('li', {textContent: 'No scenes found'})])
+  mark()
+}
+
+async function describe() {
+  described = await ask('/describe', {})
+  seek()
+}
+
+function search() {
+  // Scenes can also be changed by others, so look at them again whenever someone starts to search
+  const tell = e => status(e.message)
+  const finder = $('finder')
+  finder.addEventListener('focusin', () => {
+    if (!searching) {
+      searching = true
+      seek()
+      describe().catch(tell)
+    }
+  })
+  finder.addEventListener('focusout', e => {
+    // It is still the active element if it is only the window that was left
+    if (!finder.contains(e.relatedTarget) && !finder.contains(document.activeElement)) {
+      searching = false
+      seek()
+    }
+  })
+  // Not all browsers focus buttons that are clicked, in which case the button would be gone before the click
+  $('found').onmousedown = e => {
+    if (e.target.closest('button')) {
+      e.preventDefault()
+    }
+  }
+  $('search').oninput = seek
+  finder.addEventListener('keydown', e => {
+    const buttons = [...$('found').querySelectorAll('button')]
+    const at = buttons.indexOf(e.target)
+    if (e.target !== $('search') && at < 0) {
+      return
+    }
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      const next = at + (e.key === 'ArrowDown' ? 1 : -1)
+      if (next < 0) {
+        $('search').focus()
+      } else {
+        buttons[next]?.focus()
+      }
+    } else if (e.key === 'Enter' && at < 0) {
+      buttons[0]?.click()
+    } else if (e.key === 'Escape') {
+      $('search').value = ''
+      seek()
+      $('search').focus()
+    } else {
+      return
+    }
+    e.preventDefault()
+  })
 }
 
 function baseName(path) {
@@ -1065,7 +1155,7 @@ function build() {
   // Create all the controls
 
   // Where colors are in a CIE diagram has nothing to do with the space, and neither has reflectance
-  const names = ['title', 'view', ...['cie', 'reflectance', 'easing'].includes(state.view) ? [] : ['space'], 'theme']
+  const names = ['title', 'view', ...info.spaceless.includes(state.view) ? [] : ['space'], 'theme']
   $('basics').replaceChildren(...controls(state, info.fields, names, name => {
     if (name === 'view' && state.view === '3d' && info.spaces[state.space].flat) {
       state.space = info.fields.space.default
@@ -1555,16 +1645,19 @@ function fold(folded) {
   $('fold').title = folded ? 'Show the controls' : 'Hide the controls'
 }
 
-function setup() {
-  $('open').onchange = async e => {
-    try {
-      await open(e.target.value)
-    } catch (err) {
-      status(err.message)
-    }
-    // It may not have been opened after all
-    $('open').value = current
+async function choose(path) {
+  try {
+    await open(path)
+  } catch (e) {
+    status(e.message)
   }
+  // It may not have been opened after all
+  $('open').value = current
+}
+
+function setup() {
+  $('open').onchange = e => choose(e.target.value)
+  search()
   act('reset', () => open(current))
   $('upscale').value = kept(UPSCALE)
   if ($('upscale').selectedIndex < 0) {

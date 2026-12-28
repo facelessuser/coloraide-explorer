@@ -24,6 +24,7 @@ icon: lucide/scroll-text
 -   **NEW**: Add a button to the window that resets a scene to how it was saved.
 -   **NEW**: Scenes can be organized in folders within the folder for scenes. The window lists them by folder, and offers to
     create one when saving. `render --all` includes them as well.
+-   **NEW**: Scenes can be searched, by their name as well as by what is in them.
 -   **NEW**: The controls of the window can be hidden, to have more room for the scene.
 -   **NEW**: Show the version at the bottom of the window's controls.
 -   **FIX**: Legends no longer name `delta-e` layers that have no contours, instead of the ones that do.

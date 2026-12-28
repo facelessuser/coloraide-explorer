@@ -728,6 +728,64 @@ const TESTS = {
     check($('open').selectedOptions[0].parentElement === $('open'), 'It should not be in a folder')
   },
 
+  async 'search for scenes'() {
+    window.confirm = () => true
+    const box = $('search')
+    const results = () => [...$('found').querySelectorAll('button')]
+    const names = () => results().map(b => b.firstChild.textContent)
+    const key = (target, name) => target.dispatchEvent(new KeyboardEvent('keydown', {key: name, bubbles: true}))
+    const type = text => {
+      box.value = text
+      box.dispatchEvent(new Event('input', {bubbles: true}))
+    }
+    const focus = target => {
+      const from = document.activeElement
+      target.focus()
+      // Browsers only tell about it if the window itself has the focus, which it may not have in a test
+      if (!document.hasFocus()) {
+        from.dispatchEvent(new FocusEvent('focusout', {bubbles: true, relatedTarget: target}))
+        target.dispatchEvent(new FocusEvent('focusin', {bubbles: true, relatedTarget: from}))
+      }
+    }
+    window.prompt = () => 'flat'
+    await show({view: '2d', space: 'oklab'})
+    $('save-as').click()
+    await until(() => $('status').textContent.startsWith('Saved flat'), 'it is saved')
+    focus(box)
+    type('oklab 2D')
+    await until(() => results().length, 'there are results')
+    // One by what is in it, and one by the folder it is in
+    same(names(), ['flat'], 'scenes in 2D')
+    type('gamut deep')
+    same(names(), ['gamut/deep'], 'scenes in a folder')
+    key(box, 'Enter')
+    await until(() => $('open').selectedOptions[0].text === 'deep', 'it is open')
+    await settle()
+    same(results().map(b => b.ariaCurrent), ['true'], 'scene that is open')
+    type('no such thing')
+    same([results().length, $('found').textContent], [0, 'No scenes found'], 'nothing')
+
+    type('oklab')
+    check(names().length > 1, `There should be several, not only ${names()}`)
+    focus(box)
+    await settle()
+    key(box, 'ArrowDown')
+    key(document.activeElement, 'ArrowDown')
+    check(document.activeElement === results()[1], 'It should go to the second')
+    key(document.activeElement, 'ArrowUp')
+    key(document.activeElement, 'ArrowUp')
+    check(document.activeElement === box, 'It should be back')
+    // They cover other things, so they are only there while searching
+    const top = $('upscale').getBoundingClientRect().top
+    focus($('upscale'))
+    same([$('found').hidden, box.value], [true, 'oklab'], 'results after going somewhere else')
+    near($('upscale').getBoundingClientRect().top, top, 'place of what is below')
+    focus(box)
+    check(!$('found').hidden, 'They should be back')
+    key(box, 'Escape')
+    same([box.value, $('found').hidden, results().length > 0], ['', true, true], 'search that is over')
+  },
+
   async 'save an image'() {
     await show({size: [120, 90], scale: 2})
     window.showSaveFilePicker = undefined

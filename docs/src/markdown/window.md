@@ -39,6 +39,11 @@ Folders in it can be used to organize scenes. They are listed as well, below the
 of files can have a folder, such as `gamuts/mine`, and "Save scene as…" offers to create it if there is none. They start at
 the folder for scenes, unless the current scene is somewhere else, in which case they are next to that one.
 
+"Search" finds scenes by their name, title, and folder, and also by what is in them: the view, the color space, and the types
+of layers. It shows scenes that have all the words, such as `2d delta-e`, no matter in which order. ++enter++ opens the first
+one, the arrow keys go through all of them, and ++escape++ ends the search. What was found stays open while going through it, and
+is back after returning to the search.
+
 ## Controls
 
 -   **Scene** has the title, the view, the color space, and more of what is the same for all layers.

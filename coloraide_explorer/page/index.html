@@ -24,6 +24,10 @@
         <select id="open"></select>
         <button type="button" id="reset" title="Go back to how the scene was saved">Reset</button>
       </div>
+      <div id="finder">
+        <input type="search" id="search" placeholder="Search" aria-label="Search scenes" autocomplete="off" spellcheck="false">
+        <ul id="found" tabindex="-1" hidden></ul>
+      </div>
       <label for="upscale">Upscale</label>
       <select id="upscale" title="Draws lines and text larger, only in this window">
         <option value="">To fit the window</option>

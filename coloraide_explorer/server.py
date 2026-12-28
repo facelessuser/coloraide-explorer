@@ -12,7 +12,7 @@ from .__meta__ import __version__
 from . import chromaticity, filters, geometry
 from . import scene as scenes
 from .color import Color
-from .fields import DETAIL, SceneError
+from .fields import DETAIL, SPACELESS, SceneError
 from .layers import LAYERS
 
 HERE = Path(__file__).parent
@@ -63,6 +63,21 @@ class Files:
         }
         others = [{'path': p, 'name': Path(p).name, 'group': None} for p in self.others if p not in own]
         return [*others, *own.values()]
+
+    def describe(self):
+        """List all the scenes, along with what they can be found by. Those that are broken only have a name."""
+
+        found = []
+        for file in self.list():
+            try:
+                scene = scenes.normalize(self.read(Path(file['path'])) or {})
+            except SceneError:
+                found.append({**file, 'title': '', 'about': []})
+                continue
+            kinds = dict.fromkeys(layer['type'] for layer in scene['layers'])
+            space = [] if scene['view'] in SPACELESS else [scene['space']]
+            found.append({**file, 'title': scene['title'], 'about': [scene['view'], *space, *kinds]})
+        return found
 
     def locate(self, name, beside=''):
         """
@@ -328,6 +343,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.respond({'text': geometry.probe(data['space'], data['point'], data.get('layout'))})
         elif path == '/open':
             self.respond(server.files.open(data['name'], data['current']))
+        elif path == '/describe':
+            self.respond(server.files.describe())
         elif path == '/save':
             self.respond(server.files.save(
                 data['scene'], data['name'], data['current'], data['overwrite'], data.get('create', False)

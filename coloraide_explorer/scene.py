@@ -9,8 +9,8 @@ from typing import Any
 from .charts import graph
 from .color import Color
 from .fields import (
-    CAMERA, CHARTS, CHOICES, CUT, DETAIL, DIAGRAM, FILTER, PLANE, SCENE, SPACES, TITLES, SceneError, check, is_number,
-    parse
+    CAMERA, CHARTS, CHOICES, CUT, DETAIL, DIAGRAM, FILTER, PLANE, SCENE, SPACES, SPACELESS, TITLES, SceneError, check,
+    is_number, parse
 )
 from .geometry import PALETTE, STEPS, laid, locate, place, shade, tell
 from .layers import LAYERS
@@ -329,6 +329,7 @@ def info():
             **{f'{name}.{field}': views for name, layer in LAYERS.items() for field, views in layer.only.items()}
         },
         'charts': CHARTS,
+        'spaceless': SPACELESS,
         'starter': normalize(STARTER),
         'layers': {name: fields(layer.fields) for name, layer in LAYERS.items()},
         # What the window has to know about layers

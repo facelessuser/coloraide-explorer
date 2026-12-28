@@ -115,9 +115,50 @@ summary {
   cursor: pointer;
 }
 
-#files .beside + label {
+#files [for="upscale"] {
   display: block;
   margin-top: 8px;
+}
+
+#finder {
+  position: relative;
+  margin-top: 8px;
+}
+
+/* This is on top of the controls, so that they stay where they are */
+#found {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  left: 0;
+  z-index: 1;
+  display: grid;
+  gap: 4px;
+  max-height: 60vh;
+  margin: 4px 0 0;
+  padding: 6px;
+  overflow-y: auto;
+  list-style: none;
+  background: var(--raised);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  box-shadow: 0 6px 20px rgb(0 0 0 / 40%);
+}
+
+#found button {
+  display: block;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+#found small {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+#found [aria-current="true"] {
+  border-color: var(--text);
 }
 
 .beside {
