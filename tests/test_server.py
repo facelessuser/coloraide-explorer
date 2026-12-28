@@ -4,7 +4,9 @@ import json
 import threading
 from pathlib import Path
 from coloraide_explorer import __version__, geometry, scene
+from coloraide_explorer.color import Color
 from coloraide_explorer.fields import DETAIL, SceneError
+from coloraide_explorer.scene import CHANNELS, pick
 from coloraide_explorer.server import PAGE, Files, Jobs, Server
 from . import util
 
@@ -313,6 +315,53 @@ class TestServer(util.FolderCase):
         })
         self.assertIn('0.3127', found['text'])
         self.assertClose(found['rgb'], [1, 1, 1])
+
+    def test_preview(self):
+        """Test what colors look like next to where they are typed."""
+
+        green = 'color(display-p3 0 1 0)'
+        found = self.ask('/preview', {'colors': ['red', '#0000ff80', 'nope', '', green], 'scene': {'fit': 'clip'}})
+        self.assertEqual([found[0]['rgb'], found[0]['alpha'], found[0]['outside']], [[1, 0, 0], 1, False])
+        self.assertClose([*found[1]['rgb'], found[1]['alpha']], [0, 0, 1, 128 / 255])
+        self.assertEqual(found[2:4], [None, None])
+        self.assertClose(found[4]['rgb'], [0, 1, 0])
+        self.assertTrue(found[4]['outside'])
+        # It goes by what the scene does with colors that are outside of the display
+        other = self.ask('/preview', {'colors': [green], 'scene': {'fit': 'raytrace'}})
+        self.assertGreater(other[0]['rgb'][0] + other[0]['rgb'][2], 0.01)
+        other = self.ask('/preview', {'colors': [green], 'scene': {'display': 'display-p3'}})
+        self.assertClose(other[0]['rgb'], [0, 1, 0])
+        self.assertFalse(other[0]['outside'])
+        self.ask('/preview', {'colors': ['red'], 'scene': {'fit': 'scale', 'fit-options': {'adaptive': 1}}}, 400)
+
+    def test_pick(self):
+        """Test what a color picker shows."""
+
+        found = self.ask('/pick', {'text': 'color(display-p3 0 1 0)', 'to': 'oklch', 'scene': {}})
+        self.assertEqual([found['space'], found['outside'], len(found['tracks'])], ['oklch', True, 3])
+        self.assertClose(found['coords'], Color('color(display-p3 0 1 0)').convert('oklch').coords())
+        # Text, what is shown for it, and coordinates are all the same color, even if there is no hue
+        found = self.ask('/pick', {'space': 'okhsl', 'coords': [None, 0, 0.5], 'alpha': 0.5, 'scene': {}})
+        self.assertIsNone(found['coords'][0])
+        self.assertEqual(self.ask('/pick', {'text': found['text'], 'scene': {}}), found)
+        self.assertEqual(found['alpha'], 0.5)
+        for data in (
+            {'text': 'nope'}, {'text': 'red', 'to': 'nope'}, {'space': 'nope', 'coords': [0, 0, 0], 'alpha': 1}
+        ):
+            self.ask('/pick', {**data, 'scene': {}}, 400)
+
+    def test_pick_all(self):
+        """Test that every space can be picked in, even if a color is far out of range."""
+
+        for space, channels in CHANNELS.items():
+            for text in ('orange', 'black', 'white', 'color(srgb 3 -1 0)'):
+                with self.subTest(space=space, text=text):
+                    found = pick({'text': text, 'to': space, 'scene': {}})
+                    # Browsers can't read anything else
+                    json.dumps(found, allow_nan=False)
+                    self.assertEqual([len(t) for t in found['tracks']], [25] * len(channels))
+                    again = pick({**{k: found[k] for k in ('space', 'coords', 'alpha')}, 'scene': {}})
+                    self.assertEqual(Color(again['text']).space(), space)
 
     def test_files(self):
         """Test saving a scene, and opening it again."""

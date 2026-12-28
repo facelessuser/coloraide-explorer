@@ -95,6 +95,23 @@ What every value does is described in [Scenes](scenes/index.md) and [Layers](lay
 A color that is only there to tell things apart, such as that of an outline, has "Per theme" next to it. Turn it on to have
 one for the light theme and one for the dark theme.
 
+Next to every color that is typed is what it looks like, which already changes while typing. A color that `display` doesn't
+have is shown as what `fit` makes of it, and one that is transparent has a checkerboard behind it. Filters are left out. See
+[Transparency](layers/index.md#transparency) for what it means in a scene.
+
+Click where a color is typed, or on what is shown next to it, to pick one instead. ++arrow-down++ does the same, and
+++escape++ closes the color picker again. In a list, it is about the color that was clicked, and typing `;` at the end adds
+another one.
+
+-   Colors can be picked in every color space, each with its own channels. Selecting another space shows the same color in
+    it, and only changes what is typed once one of its channels is changed.
+-   Behind every slider is what its channel leads to. Just like the preview, this is what `fit` makes of colors that
+    `display` doesn't have.
+-   Colors can be typed, and so can the values of the channels, which may be beyond what the sliders offer. The number is
+    what it really is then, while the slider stays at its end, or at the same angle for a hue. Moving any of the sliders
+    brings all channels into range.
+-   A channel that is undefined has no number. Clear a number to make it undefined.
+
 ## Images
 
 "Save image" creates an image of what is shown, using the `size` and `scale` of the scene. "Copy command" copies the command

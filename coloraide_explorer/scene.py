@@ -25,6 +25,21 @@ STARTER = {
 }
 
 
+# How many steps there are to what a color picker shows for a channel
+TRACK = 24
+
+
+def get_channels(cs):
+    """Get the name and range of all the channels of a space, and whether they are a hue."""
+
+    hue = cs.hue_index() if cs.is_polar() else None
+    # Some go far beyond white, which leaves nothing to pick from
+    return [[str(c), c.low, c.high if c.high < 1000 else 1.0, i == hue] for i, c in enumerate(cs.channels[:-1])]
+
+
+CHANNELS: dict[str, Any] = {name: get_channels(cs) for name, cs in sorted(Color.CS_MAP.items())}
+
+
 # ---- Checking scenes ----
 
 
@@ -184,7 +199,7 @@ def takes_text(parents, target, name):
     else:
         parts: dict[str, Any] = {'camera': CAMERA, 'cut': CUT, 'plane': PLANE, 'diagram': DIAGRAM, 'filter': FILTER}
         fields = parts.get(parents[0], {})
-    return name in fields and fields[name][0] in ('text', 'choice', 'easing')
+    return name in fields and fields[name][0] in ('text', 'color', 'choice', 'easing')
 
 
 def set_defaults(given):
@@ -304,6 +319,87 @@ def tell_methods(scene, plots, colors):
             key['color'] = color
 
 
+def get_looks(given):
+    """Get what decides how colors are shown."""
+
+    looks = check('Scene', {n: given[n] for n in ('display', 'fit', 'fit-options') if n in given}, SCENE)
+    check_fit(looks)
+    return looks
+
+
+def preview(colors, given):
+    """
+    Get what colors look like next to where they are typed, nothing being there for those that aren't one.
+
+    These are the colors themselves, so they are mapped like all others, but not filtered.
+    """
+
+    looks = get_looks(given)
+    found: list[Any] = []
+    for text in colors:
+        try:
+            color = parse(text)
+            found.append({
+                'rgb': tell(color, looks),
+                'alpha': color.alpha(nans=False),
+                'outside': not color.in_gamut(looks['display'])
+            })
+        except (SceneError, ValueError, ArithmeticError):
+            found.append(None)
+    return found
+
+
+def pick(given):
+    """
+    Get what a color picker shows for a color, which is either text, or a space with coordinates and alpha.
+
+    If there is a space to convert it `to`, it is that one that is picked in. For every channel, there is a row of what
+    the color would be instead.
+    """
+
+    looks = get_looks(given['scene'])
+    space = given.get('space')
+    if space is None:
+        color = parse(given['text'])
+    elif space in CHANNELS:
+        color = Color(space, [math.nan if v is None else v for v in given['coords']], given['alpha'])
+        if not given.get('to'):
+            # Text is rounded, so make sure that what is shown is what this text is
+            color = Color(color.to_string(fit=False, none=True))
+    else:
+        raise SceneError(f"There is no color space '{space}'")
+    to = given.get('to') or color.space()
+    if to not in CHANNELS:
+        raise SceneError(f"There is no color space '{to}'")
+    if to != color.space():
+        color = color.convert(to)
+
+    def look(color):
+        try:
+            rgb = tell(color, looks)
+        except (ValueError, ArithmeticError):
+            return None
+        return [round(v, 4) for v in rgb] if all(map(math.isfinite, rgb)) else None
+
+    tracks = []
+    for i, (_, low, high, _) in enumerate(CHANNELS[to]):
+        row = []
+        for n in range(TRACK + 1):
+            c = color.clone()
+            c[i] = low + (high - low) * n / TRACK
+            row.append(look(c))
+        tracks.append(row)
+    return {
+        'space': to,
+        'coords': [v if math.isfinite(v) else None for v in color.coords()],
+        'alpha': color.alpha(nans=False),
+        'text': color.to_string(fit=False, none=True),
+        'rgb': look(color) or [0.0, 0.0, 0.0],
+        'outside': not color.in_gamut(looks['display']),
+        'tracks': tracks
+    }
+
+
 def info():
     """Describe everything that is available."""
 
@@ -316,6 +412,7 @@ def info():
     return {
         'spaces': SPACES,
         'choices': CHOICES,
+        'channels': CHANNELS,
         'detail': DETAIL,
         'steps': STEPS,
         'fields': fields(SCENE),

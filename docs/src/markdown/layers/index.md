@@ -66,6 +66,19 @@ Field       | Default | Description
 
 `options`, on layers that have it, is passed on to ColorAide as is.
 
+## Transparency
+
+Colors can be transparent, but everything is drawn as if they weren't. To see through a layer, use its `opacity`, which
+`gamut`, `slice`, `mapped`, and `delta-e` have.
+
+-   In `interpolate`, `mix`, and `average`, it does count for the result. The more transparent a color is, the less it adds
+    to what is in between. One that is fully transparent adds nothing at all, so a path stays where the other color is, and
+    then goes straight to black, which is what is left of the color at the very end. The
+    [`channels`](../scenes/charts.md#channels) view shows alpha as well.
+
+-   Everywhere else, only the text of what a layer reports has it. This goes for what is measured from a color, and for
+    `background`, `stroke`, `edge`, and `color`.
+
 ## Colors for Each Theme
 
 `stroke`, `edge`, and the `color` of `gamut`, `slice`, and `delta-e`, are either a color, or an object with one for each theme:

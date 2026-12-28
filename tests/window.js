@@ -89,7 +89,7 @@ async function settle() {
   let last = null
   await until(() => {
     const now = JSON.stringify([drawn().scene, $('json').value, $('status').textContent])
-    if (waiting || drawn().moving || (drawn().is2D && !drawn().stage.frame) || now !== last) {
+    if (waiting || $('status').matches('.fading') || drawn().moving || (drawn().is2D && !drawn().stage.frame) || now !== last) {
       since = performance.now()
     }
     last = now
@@ -336,6 +336,174 @@ const TESTS = {
     control('Opacity', 'cut').parentElement.querySelector('input[type="checkbox"]').click()
     await settle()
     same([state().diagram.opacity, text()], [null, '0.3'], 'value that is up to the drawing')
+  },
+
+  async 'preview colors'() {
+    const green = 'color(display-p3 0 1 0)'
+    await show({layers: [{type: 'colors', colors: ['red', green]}, {type: 'slice', through: 'blue'}]})
+    const shown = box => [...box.parentElement.querySelectorAll('i')].map(i => i.style.getPropertyValue('--shown'))
+    const colors = control('Colors')
+    const type = (box, text) => {
+      box.value = text
+      box.dispatchEvent(new Event('input', {bubbles: true}))
+    }
+    await until(() => shown(colors).length === 2, 'both colors are there')
+    same(shown(colors)[0], 'color(srgb 1.00000 0.00000 0.00000)', 'red')
+    const {title} = colors.parentElement.querySelectorAll('i')[1]
+    check(title.includes('Outside srgb'), 'It should say that it is mapped')
+    const before = shown(colors)[1]
+    set(control('Fit'), 'clip')
+    await settle()
+    await until(() => shown(control('Colors'))[1] !== before, 'it is mapped with something else')
+
+    // While typing, without using it yet
+    const background = control('Background')
+    same(shown(background), [], 'preview of nothing')
+    type(background, '#0000ff80')
+    await until(() => shown(background).length, 'it is there while typing')
+    check(shown(background)[0].includes('/ 0.50196'), shown(background)[0])
+    same(state().background, '', 'background')
+    type(background, '#0000ff80 no')
+    await until(() => !shown(background).length, 'there is nothing for what is not a color')
+    type(background, '')
+
+    // Where one is missing, the others stay where they are
+    const list = control('Colors')
+    type(list, 'red; nope; blue')
+    await until(() => list.parentElement.querySelectorAll('i').length === 3, 'there is a place for all of them')
+    same(list.parentElement.querySelector('.unknown').title, 'nope is not a recognized color', 'title')
+    type(list, `red; ${green}`)
+
+    // Moving a slice lets go of its color
+    const through = control('Through', 'layers')
+    await until(() => shown(through).length, 'the slice has a color')
+    set(document.querySelector('#layers .position input[type="range"]'), 0.5)
+    await until(() => !shown(through).length, 'the slice has none')
+    await settle()
+  },
+
+  async 'pick a color'() {
+    const element = $('picker')
+    const say = () => element.querySelector('p').textContent
+    const ranges = () => [...element.querySelectorAll('input[type="range"]')]
+    const values = () => [...element.querySelectorAll('input[type="number"]')].map(n => n.value)
+    const pick = (i, value, name = 'change') => {
+      ranges()[i].value = value
+      ranges()[i].dispatchEvent(new Event('input', {bubbles: true}))
+      if (name === 'change') {
+        ranges()[i].dispatchEvent(new Event('change', {bubbles: true}))
+      }
+    }
+    const open = async (box, text) => {
+      box.click()
+      await until(() => !element.hidden && element.querySelector('output').textContent === text, `it shows ${text}`)
+    }
+    const colors = () => control('Colors', 'layers')
+
+    // Only one in a list, going by where it was clicked, and leaving the others as they are
+    await show({layers: [{type: 'colors', colors: ['red', 'oklch(0.7 0.5 400)', 'blue']}]})
+    colors().setSelectionRange(8, 8)
+    await open(colors(), 'oklch(0.7 0.5 400)')
+    same(element.querySelector('select').value, 'oklch', 'space')
+    // It is out of range, which is only so for the sliders
+    same(values(), ['0.7', '0.5', '400', '1'], 'values')
+    same(ranges().map(r => Number(r.value)), [0.7, 0.4, 40, 1], 'sliders')
+    check(say().includes('Outside srgb'), say())
+    await until(() => colors().parentElement.querySelector('.picked'), 'it is marked')
+    same([...colors().parentElement.querySelectorAll('i')].map(i => i.matches('.picked')), [false, true, false], 'marks')
+    // Once one of them is used, it is in range
+    pick(0, 0.6)
+    await until(() => state().layers[0].colors[1] === 'oklch(0.6 0.4 40)', 'it is used')
+    same([state().layers[0].colors[0], state().layers[0].colors[2]], ['red', 'blue'], 'others')
+    await settle()
+    same(drawn().scene.layers[0].colors[1], 'oklch(0.6 0.4 40)', 'color that is drawn')
+
+    // Another space is still the same color, until something is changed
+    const select = element.querySelector('select')
+    select.value = 'hct'
+    select.dispatchEvent(new Event('change', {bubbles: true}))
+    await until(() => element.querySelector('.rows').dataset.space === 'hct', 'there are other channels')
+    same([...element.querySelectorAll('.rows span')].map(s => s.textContent), ['h', 'c', 't', 'alpha'], 'channels')
+    same(state().layers[0].colors[1], 'oklch(0.6 0.4 40)', 'color')
+    pick(3, 0.5)
+    await until(() => /^color\(--hct .* \/ 0.5\)$/.test(state().layers[0].colors[1]), 'it is in that space')
+    // Any number can be typed
+    const number = element.querySelectorAll('input[type="number"]')[1]
+    set(number, 200)
+    await until(() => state().layers[0].colors[1].includes(' 200 '), 'it is out of range')
+
+    // It follows what is typed
+    const box = colors()
+    box.value = 'red; lime'
+    box.setSelectionRange(9, 9)
+    box.dispatchEvent(new Event('input', {bubbles: true}))
+    await until(() => element.querySelector('output').textContent === 'lime', 'it shows what is typed')
+    box.value = 'red; lim'
+    box.setSelectionRange(8, 8)
+    box.dispatchEvent(new Event('input', {bubbles: true}))
+    await until(() => say().includes('not a recognized color'), 'it says so')
+    set(box, 'red; lime')
+    await settle()
+
+    // Nothing is changed by only looking at it
+    const before = state()
+    const edge = control('Edge', 'layers')
+    edge.click()
+    await until(() => say().includes('Nothing is set'), 'it says that there is nothing')
+    same(state(), before, 'scene')
+    window.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true, cancelable: true}))
+    check(element.hidden, 'It should be closed')
+    edge.click()
+    point('pointerdown', 0, 0)
+    point('pointerup', 0, 0)
+    check(element.hidden, 'It should be closed after using something else')
+  },
+
+  async 'pick where controls are made again'() {
+    const element = $('picker')
+    const ranges = () => [...element.querySelectorAll('input[type="range"]')]
+    const move = (i, value) => {
+      ranges()[i].value = value
+      ranges()[i].dispatchEvent(new Event('input', {bubbles: true}))
+    }
+    const shown = text => until(
+      () => !element.hidden && element.querySelector('output').textContent === text, `it shows ${text}`
+    )
+    // Every color of a mix has a weight, and a cut is made again with everything that is drawn
+    await show({
+      space: 'oklab',
+      cut: {channel: 'l', through: 'oklab(0.5 0 0)'},
+      layers: [{type: 'gamut'}, {type: 'mix', colors: ['oklch(0.5 0.1 0)', 'blue']}]
+    })
+    for (const [name, get, text] of [
+      ['Colors', () => state().layers[1].colors[0], 'oklch(0.5 0.1 0)'],
+      ['Through', () => state().cut.through, 'oklab(0.5 0 0)']
+    ]) {
+      const box = control(name)
+      if (box.dataset.several) {
+        box.setSelectionRange(0, 0)
+      }
+      box.click()
+      await shown(text)
+      for (const value of [0.55, 0.6, 0.65, 0.7]) {
+        move(0, value)
+        await frames()
+      }
+      ranges()[0].dispatchEvent(new Event('change', {bubbles: true}))
+      await until(() => get().includes('(0.7 '), `${name} is changed`)
+      await settle()
+      check(!element.hidden, 'It should still be open')
+      check(control(name).value.includes('(0.7 '), control(name).value)
+      // It still is about the same color
+      move(0, 0.4)
+      ranges()[0].dispatchEvent(new Event('change', {bubbles: true}))
+      await until(() => get().includes('(0.4 '), `${name} is changed again`)
+      await settle()
+    }
+    near(drawn().scene.cut.at, 0.4, 'cut', 1e-3)
+    $('undo').click()
+    await settle()
+    check(!state().cut.through.includes('(0.4 '), 'It should be undone')
   },
 
   async 'how opaque a layer is'() {
@@ -738,6 +906,48 @@ const TESTS = {
     }
   },
 
+  async 'messages fade away'() {
+    await show({})
+    const seen = []
+    const watch = new MutationObserver(() => {
+      const {textContent: text, className} = $('status')
+      const now = `${text ? text.slice(0, 7) : 'nothing'} ${className}`.trim()
+      if (seen.at(-1) !== now) {
+        seen.push(now)
+      }
+    })
+    watch.observe($('status'), {attributes: true, childList: true})
+    // Something that takes long enough to say so
+    const {fetch} = window
+    window.fetch = async (...args) => {
+      await wait(400)
+      return fetch(...args)
+    }
+    try {
+      set(control('Space'), 'oklch')
+      await until(() => $('status').textContent === 'Working…', 'it is working')
+      await until(() => $('status').matches('.fading'), 'it fades away')
+    } finally {
+      window.fetch = fetch
+    }
+    await until(() => !$('status').textContent, 'it is gone')
+    // So does what was wrong, once it isn't anymore
+    const box = control('Background')
+    set(box, 'nope')
+    await until(() => $('status').textContent.includes('not a recognized color'), 'it is refused')
+    check(!$('status').matches('.fading'), 'It should stay')
+    set(box, '')
+    await until(() => $('status').matches('.fading'), 'it fades away')
+    // Whatever comes next doesn't wait for that
+    set(box, 'nope')
+    await until(() => $('status').textContent && !$('status').matches('.fading'), 'it is back')
+    set(box, '')
+    await until(() => !$('status').textContent, 'it is gone')
+    watch.disconnect()
+    check(seen.includes('Working brief fading'), seen.join(', '))
+    await settle()
+  },
+
   async 'say what is wrong'() {
     await show({})
     const {title} = state()
@@ -1007,6 +1217,19 @@ const TESTS = {
     check(!key('z'), 'It should be up to the browser')
     section.open = open
     document.activeElement.blur()
+
+    // What was just picked is saved as well, even if it is not there yet
+    control('Background').click()
+    await until(() => $('picker').querySelector('p').textContent.includes('Nothing is set'), 'it is open')
+    const [range] = $('picker').querySelectorAll('input[type="range"]')
+    range.value = 0.3
+    range.dispatchEvent(new Event('input', {bubbles: true}))
+    range.dispatchEvent(new Event('change', {bubbles: true}))
+    key('s')
+    await until(() => shown() === 'keys' && $('status').textContent.startsWith('Saved'), 'it is saved')
+    await quiet()
+    check(state().background, 'There should be a background')
+    same(shown(), 'keys', 'name, as nothing was left out')
   },
 
   async 'reset the range in 2D'() {

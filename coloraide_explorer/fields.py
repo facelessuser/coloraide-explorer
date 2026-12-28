@@ -20,7 +20,7 @@ SCENE: dict[str, Any] = {
     'view': ('choice', '3d', 'views'),
     'space': ('choice', 'oklch', 'spaces'),
     'theme': ('choice', 'dark', 'themes'),
-    'background': ('text', ''),
+    'background': ('color', ''),
     'display': ('choice', 'srgb', 'displays'),
     'fit': ('choice', 'raytrace', 'methods'),
     'fit-options': ('options', {}),
@@ -36,8 +36,8 @@ SCENE: dict[str, Any] = {
     'size': ('size', [800, 800]),
     'scale': ('number', 1),
 }
-CAMERA = {'azimuth': ('number', 35), 'elevation': ('number', 25), 'distance': ('number', 5.6), 'focus': ('text', '')}
-CUT = {'channel': ('text', ''), 'at': ('number?', None), 'through': ('text', ''), 'flip': ('bool', False)}
+CAMERA = {'azimuth': ('number', 35), 'elevation': ('number', 25), 'distance': ('number', 5.6), 'focus': ('color', '')}
+CUT = {'channel': ('text', ''), 'at': ('number?', None), 'through': ('color', ''), 'flip': ('bool', False)}
 # How the cut is laid out when it is all there is to see
 PLANE = {
     'polar': ('bool', True),
@@ -247,6 +247,8 @@ def is_number(value):
 
 KINDS = {
     'text': (lambda v: isinstance(v, str), 'text'),
+    # Whether it is one that is known is only checked where it is used, as it can also be empty
+    'color': (lambda v: isinstance(v, str), 'a color'),
     # What things are drawn in, which isn't what is being looked at, and may have to differ to stand out
     'shade': (
         lambda v: isinstance(v, str) or (

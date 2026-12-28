@@ -1,6 +1,7 @@
 // The window: controls that edit a scene, or, when asked to render, a page that nobody sees and that draws what it is given
 
 import {css} from '/common.js'
+import {Picker} from '/picker.js'
 import {Renderer} from '/renderer.js'
 import {faced} from '/spatial.js'
 
@@ -23,6 +24,7 @@ async function ask(path, body) {
 
 let info = null
 let renderer = null
+let picker = null
 
 // ---- Getting what is needed to draw ----
 
@@ -178,29 +180,43 @@ let dirty = false
 let busy = false
 let behind = false
 
-// How long to show that something was done, and how long that takes to fade away, which is also in the style sheet
+// How long to show that something was done, and how long messages take to fade away, which is also in the style sheet
 const NOTICE = 3000
 const FADE = 400
+// This would otherwise look like it takes longer than it does
+const BRIEF = 200
+const WORKING = 'Working…'
 
 // What there is to say about the drawing, which is there for as long as it is true
 let remark = ''
 let noticed = 0
 
 function status(text) {
-  // This stays until there is something else to say
+  // This stays until there is something else to say, which is there right away. If there is nothing, it fades away.
+  const box = $('status')
+  if (!text && (!box.textContent || box.matches('.fading'))) {
+    return
+  }
   clearTimeout(noticed)
-  $('status').classList.remove('fading')
-  $('status').textContent = text
+  box.classList.toggle('fading', !text)
+  if (text) {
+    box.classList.toggle('brief', text === WORKING)
+    box.textContent = text
+    return
+  }
+  noticed = setTimeout(() => {
+    box.textContent = ''
+    box.classList.remove('fading')
+    // Something that is still true may have been covered by it
+    status(remark)
+  }, box.matches('.brief') ? BRIEF : FADE)
 }
 
 function notice(text) {
   // Say that something was done, which nobody needs to know for long
   status(text || remark)
   if (text) {
-    noticed = setTimeout(() => {
-      $('status').classList.add('fading')
-      noticed = setTimeout(() => status(remark), FADE)
-    }, NOTICE)
+    noticed = setTimeout(() => status(''), NOTICE)
   }
 }
 
@@ -584,6 +600,7 @@ let remembering = null
 function remember() {
   flag(essence(state) !== original)
   record()
+  preview()
   // Survive a reload
   clearTimeout(remembering)
   remembering = setTimeout(() => {
@@ -607,6 +624,7 @@ const split = text => text.split(';').map(v => v.trim())
   .filter(Boolean)
 const parsed = {
   text: [v => v, v => v],
+  color: [v => v, v => v],
   easing: [v => v, v => v.trim()],
   colors: [v => v.join('; '), split],
   range: [v => v ? v.join('; ') : '', text => {
@@ -675,6 +693,9 @@ function weigh(colors, weights, apply) {
   }))
 }
 
+// Whether a color is changed by something that is still being dragged
+const midway = e => Boolean(e?.detail?.dragging)
+
 function shade(value, hint, apply) {
   // A color for both themes, or one for each
 
@@ -689,9 +710,9 @@ function shade(value, hint, apply) {
   const [first, second] = boxes
   const names = ['Dark', 'Light'].map(textContent => element('span', {textContent}))
   const toggle = element('input', {type: 'checkbox', checked: each})
-  const rows = boxes.map((box, i) => element('label', {}, names[i], box))
+  const rows = boxes.map((box, i) => element('label', {}, names[i], tint(box)))
   const arrange = () => { names[0].hidden = rows[1].hidden = !toggle.checked }
-  const change = () => apply(toggle.checked ? {dark: first.value, light: second.value} : first.value)
+  const change = e => apply(toggle.checked ? {dark: first.value, light: second.value} : first.value, midway(e))
   toggle.onchange = () => {
     // Nothing should look different until one of them is changed
     if (toggle.checked) {
@@ -705,6 +726,84 @@ function shade(value, hint, apply) {
   boxes.forEach(box => { box.onchange = change })
   arrange()
   return element('div', {className: 'shade'}, ...rows, element('label', {}, toggle, 'Per theme'))
+}
+
+// What colors look like, by how they were typed, and what they were brought into the display with
+const previews = new Map()
+let previewed = ''
+let previewing = false
+
+function preview() {
+  // Show colors next to where they are typed. This is asked for whenever one could have changed, so do it all at once.
+  if (!previewing) {
+    previewing = true
+    queueMicrotask(() => {
+      previewing = false
+      picker.follow()
+      // Nothing depends on it, and if there is something wrong with the scene, it already says so
+      showPreviews().catch(() => {})
+    })
+  }
+}
+
+async function showPreviews() {
+  const {display, fit, 'fit-options': options} = state
+  const looks = JSON.stringify([display, fit, options])
+  if (looks !== previewed || previews.size > 1000) {
+    previewed = looks
+    previews.clear()
+  }
+  const boxes = [...$('panel').querySelectorAll('.tint input')]
+  const typed = box => box.dataset.several ? split(box.value) : [box.value.trim()].filter(Boolean)
+  const fill = () => {
+    for (const box of boxes) {
+      const texts = typed(box)
+      // Until all of them are known, what is there is as good as nothing
+      if (texts.every(t => previews.has(t))) {
+        box.nextElementSibling.replaceChildren(...texts.map((t, i) => sample(t, box, i)).filter(Boolean))
+      }
+    }
+  }
+  fill()
+  const missing = [...new Set(boxes.flatMap(typed))].filter(t => !previews.has(t))
+  if (missing.length) {
+    const found = await ask('/preview', {colors: missing, scene: {display, fit, 'fit-options': options}})
+    if (looks === previewed) {
+      missing.forEach((text, i) => previews.set(text, found[i]))
+      fill()
+    }
+  }
+}
+
+function sample(text, box, i) {
+  // Show a color, or if it isn't one, only that there is one missing between the others
+  const found = previews.get(text)
+  if (!found) {
+    if (!box.dataset.several) {
+      return null
+    }
+    const unknown = element('i', {className: 'unknown', title: `${text} is not a recognized color`})
+    unknown.onclick = () => picker.pick(box, i)
+    return unknown
+  }
+  const {rgb, alpha, outside} = found
+  const about = `Outside ${state.display}, so this is what it is mapped to with ${state.fit}`
+  const e = element('i', {title: outside ? `${text}\n${about}` : text})
+  e.style.setProperty('--shown', css(rgb, state.display, alpha))
+  e.onclick = () => picker.pick(box, i)
+  e.classList.toggle('picked', Boolean(box.dataset.several) && picker.picks(box, i))
+  return e
+}
+
+function tint(box, several = false) {
+  // Add a preview to where a color is typed, or several of them
+  if (several) {
+    box.dataset.several = 'yes'
+  }
+  box.addEventListener('input', preview)
+  picker.attach(box)
+  preview()
+  return element('div', {className: several ? 'tint several' : 'tint'}, box, element('div', {className: 'swatches'}))
 }
 
 // What to call a cut along a channel
@@ -833,12 +932,15 @@ function widget(name, {kind, choices}, target, apply) {
   }
   const hint = target.type === 'interpolate' && name === 'range' ? '-0.5; 1.5' : hints[name]
   box.placeholder = hint || {colors: 'red; blue', options: '{"name": value}', numbers: 'none'}[kind] || ''
-  box.onchange = () => {
+  box.onchange = event => {
     try {
-      apply(read(box.value))
+      apply(read(box.value), midway(event))
     } catch (e) {
       status(kind === 'options' ? `That is not valid JSON: ${box.value}` : e.message)
     }
+  }
+  if (kind === 'color' || kind === 'colors') {
+    return tint(box, kind === 'colors')
   }
   return box
 }
@@ -896,7 +998,8 @@ let sliders = []
 function tie(layer, names, made) {
   // A slice is either at a position or goes through a color, so changing one lets go of the other
 
-  const [at, through] = ['at', 'through'].map(name => made[names.indexOf(name) * 2 + 1])
+  const [at, color] = ['at', 'through'].map(name => made[names.indexOf(name) * 2 + 1])
+  const through = color.querySelector('input')
   const range = element('input', {type: 'range', ariaLabel: 'Position of the slice'})
   const turns = () => info.spaces[state.space].cuts[layer.channel] < 0
   const follow = () => {
@@ -1289,6 +1392,7 @@ function buildCut() {
     const value = at === null ? hue ? 0 : (lo + hi) / 2 : at
     const range = element('input', {type: 'range', min: lo, max: hi, step, value, ariaLabel: 'Position of the cut'})
     const number = element('input', {type: 'number', step: 'any', value: Number(value.toPrecision(4)), id: 'cut-at'})
+    let through = null
     const pin = () => {
       // What followed a color stays where that color was
       const {layout} = renderer
@@ -1336,14 +1440,15 @@ function buildCut() {
       faceCut()
     }
     range.className = 'wide'
-    const [label, through] = controls(cut, info.cut, ['through'], () => {
+    const [label, color] = controls(cut, info.cut, ['through'], (_, dragging) => {
       cut.at = null
-      refresh().then(() => {
+      refresh({dragging}).then(() => {
         buildCut()
         faceCut()
       })
     })
-    parts.push(element('label', {htmlFor: 'cut-at', textContent: 'At'}), number, range, label, through)
+    through = color.querySelector('input')
+    parts.push(element('label', {htmlFor: 'cut-at', textContent: 'At'}), number, range, label, color)
     if (free.length) {
       parts.push(...holdAnother(free, limits, () => {
         // It no longer follows a color either
@@ -1379,9 +1484,9 @@ function buildDrawing() {
   const camera = info.camera
   const flat = state.view !== '3d'
   $('drawing').replaceChildren(
-    ...flat ? [] : controls(state.camera, camera, Object.keys(camera), name => {
+    ...flat ? [] : controls(state.camera, camera, Object.keys(camera), (name, dragging) => {
       if (name === 'focus') {
-        refresh()
+        refresh({dragging})
         return
       }
       state.camera.distance = clamp(state.camera.distance, 0.3, 16)
@@ -1403,7 +1508,7 @@ function buildDrawing() {
         'size',
         'scale'
       ],
-      name => {
+      (name, dragging) => {
         if (name === 'fit') {
           // Every method has its own
           state['fit-options'] = {}
@@ -1411,7 +1516,7 @@ function buildDrawing() {
           buildDrawing()
           $('drawing').children[place]?.focus()
         }
-        refresh()
+        refresh({dragging})
       },
       {xray: 'X-ray', 'fit-options': 'Fit options'}
     )
@@ -1550,7 +1655,7 @@ async function refresh({animate = true, dragging = false} = {}) {
   const id = ++latest
   busy = true
   // Don't flicker if it won't take long
-  const slow = setTimeout(() => status('Working…'), 250)
+  const slow = setTimeout(() => status(WORKING), 250)
   const keys = state.layers.map(identify)
   // There is nothing in between two slices
   const still = state.view !== '3d' || renderer.is2D
@@ -1915,6 +2020,8 @@ function askForFile(question, suggestion) {
 }
 
 async function save(name, overwrite) {
+  // What was just picked may not be there yet
+  await picker.work
   const scene = structuredClone(state)
   let saved = await ask('/save', {scene, name, current, overwrite, create: false})
   if (saved.exists || saved.missing) {
@@ -2067,6 +2174,13 @@ async function choose(path) {
 }
 
 function setup() {
+  picker = new Picker({
+    channels: info.channels,
+    ask,
+    looks: () => ({display: state.display, fit: state.fit, 'fit-options': state['fit-options']}),
+    space: () => state.space,
+    marked: preview
+  })
   $('open').onchange = e => choose(e.target.value)
   search()
   act('reset', () => open(current))

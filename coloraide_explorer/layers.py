@@ -686,7 +686,7 @@ LAYERS.update({
             'gamut': ('choice', 'srgb', 'gamuts'),
             'channel': ('text', ''),
             'at': ('number?', None),
-            'through': ('text', ''),
+            'through': ('color', ''),
             'opacity': ('unit', 1),
             'color': ('shade', ''),
             'within': ('choice', '', 'limits'),
@@ -748,7 +748,7 @@ LAYERS.update({
     'harmony': Layer(
         plot_harmony, SOLID,
         {
-            'color': ('text', 'orange'),
+            'color': ('color', 'orange'),
             'name': ('choice', 'triad', 'harmonies'),
             'space': ('choice', 'oklch', 'solid-spaces'),
             'within': ('choice', '', 'limits'),
@@ -785,7 +785,7 @@ LAYERS.update({
     'gamut-sweep': Layer(
         plot_gamut_sweep, ['mapping'],
         {
-            'color': ('text', 'oklch(70% 0.25 0)'),
+            'color': ('color', 'oklch(70% 0.25 0)'),
             'space': ('choice', 'oklch', 'any-space'),
             'channel': ('text', 'h'),
             'range': ('range', None),

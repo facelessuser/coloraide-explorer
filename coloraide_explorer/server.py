@@ -27,6 +27,7 @@ PAGE = {
     '/flat.js': ('flat.js', 'text/javascript'),
     '/spatial.js': ('spatial.js', 'text/javascript'),
     '/geometry.js': ('geometry.js', 'text/javascript'),
+    '/picker.js': ('picker.js', 'text/javascript'),
     '/common.js': ('common.js', 'text/javascript'),
 }
 # Large enough for an image of any size that is likely to be asked for
@@ -341,6 +342,10 @@ class Handler(BaseHTTPRequestHandler):
                 })
             else:
                 self.respond({'text': geometry.probe(data['space'], data['point'], data.get('layout'))})
+        elif path == '/preview':
+            self.respond(scenes.preview(data['colors'], data['scene']))
+        elif path == '/pick':
+            self.respond(scenes.pick(data))
         elif path == '/open':
             self.respond(server.files.open(data['name'], data['current']))
         elif path == '/describe':
