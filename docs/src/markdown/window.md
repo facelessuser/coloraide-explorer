@@ -26,8 +26,8 @@ Scenes work like files in an editor. Whatever is opened, from the command line o
 writes to. "Save scene as…" creates another file, and from then on, that is the one being worked on. A new scene has no file
 until it is saved. A dot in front of the name means that there are changes that are not saved.
 
-"Reset" goes back to how the scene was saved, including where it is seen from, and a new scene starts over. It asks first if
-anything else than where it is seen from was changed.
+"Reset", the round arrow next to the list, goes back to how the scene was saved, including where it is seen from, and a
+new scene starts over. It asks first if anything else than where it is seen from was changed.
 
 The list has every scene in the folder `scenes` of where the command is run from. Use `--scenes` for another folder:
 
@@ -46,9 +46,9 @@ is back after returning to the search.
 
 ## Undo
 
-"Undo" takes back the last change, and "Redo" brings it back. Moving a slider is a single change, no matter how far it goes.
-Rotating, moving, and zooming are not changes, so the scene stays where it is seen from, unless a change was about that, such
-as cutting a solid open somewhere else.
+The arrows above the list are "Undo", which takes back the last change, and "Redo", which brings it back. Moving a
+slider is a single change, no matter how far it goes. Rotating, moving, and zooming are not changes, so the scene stays
+where it is seen from, unless a change was about that, such as cutting a solid open somewhere else.
 
 "Reset" and "Apply JSON" can be undone as well. Opening another scene, or reloading the page, starts over.
 

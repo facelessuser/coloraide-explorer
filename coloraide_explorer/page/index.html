@@ -22,13 +22,19 @@
       <div class="beside">
         <label for="open">Open</label>
         <div id="steps">
-          <button type="button" id="undo" disabled>Undo</button>
-          <button type="button" id="redo" disabled>Redo</button>
+          <button type="button" id="undo" class="icon" aria-label="Undo" disabled>
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 3l-3 3 3 3M2.5 6h7a3.75 3.75 0 0 1 0 7.5H6"/></svg>
+          </button>
+          <button type="button" id="redo" class="icon" aria-label="Redo" disabled>
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10.5 3l3 3-3 3M13.5 6h-7a3.75 3.75 0 0 0 0 7.5H10"/></svg>
+          </button>
         </div>
       </div>
       <div class="beside">
         <select id="open"></select>
-        <button type="button" id="reset" title="Go back to how the scene was saved">Reset</button>
+        <button type="button" id="reset" class="icon" title="Reset to how the scene was saved" aria-label="Reset">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3v3.5h3.5M3.3 6.5a5 5 0 1 1-.25 2.5"/></svg>
+        </button>
       </div>
       <div id="finder">
         <input type="search" id="search" placeholder="Search" aria-label="Search scenes" autocomplete="off" spellcheck="false">

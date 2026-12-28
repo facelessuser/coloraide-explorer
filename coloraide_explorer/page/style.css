@@ -182,13 +182,7 @@ details:not([open]):has(.error) > summary::after {
 
 #steps {
   display: flex;
-  gap: 4px;
-}
-
-#steps button {
-  min-height: 26px;
-  padding: 2px 8px;
-  font-size: 12px;
+  gap: 2px;
 }
 
 .fields {
@@ -318,7 +312,7 @@ button:disabled {
   display: none;
 }
 
-#layers .icon {
+#panel .icon {
   flex: none;
   width: 30px;
   padding: 0;
@@ -327,7 +321,7 @@ button:disabled {
   border-color: transparent;
 }
 
-#layers .icon:hover {
+#panel .icon:enabled:hover {
   color: var(--text);
   background: var(--bg);
   border-color: var(--line);
