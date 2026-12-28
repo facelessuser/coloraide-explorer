@@ -1,0 +1,534 @@
+// Use the window like someone would, by working its controls. `test_window.py` adds this to the page.
+
+import {Renderer} from '/renderer.js'
+
+const $ = id => document.getElementById(id)
+// The window waits for things to calm down before it does some of what it does. That takes up most of the time here.
+const {setTimeout: later} = window
+window.setTimeout = (action, ms = 0) => later(action, ms > 100 ? ms / 5 : ms)
+const wait = ms => new Promise(done => { later(done, ms) })
+
+// How many answers it is waiting for
+let waiting = 0
+const {fetch: request} = window
+window.fetch = async (...args) => {
+  waiting++
+  try {
+    const response = await request(...args)
+    // An answer only counts as such once all of it is there
+    const body = await response.arrayBuffer()
+    return new Response(body, response)
+  } finally {
+    // Whoever asked gets to use it first
+    later(() => { waiting-- }, 0)
+  }
+}
+const post = (path, body) => fetch(path, {
+  method: 'POST',
+  headers: {'X-Explorer': '1'},
+  body: JSON.stringify(body)
+})
+
+// The window keeps what it draws with to itself
+const found = []
+const drawn = () => found[0]
+const {draw} = Renderer.prototype
+Renderer.prototype.draw = function(...args) {
+  found[0] = this
+  return draw.apply(this, args)
+}
+
+const problems = []
+window.addEventListener('error', e => problems.push(e.message))
+window.addEventListener('unhandledrejection', e => problems.push(String(e.reason)))
+
+function check(value, text) {
+  if (!value) {
+    throw new Error(text)
+  }
+}
+
+function same(value, expected, text) {
+  const [a, b] = [value, expected].map(v => JSON.stringify(v))
+  check(a === b, `${text}: ${a} should be ${b}`)
+}
+
+const near = (a, b, text, off = 1e-6) => check(Math.abs(a - b) <= off, `${text}: ${a} should be ${b}`)
+
+async function until(test, text) {
+  const end = performance.now() + 30000
+  while (performance.now() < end) {
+    if (test()) {
+      return
+    }
+    await wait(20)
+  }
+  throw new Error(`Waited too long until ${text}. ${$('status').textContent}`)
+}
+
+// The scene, as everyone gets to see it
+const state = () => JSON.parse($('json').value)
+
+let count = 0
+
+async function show(scene) {
+  // Start over with another scene
+  const title = `test ${++count}`
+  $('json').value = JSON.stringify({detail: 'draft', layers: [{type: 'gamut'}], ...scene, title})
+  $('apply').click()
+  await until(() => drawn()?.scene.title === title && state().title === title, 'the scene is shown')
+  await settle()
+}
+
+async function settle() {
+  // Wait for everything that was asked for, and for a while in which nothing else is
+  let since = performance.now()
+  let last = null
+  await until(() => {
+    const now = JSON.stringify([drawn().scene, $('json').value, $('status').textContent])
+    if (waiting || drawn().moving || (drawn().is2D && !drawn().flat.frame) || now !== last) {
+      since = performance.now()
+    }
+    last = now
+    return performance.now() - since > 90
+  }, 'nothing changes')
+  // Including what is only drawn with the next frame
+  await new Promise(done => { requestAnimationFrame(() => requestAnimationFrame(done)) })
+  same($('status').textContent, '', 'status')
+}
+
+function control(name, within = 'panel') {
+  const label = [...$(within).querySelectorAll('label')].find(l => l.htmlFor && l.textContent === name)
+  check(label, `There is no ${name}`)
+  return $(label.htmlFor)
+}
+
+const has = (name, within = 'panel') => [...$(within).querySelectorAll('label')].some(l => l.textContent === name)
+
+function set(box, value) {
+  // Change a control, telling about it like a browser does
+  if (box.type === 'checkbox') {
+    if (box.checked !== value) {
+      box.click()
+    }
+    return
+  }
+  box.value = value
+  same(box.value, String(value), 'control')
+  box.dispatchEvent(new Event('input', {bubbles: true}))
+  box.dispatchEvent(new Event('change', {bubbles: true}))
+}
+
+function point(type, x, y) {
+  const canvas = $('scene')
+  const {left, top, width, height} = canvas.getBoundingClientRect()
+  canvas.dispatchEvent(new PointerEvent(type, {
+    clientX: left + width / 2 + x,
+    clientY: top + height / 2 + y,
+    pointerId: 1,
+    bubbles: true
+  }))
+}
+
+function drag(dx, dy) {
+  point('pointerdown', 0, 0)
+  point('pointermove', dx / 2, dy / 2)
+  point('pointermove', dx, dy)
+  point('pointerup', dx, dy)
+}
+
+function scroll(deltaY) {
+  const {left, top, width, height} = $('scene').getBoundingClientRect()
+  $('scene').dispatchEvent(new WheelEvent('wheel', {
+    deltaY,
+    clientX: left + width / 2,
+    clientY: top + height / 2,
+    cancelable: true
+  }))
+}
+
+const press = key => $('scene').dispatchEvent(new KeyboardEvent('keydown', {key, cancelable: true}))
+
+const errors = () => [...document.querySelectorAll('#layers .error')].map(e => e.textContent)
+
+const VIEWS = ['3d', '2d', 'cie', 'channels', 'reflectance', 'easing', 'mapping']
+
+const TESTS = {
+  async 'rotate and zoom in 3D'() {
+    await show({camera: {azimuth: 30, elevation: 20, distance: 5}})
+    drag(20, 40)
+    scroll(200)
+    press('ArrowRight')
+    press('ArrowUp')
+    press('+')
+    await settle()
+    const {camera} = state()
+    near(camera.azimuth, 16, 'azimuth')
+    near(camera.elevation, 43, 'elevation')
+    near(camera.distance, 5 * Math.exp(0.3) / 1.1, 'distance', 0.02)
+    same(drawn().scene.camera, camera, 'camera that is drawn')
+    same(Number(control('Azimuth').value), camera.azimuth, 'number in the panel')
+  },
+
+  async 'a wheel stays round'() {
+    await show({view: '2d', space: 'oklch', cut: {channel: 'l', at: 0.7}})
+    check(drawn().flat.frame.whole, 'It should start out round')
+    const {reach} = drawn().flat.frame
+    drag(60, 30)
+    await settle()
+    check(drawn().flat.frame.whole, 'It should still be round after dragging')
+    same(state().plane.x, null, 'range after dragging')
+    scroll(-300)
+    await settle()
+    const {frame} = drawn().flat
+    check(frame.whole && frame.reach < reach, 'It should be round after zooming in')
+    const {x, y} = state().plane
+    same(x, y, 'ranges')
+    same(-x[0], x[1], 'both ends')
+    $('scene').dispatchEvent(new MouseEvent('dblclick'))
+    await settle()
+    near(drawn().flat.frame.reach, reach, 'reach after a double click')
+  },
+
+  async 'move and zoom in 2D'() {
+    await show({view: '2d', space: 'oklab', cut: {channel: 'l', at: 0.7}})
+    const {x, y, w} = drawn().flat.frame
+    drag(50, 0)
+    await settle()
+    const moved = state().plane
+    check(moved.x[0] < x[0] && moved.x[1] < x[1], 'Dragging to the right should show what is to the left')
+    near(moved.x[1] - moved.x[0], x[1] - x[0], 'width', 1e-3)
+    near(moved.y[0], y[0], 'bottom', 1e-3)
+    check(w > 0, 'There should be a plot')
+    same(drawn().scene.plane, moved, 'plane that is drawn')
+    scroll(-300)
+    await settle()
+    const zoomed = state().plane.x
+    check(zoomed[1] - zoomed[0] < (x[1] - x[0]) * 0.7, 'Scrolling should zoom in')
+    $('scene').dispatchEvent(new MouseEvent('dblclick'))
+    await settle()
+    same(state().plane.x, null, 'range after a double click')
+  },
+
+  async 'move and zoom in a chart'() {
+    await show({view: 'easing', layers: [{type: 'easing'}]})
+    // Nothing happens while there is something new to draw
+    drawn().flat.reset()
+    drag(50, 0)
+    scroll(100)
+    press('+')
+    press('ArrowLeft')
+    same(problems, [], 'problems')
+    set(control('Theme'), 'light')
+    await settle()
+    same(state().plane.x, null, 'range')
+    const {x} = drawn().flat.frame
+    press('+')
+    await settle()
+    const range = state().plane.x
+    near(range[1] - range[0], (x[1] - x[0]) / 1.1, 'width', 1e-3)
+    press('ArrowLeft')
+    await settle()
+    check(state().plane.x[0] < range[0], 'It should show what is to the left')
+    same(drawn().scene.plane, state().plane, 'range that is drawn')
+  },
+
+  async 'go through all views'() {
+    await show({space: 'oklch', layers: [{type: 'gamut'}, {type: 'interpolate'}]})
+    for (const view of [...VIEWS, '3d']) {
+      set(control('View'), view)
+      await until(() => drawn().scene.view === view, `${view} is shown`)
+      await settle()
+      same(state().view, view, 'view')
+      same(drawn().is2D, view !== '3d', `whether ${view} is flat`)
+      same(has('X-ray'), view === '3d', `whether ${view} has X-ray`)
+      same(has('Legend'), ['2d', 'cie'].includes(view), `whether ${view} has a legend`)
+    }
+    // There is always a cut in 2D, but what was whole still is
+    same(state().cut.channel, '', 'cut')
+  },
+
+  async 'add every layer to every view'() {
+    for (const view of VIEWS) {
+      await show({view, space: 'oklab', layers: []})
+      const names = [...$('add').options].map(o => o.value).filter(Boolean)
+      check(names.length, `There should be layers for ${view}`)
+      for (const name of names) {
+        set($('add'), name)
+      }
+      await until(() => drawn().scene.layers.length === names.length, `all layers of ${view} are shown`)
+      await settle()
+      same(errors(), [], `errors in ${view}`)
+      same(state().layers.map(l => l.type), names, 'layers')
+    }
+  },
+
+  async 'hide and remove layers'() {
+    await show({layers: [{type: 'gamut'}, {type: 'gamut', gamut: 'display-p3', style: 'wire'}, {type: 'colors'}]})
+    const boxes = () => [...document.querySelectorAll('#layers header input')]
+    boxes()[0].click()
+    await settle()
+    same(drawn().solids.map(s => s.layer.gamut), ['display-p3'], 'solids')
+    boxes()[0].click()
+    document.querySelectorAll('#layers header button')[1].click()
+    await settle()
+    same(drawn().solids.map(s => s.layer.gamut), ['srgb'], 'solids')
+    same(state().layers.map(l => l.type), ['gamut', 'colors'], 'layers')
+  },
+
+  async 'fields follow the style'() {
+    await show({})
+    check(!has('Face'), 'A solid always has a face')
+    set(control('Style'), 'wire')
+    await settle()
+    check(has('Face'), 'A wire can have a face')
+  },
+
+  async 'change how it is drawn'() {
+    await show({layers: [{type: 'gamut'}, {type: 'colors', labels: true}]})
+    for (const [name, field] of [['Shading', 'shading'], ['Walls', 'walls'], ['X-ray', 'xray'], ['Casing', 'casing']]) {
+      if (has(name, 'drawing')) {
+        const before = state()[field]
+        set(control(name, 'drawing'), !before)
+        await settle()
+        same([state()[field], drawn().scene[field]], [!before, !before], field)
+      }
+    }
+    set(control('Projection'), 'orthographic')
+    set(control('Theme'), 'light')
+    await settle()
+    same([drawn().scene.projection, drawn().scene.theme], ['orthographic', 'light'], 'drawn')
+    same(document.documentElement.style.colorScheme, 'light', 'theme of the window')
+  },
+
+  async 'cut it open'() {
+    await show({space: 'oklch'})
+    set(control('Where'), 'h')
+    await settle()
+    const range = document.querySelector('#cut input[type="range"]')
+    set(range, 90)
+    await settle()
+    near(state().cut.at, 90, 'cut', 1)
+    same(drawn().scene.cut, state().cut, 'cut that is drawn')
+    check(drawn().solids[0].capData?.length, 'It should be filled in')
+    set(control('Flip'), true)
+    await settle()
+    same([state().cut.flip, drawn().scene.cut.flip], [true, true], 'flip')
+    set(control('Through'), 'blue')
+    await settle()
+    same(state().cut.at, null, 'position of a cut that follows a color')
+    near(drawn().scene.cut.at, 264, 'hue of blue', 1)
+    set(control('At'), 40)
+    await settle()
+    same([state().cut.at, state().cut.through], [40, ''], 'cut that no longer follows it')
+  },
+
+  async 'go to another space'() {
+    await show({view: '2d', space: 'oklch', cut: {channel: 'h', at: 200}, plane: {x: [0, 0.1], y: [0, 1]}})
+    set(control('Space'), 'oklab')
+    await settle()
+    const {cut, plane} = state()
+    check(cut.channel !== '' && cut.at === null, 'There should be a slice of its own')
+    same([plane.x, plane.y], [null, null], 'ranges')
+    set(control('Space'), 'cmyk')
+    await settle()
+    same(Object.keys(state().plane.fixed).length, 1, 'channels that are held as well')
+    // There are too many channels for 3D
+    set(control('View'), '3d')
+    await until(() => drawn().scene.view === '3d', '3D is shown')
+    await settle()
+    check(state().space !== 'cmyk', 'It should be another space')
+    check(![...control('Space').options].some(o => o.value === 'cmyk'), 'It should not be offered')
+  },
+
+  async 'the last value of a slider counts'() {
+    await show({})
+    const range = control('Opacity')
+    // Faster than anything can be drawn
+    for (let i = 1; i <= 20; i++) {
+      range.value = 1 - i / 40
+      range.dispatchEvent(new Event('input'))
+    }
+    await settle()
+    same([state().layers[0].opacity, drawn().solids[0].layer.opacity], [0.5, 0.5], 'opacity')
+  },
+
+  async 'filter more than once'() {
+    await show({})
+    set(control('Filter'), 'sepia')
+    await settle()
+    same(state().filter.name, 'sepia', 'filter')
+    set(control('Then filter'), 'invert')
+    await settle()
+    same(state().filter.map(f => f.name), ['sepia', 'invert'], 'filters')
+    set(control('Filter'), '')
+    await settle()
+    same(state().filter.name, 'invert', 'what is left')
+  },
+
+  async 'a color for each theme'() {
+    await show({})
+    const box = document.querySelector('#layers .shade')
+    const [dark, light] = box.querySelectorAll('input[type="text"]')
+    set(dark, 'red')
+    await settle()
+    same(state().layers[0].color, 'red', 'color')
+    box.querySelector('input[type="checkbox"]').click()
+    set(light, 'blue')
+    await settle()
+    same(state().layers[0].color, {dark: 'red', light: 'blue'}, 'colors')
+    same(drawn().solids[0].tint.map(Math.round), [1, 0, 0], 'color that is drawn')
+  },
+
+  async 'describe what is under the pointer'() {
+    const probe = $('probe')
+    for (const scene of [{}, {view: '2d', space: 'oklab', cut: {channel: 'l', at: 0.6}}, {view: 'cie'}]) {
+      await show(scene)
+      point('pointermove', 0, 0)
+      await until(() => !probe.hidden && probe.textContent.trim(), 'the color is described')
+      point('pointerleave', 0, 0)
+      await until(() => probe.hidden, 'the description is gone')
+    }
+    await show({view: 'channels', layers: [{type: 'interpolate'}]})
+    point('pointermove', 0, 0)
+    await until(() => !probe.hidden && probe.querySelector('.value'), 'values are listed')
+    point('pointerleave', 0, 0)
+  },
+
+  async 'say what is wrong'() {
+    await show({})
+    const {title} = state()
+    $('json').value = '{"space": "nope"}'
+    $('apply').click()
+    await until(() => $('status').textContent.includes('does not exist'), 'it is refused')
+    $('json').value = '{'
+    $('apply').click()
+    await until(() => $('status').textContent.includes('JSON'), 'it is refused')
+    same(drawn().scene.title, title, 'title')
+    set(control('Color'), 'no color')
+    await until(() => errors().length, 'the layer has an error')
+    check(errors()[0].includes('no color'), errors()[0])
+    set(control('Color'), '')
+    await settle()
+    same(errors(), [], 'errors')
+  },
+
+  async 'save and open'() {
+    const asked = []
+    let answer = 'first'
+    window.prompt = (question, suggestion) => {
+      asked.push(suggestion)
+      return answer
+    }
+    let sure = false
+    window.confirm = question => {
+      asked.push(question)
+      return sure
+    }
+    const said = text => until(() => $('status').textContent.startsWith(text), `it says ${text}`)
+    const names = () => [...$('open').options].map(o => o.text)
+
+    await show({space: 'oklab'})
+    $('save-scene').click()
+    await said('Saved first.json')
+    check(names().includes('first'), 'It should be listed')
+
+    set(control('Space'), 'srgb')
+    await settle()
+    // Neither losing changes, nor replacing another file, without asking
+    asked.length = 0
+    set($('open'), '')
+    await until(() => asked.length, 'it asks')
+    check(asked[0].startsWith('Discard'), asked[0])
+    await settle()
+    same(state().space, 'srgb', 'space')
+    answer = 'taken'
+    asked.length = 0
+    $('save-as').click()
+    await until(() => asked.length > 1, 'it asks')
+    check(asked[1].includes('already exists'), asked[1])
+    sure = true
+    answer = 'second'
+    $('save-as').click()
+    await said('Saved second.json')
+
+    asked.length = 0
+    $('open').value = [...$('open').options].find(o => o.text === 'first').value
+    $('open').dispatchEvent(new Event('change'))
+    await until(() => drawn().scene.space === 'oklab', 'the first one is shown')
+    same(asked, [], 'questions, as there is nothing to lose')
+  },
+
+  async 'save an image'() {
+    await show({size: [120, 90], scale: 2})
+    window.showSaveFilePicker = undefined
+    window.prompt = () => 'image'
+    let blob = null
+    let name = ''
+    URL.createObjectURL = given => {
+      blob = given
+      return '#'
+    }
+    const {click} = HTMLAnchorElement.prototype
+    HTMLAnchorElement.prototype.click = function() { name = this.download }
+    try {
+      $('save-image').click()
+      await until(() => name, 'it is saved')
+    } finally {
+      HTMLAnchorElement.prototype.click = click
+    }
+    same(name, 'image.png', 'name')
+    const bytes = new DataView(await blob.arrayBuffer())
+    same([bytes.getUint32(16), bytes.getUint32(20)], [240, 180], 'size')
+  }
+}
+
+const LAST = 'carry on after a reload'
+
+async function reloaded(before) {
+  // What there was before is all still there, even without saving it
+  await until(() => drawn()?.scene && $('json').value, 'the scene is back')
+  same(state(), JSON.parse(before), 'scene')
+  same($('open').selectedOptions[0].text, 'first', 'file that it belongs to')
+}
+
+async function attempt(name, test, results) {
+  problems.length = 0
+  try {
+    await test()
+    same(problems, [], 'problems')
+    results[name] = ''
+  } catch (e) {
+    results[name] = [e.message, ...problems].join('\n')
+  }
+}
+
+async function run() {
+  // Only real pointers can be captured
+  $('scene').setPointerCapture = () => {}
+  const kept = sessionStorage.getItem('results')
+  const results = JSON.parse(kept || '{}')
+  if (kept) {
+    await attempt(LAST, () => reloaded(sessionStorage.getItem('scene')), results)
+    await post('/results', results)
+    return
+  }
+  await until(() => drawn()?.scene, 'there is something to see')
+  for (const [name, test] of Object.entries(TESTS)) {
+    await attempt(name, test, results)
+    await post('/progress', name)
+  }
+  await attempt('prepare a reload', async () => {
+    window.confirm = () => true
+    $('open').value = [...$('open').options].find(o => o.text === 'first').value
+    $('open').dispatchEvent(new Event('change'))
+    await until(() => drawn().scene.title.startsWith('test') && state().size[0] === 800, 'it is open')
+    drag(33, 11)
+    await settle()
+  }, results)
+  sessionStorage.setItem('results', JSON.stringify(results))
+  sessionStorage.setItem('scene', $('json').value)
+  location.reload()
+}
+
+run().catch(e => post('/results', {window: e.message}))

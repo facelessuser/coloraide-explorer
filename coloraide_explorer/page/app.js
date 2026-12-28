@@ -1217,6 +1217,10 @@ function pan(dx, dy) {
 
 function magnify(factor, px, py) {
   // Keep what is under the pointer where it is
+  if (!renderer.flat.frame) {
+    // A new scene is about to be drawn
+    return
+  }
   const {x, y, whole, reach} = renderer.flat.frame
   if (whole) {
     // A wheel stays round, and only changes how far out it goes
@@ -1361,6 +1365,9 @@ function interact() {
   canvas.addEventListener('keydown', e => {
     const turns = {ArrowLeft: [5, 0], ArrowRight: [-5, 0], ArrowUp: [0, 5], ArrowDown: [0, -5]}
     if (renderer.is2D) {
+      if (!renderer.flat.frame) {
+        return
+      }
       const {left, top, w, h} = renderer.flat.frame
       if (e.key in turns) {
         e.preventDefault()

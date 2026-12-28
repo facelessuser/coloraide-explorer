@@ -1,6 +1,7 @@
 """Test watching ray tracing. This relies on what ColorAide does internally, so it tells if that changes."""
+from unittest import mock
 from coloraide.everything import ColorAll as Color
-from coloraide_explorer import trace
+from coloraide_explorer import scene, trace
 from . import util
 
 
@@ -56,3 +57,38 @@ class TestTrace(util.Case):
         self.assertIsNone(trace.WATCHING.runs)
         Color(self.COLOR).fit('srgb', method='raytrace')
         self.assertIsNone(trace.WATCHING.runs)
+
+    def test_changed(self):
+        """Test that colors are still mapped if ColorAide isn't what it used to be."""
+
+        color = Color(self.COLOR)
+        expected = color.clone().fit('srgb', method='raytrace').coords()
+
+        def note(runs, function, *args, **kwargs):
+            raise TypeError('unexpected argument')
+
+        with mock.patch.object(trace.fit_raytrace, 'raytrace_box', trace.fit_raytrace.raytrace_box):
+            trace.watch('raytrace_box', note)
+            mapped, runs = trace.fit(color, 'srgb', method='raytrace')
+        self.assertIsNone(runs)
+        self.assertClose(mapped.coords(), expected, 1e-12)
+
+        with mock.patch.object(trace, 'MISSING', []):
+            trace.watch('not_there_anymore', note)
+            self.assertEqual(trace.MISSING, ['not_there_anymore'])
+            mapped, runs = trace.fit(color, 'srgb', method='raytrace')
+            self.assertIsNone(runs)
+            self.assertClose(mapped.coords(), expected, 1e-12)
+
+            # A line takes the place of the rays, and it says why
+            given = scene.normalize({'layers': [{'type': 'gamut-map', 'trace': True, 'path': True}]})
+            result, = scene.plot(given)['plots']
+            self.assertNotIn('error', result)
+            self.assertEqual((len(result['marks']), len(result['lines'])), (2, 1))
+            self.assertIn('does not tell', result['report'][-1]['text'])
+
+    def test_options(self):
+        """Test that problems with options are still reported."""
+
+        with self.assertRaises(TypeError):
+            trace.fit(Color(self.COLOR), 'srgb', method='raytrace', rays='many')

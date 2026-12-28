@@ -3,6 +3,9 @@ Watch ray tracing as it maps a color.
 
 Nothing is simulated here. ColorAide does the mapping, and the functions that it calls along the way are noted, so what
 is shown is what happened, even when the algorithm changes.
+
+Those functions are not something that ColorAide promises to keep. If they are not what they used to be, colors are
+still mapped, there is just nothing to show about how.
 """
 import threading
 from functools import wraps
@@ -15,6 +18,8 @@ from .color import Color
 COUNT = 48
 # Every thread that is watching has a list of what it saw
 WATCHING = threading.local()
+# Functions that ColorAide doesn't have anymore, without which there is no telling what happens
+MISSING: list[str] = []
 
 
 class Run:
@@ -78,7 +83,10 @@ class Run:
 def watch(name, note):
     """Have a function that ray tracing uses tell what it was given, and what it came up with."""
 
-    function = getattr(fit_raytrace, name)
+    function = getattr(fit_raytrace, name, None)
+    if function is None:
+        MISSING.append(name)
+        return
 
     @wraps(function)
     def wrapper(*args, **kwargs):
@@ -139,11 +147,20 @@ watch('solve_path', note_solved)
 
 
 def fit(color, gamut, **options):
-    """Map a color, returning it together with how it went, which is nothing if no rays were cast."""
+    """
+    Map a color, returning it together with how it went.
 
-    WATCHING.runs = []
-    try:
-        mapped = color.clone().fit(gamut, **options)
-        return mapped, [r for r in WATCHING.runs if r.rays]
-    finally:
-        WATCHING.runs = None
+    That is an empty list if no rays were cast, and `None` if there is no telling.
+    """
+
+    if not MISSING:
+        WATCHING.runs = []
+        try:
+            mapped = color.clone().fit(gamut, **options)
+            return mapped, [r for r in WATCHING.runs if r.rays]
+        except Exception:
+            # Either there is something wrong with the options, which shows again below, or with watching
+            pass
+        finally:
+            WATCHING.runs = None
+    return color.clone().fit(gamut, **options), None

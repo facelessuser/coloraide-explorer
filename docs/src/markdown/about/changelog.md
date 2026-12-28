@@ -15,6 +15,8 @@ icon: lucide/scroll-text
 -   **NEW**: Legends are on the same color as plots, so that colors that can be seen in one can be seen in the other.
 -   **FIX**: Color wheels stay round when dragging or zooming, instead of turning into a rectangle.
 -   **FIX**: What is whole in 3D is no longer cut open after changing the view to 2D and back.
+-   **FIX**: Scrolling or pressing a key right before a new chart is drawn is no longer an error.
+-   **FIX**: If ColorAide changes how it does ray tracing, only showing its steps stops working, and not everything.
 
 ## 0.1.0a7
 

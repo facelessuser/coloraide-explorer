@@ -4,7 +4,16 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
-from coloraide_explorer import scene
+from coloraide_explorer import commands, scene
+
+
+def has_browser():
+    """Check whether there is something to draw with."""
+
+    try:
+        return bool(commands.find_browser())
+    except scene.SceneError:
+        return False
 
 
 class Case(unittest.TestCase):

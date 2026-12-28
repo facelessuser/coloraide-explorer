@@ -1723,8 +1723,8 @@ def plot_gamut_map(layer, scene):
         marks.append(mark(color, scene, 13 if outside else 11, shape='diamond' if outside else 'circle'))
         for method in layer['methods']:
             mapped, runs = trace.fit(color, layer['gamut'], method=method, **layer['options'])
-            steps = plot_rays(runs, layer['labels'], scene) if layer['trace'] else None
-            if runs and steps:
+            steps = plot_rays(runs, layer['labels'], scene) if runs and layer['trace'] else None
+            if steps:
                 marks.extend(steps['marks'])
                 lines.extend(steps['lines'])
             elif runs and layer['path']:
@@ -1736,7 +1736,10 @@ def plot_gamut_map(layer, scene):
             entry['text'] = f"{method}: ΔE2000 {color.delta_e(mapped, method='2000'):.2f}\n{entry['text']}"
             report.append(entry)
             if layer['trace']:
-                report.extend(steps['report'] if steps else [{'text': f'{method}: no rays were cast'}])
+                nothing = 'no rays were cast'
+                if runs is None:
+                    nothing = 'this version of ColorAide does not tell its steps'
+                report.extend(steps['report'] if steps else [{'text': f'{method}: {nothing}'}])
     return {'marks': marks, 'lines': lines, 'report': report}
 
 

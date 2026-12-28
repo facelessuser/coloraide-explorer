@@ -15,17 +15,7 @@ from itertools import pairwise
 from pathlib import Path
 from PIL import Image
 from coloraide.everything import ColorAll as Color
-from coloraide_explorer import commands
-from coloraide_explorer import scene
-
-
-def has_browser():
-    """Check whether there is something to draw with."""
-
-    try:
-        return bool(commands.find_browser())
-    except scene.SceneError:
-        return False
+from . import util
 
 
 GAMUT = {'type': 'gamut'}
@@ -205,7 +195,7 @@ SCENES = {
 }
 
 
-@unittest.skipUnless(os.environ.get('CI') or has_browser(), 'There is no browser to draw with')
+@unittest.skipUnless(os.environ.get('CI') or util.has_browser(), 'There is no browser to draw with')
 class TestRender(unittest.TestCase):
     """Test images, which are all drawn at once as starting a browser is slow."""
 
