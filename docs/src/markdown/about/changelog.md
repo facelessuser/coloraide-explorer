@@ -3,6 +3,10 @@ icon: lucide/scroll-text
 ---
 # Changelog
 
+## 0.1.0a10
+
+-   **FIX**: The window no longer keeps saying that it is working after something newer was already done.
+
 ## 0.1.0a9
 
 -   **NEW**: Show the value next to the sliders for opacity.
