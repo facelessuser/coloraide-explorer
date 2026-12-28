@@ -115,9 +115,16 @@ summary {
   cursor: pointer;
 }
 
-#files [for="upscale"] {
+/* Unlike what is above it, this is not a part of the scene */
+#only-here {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+#only-here label {
   display: block;
-  margin-top: 8px;
+  margin-bottom: 4px;
 }
 
 #finder {

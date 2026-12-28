@@ -28,17 +28,6 @@
         <input type="search" id="search" placeholder="Search" aria-label="Search scenes" autocomplete="off" spellcheck="false">
         <ul id="found" tabindex="-1" hidden></ul>
       </div>
-      <label for="upscale">Upscale</label>
-      <select id="upscale" title="Draws lines and text larger, only in this window">
-        <option value="">To fit the window</option>
-        <option value="1">Off</option>
-        <option>1.25</option>
-        <option>1.5</option>
-        <option>1.75</option>
-        <option>2</option>
-        <option>2.5</option>
-        <option>3</option>
-      </select>
     </section>
     <section>
       <h2>Scene</h2>
@@ -57,6 +46,19 @@
     <details>
       <summary>Drawing</summary>
       <div id="drawing" class="fields"></div>
+      <div id="only-here">
+        <label for="upscale">Upscale (this window)</label>
+        <select id="upscale" title="Draws lines and text larger, only in this window">
+          <option value="">To fit the window</option>
+          <option value="1">Off</option>
+          <option>1.25</option>
+          <option>1.5</option>
+          <option>1.75</option>
+          <option>2</option>
+          <option>2.5</option>
+          <option>3</option>
+        </select>
+      </div>
     </details>
     <details>
       <summary>Scene as JSON</summary>

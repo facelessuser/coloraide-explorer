@@ -776,10 +776,11 @@ const TESTS = {
     key(document.activeElement, 'ArrowUp')
     check(document.activeElement === box, 'It should be back')
     // They cover other things, so they are only there while searching
-    const top = $('upscale').getBoundingClientRect().top
-    focus($('upscale'))
+    const below = $('basics')
+    const {top} = below.getBoundingClientRect()
+    focus($('reset'))
     same([$('found').hidden, box.value], [true, 'oklab'], 'results after going somewhere else')
-    near($('upscale').getBoundingClientRect().top, top, 'place of what is below')
+    near(below.getBoundingClientRect().top, top, 'place of what is below')
     focus(box)
     check(!$('found').hidden, 'They should be back')
     key(box, 'Escape')

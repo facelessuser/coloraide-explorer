@@ -53,7 +53,8 @@ is back after returning to the search.
 
 -   **Cut open** is where solids are cut in 3D. In 2D, this is the slice that is shown.
 
--   **Drawing** is how it is drawn, such as the size of images and the thickness of lines.
+-   **Drawing** is how it is drawn, such as the size of images and the thickness of lines. Below the line is
+    ["Upscale"](#large-screens), which is not a part of the scene.
 
 -   **Scene as JSON** is the full scene, including everything that has its default. Edit it, or paste another one, and use
     "Apply JSON".
@@ -73,5 +74,5 @@ that creates it, see [Command Line](cli.md).
 
 ## Large Screens
 
-"Upscale" draws lines and text larger, which otherwise get lost on a large screen. It normally follows the size of the
-window. It belongs to the browser, not to the scene, so it has no effect on images.
+"Upscale", at the end of "Drawing", draws lines and text larger, which otherwise get lost on a large screen. It normally
+follows the size of the window. It belongs to the browser, not to the scene, so it has no effect on images.
