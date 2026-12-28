@@ -9,6 +9,10 @@ import {Flat} from '/flat.js'
 const DURATION = 900
 // How much room the title takes at the top
 const TITLE = 56
+// How many triangles are looked at together to find those that a ray gets to
+const BUNDLE = 16
+// How many of those bundles are first looked at together
+const BATCH = 32
 
 // Browsers smooth edges with only a few samples for each pixel, and not at all where a shader decides what to leave out. So
 // what is still is drawn this many times, a fraction of a pixel apart, and averaged. With up to 8, sums are always exact, as
@@ -17,6 +21,14 @@ const PASSES = 8
 const SHIFTS = [[0, 0], [1, -3], [-1, 3], [-3, -1], [3, 2], [-2, -4], [2, 1], [-4, -2]].map(s => s.map(v => v / 8))
 
 const same = (a, b) => a.length === b.length && a.every((v, i) => v === b[i])
+// Put two empty bits in front of each of the 10 bits of a number
+const spread = n => {
+  let v = n & 0x3ff
+  v = (v | v << 16) & 0x30000ff
+  v = (v | v << 8) & 0x300f00f
+  v = (v | v << 4) & 0x30c30c3
+  return (v | v << 2) & 0x9249249
+}
 const blend = (a, b, t) => b.map((v, i) => a[i] + (v - a[i]) * t)
 
 // Every value that is fed to a shader is fed twice, where it was and where it will be. What a shader sees under the name
@@ -256,6 +268,8 @@ export class Renderer {
     this.start = 0
     this.moving = false
     this.paper = null
+    // Triangles grouped by where they are, by the places of their corners
+    this.bundles = new WeakMap()
     this.sheet = new Flat(this)
     this.graph = new Chart(this)
   }
@@ -1780,12 +1794,70 @@ export class Renderer {
     const toward = projection === 'orthographic' ? back : AXES.map(d => eye[d] - spot[d])
     const far = Math.hypot(...toward)
     const unit = AXES.map(d => toward[d] / far)
-    const found = this.strike(AXES.map(d => spot[d] + unit[d] * 0.02), unit)
-    return Boolean(found) && (projection === 'orthographic' || found.best.t < far)
+    return Boolean(this.strike(
+      AXES.map(d => spot[d] + unit[d] * 0.02), unit, projection === 'orthographic' ? Infinity : far
+    ))
   }
 
-  strike(origin, direction) {
-    // Find the closest place on something opaque that a ray gets to
+  bundle(list, stride, faces) {
+    // Sort triangles by where they are, and get spheres around every so many of them, and around batches of those
+
+    if (!this.bundles.has(list)) {
+      const total = (faces ? faces.length : list.length / stride) / 3
+      const corner = (k, d) => list[(faces ? faces[k] : k) * stride + d]
+      const low = [Infinity, Infinity, Infinity]
+      const high = [-Infinity, -Infinity, -Infinity]
+      for (let k = 0; k < total * 3; k++) {
+        for (let d = 0; d < 3; d++) {
+          const at = corner(k, d)
+          low[d] = Math.min(low[d], at)
+          high[d] = Math.max(high[d], at)
+        }
+      }
+      // With the bits of all axes taking turns, those that are close to each other mostly end up close in order as well
+      const fine = 1023 / Math.max(...AXES.map(d => high[d] - low[d]), 1e-9)
+      const keys = new Float64Array(total)
+      for (let i = 0; i < total; i++) {
+        let key = 0
+        for (let d = 0; d < 3; d++) {
+          key |= spread((corner(i * 3, d) - low[d]) * fine) << d
+        }
+        keys[i] = key * total + i
+      }
+      const order = Uint32Array.from(keys.sort(), key => key % total)
+      const small = this.spheres(
+        total * 3, BUNDLE * 3, (k, d) => corner(order[Math.floor(k / 3)] * 3 + k % 3, d), () => 0
+      )
+      const large = this.spheres(small.length / 4, BATCH, (k, d) => small[k * 4 + d], k => Math.sqrt(small[k * 4 + 3]))
+      this.bundles.set(list, {order, small, large})
+    }
+    return this.bundles.get(list)
+  }
+
+  spheres(total, size, place, reach) {
+    // Get the center and the squared radius of a sphere around every so many things in a row
+
+    const around = new Float64Array(Math.ceil(total / size) * 4)
+    for (let i = 0, n = 0; i < total; i += size, n += 4) {
+      const low = [Infinity, Infinity, Infinity]
+      const high = [-Infinity, -Infinity, -Infinity]
+      for (let k = i; k < Math.min(i + size, total); k++) {
+        const room = reach(k)
+        for (let d = 0; d < 3; d++) {
+          const at = place(k, d)
+          low[d] = Math.min(low[d], at - room)
+          high[d] = Math.max(high[d], at + room)
+        }
+      }
+      // A little more, so that rounding never leaves anything out
+      const radius = Math.hypot(...AXES.map(d => high[d] - low[d])) / 2 + 1e-6
+      around.set([...AXES.map(d => (low[d] + high[d]) / 2), radius * radius], n)
+    }
+    return around
+  }
+
+  strike(origin, direction, within = null) {
+    // Find the closest place on something opaque that a ray gets to, or any that is within a distance
 
     const cut = this.plane()
     const [ox, oy, oz] = origin
@@ -1805,7 +1877,7 @@ export class Renderer {
       const [qx, qy, qz] = [ty * uz - tz * uy, tz * ux - tx * uz, tx * uy - ty * ux]
       const w = (dx * qx + dy * qy + dz * qz) / det
       const t = (vx * qx + vy * qy + vz * qz) / det
-      if (v < 0 || w < 0 || v + w > 1 || t <= 0 || (best && t >= best.t)) {
+      if (v < 0 || w < 0 || v + w > 1 || t <= 0 || (best && t >= best.t) || (within !== null && t >= within)) {
         return
       }
       const at = [ox + dx * t, oy + dy * t, oz + dz * t]
@@ -1814,36 +1886,55 @@ export class Renderer {
       }
       best = {t, at, corners: [a, b, c], weights: [1 - v - w, v, w], stride}
     }
+    const length = dx * dx + dy * dy + dz * dz
+    const near = (around, n) => {
+      const [x, y, z] = [around[n] - ox, around[n + 1] - oy, around[n + 2] - oz]
+      const along = x * dx + y * dy + z * dz
+      return x * x + y * y + z * z - along * along / length <= around[n + 3]
+    }
+    const search = (list, stride, faces, clip) => {
+      // Test all triangles, other than those that are in a sphere that the ray is nowhere near
+      const last = best
+      const {order, small, large} = this.bundle(list, stride, faces)
+      const bundles = small.length / 4
+      for (let i = 0; i < bundles; i++) {
+        if (i % BATCH === 0 && !near(large, i / BATCH * 4)) {
+          i += BATCH - 1
+          continue
+        }
+        if (!near(small, i * 4)) {
+          continue
+        }
+        const end = Math.min((i + 1) * BUNDLE, order.length)
+        for (let n = i * BUNDLE; n < end; n++) {
+          const k = order[n] * 3
+          const [a, b, c] = faces ? [faces[k], faces[k + 1], faces[k + 2]] : [k, k + 1, k + 2]
+          test(list, stride, a * stride, b * stride, c * stride, clip)
+          if (best && within !== null) {
+            return true
+          }
+        }
+      }
+      return best !== last
+    }
     let from = null
     for (const s of this.solids) {
+      if (best && within !== null) {
+        break
+      }
       if (!faced(s.layer) || s.layer.opacity < 1) {
         continue
       }
-      let last = best
       // Only the cut of a wire can have a face
-      const faces = s.layer.style === 'solid' ? s.topology.faces : []
-      for (let i = 0; i < faces.length; i += 3) {
-        test(s.position, 3, faces[i] * 3, faces[i + 1] * 3, faces[i + 2] * 3, true)
-      }
-      if (best !== last) {
+      if (s.layer.style === 'solid' && search(s.position, 3, s.topology.faces, true)) {
         from = s.color
       }
-      last = best
-      if (cut && s.capData) {
-        for (let i = 0; i < s.capData.length; i += 18) {
-          test(s.capData, 6, i, i + 6, i + 12, false)
-        }
-        if (best !== last) {
-          from = s.capData
-        }
+      if (cut && s.capData && search(s.capData, 6, null, false)) {
+        from = s.capData
       }
     }
     for (const {layer, capData, waits} of this.slices) {
-      const last = best
-      for (let i = 0; !waits && layer.opacity === 1 && i < (capData?.length || 0); i += 18) {
-        test(capData, 6, i, i + 6, i + 12, false)
-      }
-      if (best !== last) {
+      if (!waits && layer.opacity === 1 && capData && search(capData, 6, null, false)) {
         from = capData
       }
     }
