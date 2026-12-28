@@ -330,6 +330,22 @@ const TESTS = {
     same(drawn().scene.diagram.opacity, 0.6, 'opacity that is drawn')
     await settle()
     same([drawn().scene.diagram.opacity, state().diagram.opacity], [0.6, 0.6], 'opacity')
+    // It says what that is, also if nobody decided
+    const text = () => control('Opacity', 'cut').parentElement.querySelector('output').textContent
+    same(text(), '0.6', 'value')
+    control('Opacity', 'cut').parentElement.querySelector('input[type="checkbox"]').click()
+    await settle()
+    same([state().diagram.opacity, text()], [null, '0.3'], 'value that is up to the drawing')
+  },
+
+  async 'how opaque a layer is'() {
+    await show({layers: [{type: 'gamut', opacity: 0.4}]})
+    const text = () => control('Opacity', 'layers').parentElement.querySelector('output').textContent
+    same(text(), '0.4', 'value')
+    set(control('Opacity', 'layers'), 0.75)
+    same(text(), '0.75', 'value while it is dragged')
+    await settle()
+    same([state().layers[0].opacity, text()], [0.75, '0.75'], 'value')
   },
 
   async 'go through all views'() {
@@ -762,6 +778,10 @@ const TESTS = {
     await show({space: 'oklab'})
     $('save-scene').click()
     await said('Saved first.json')
+    // Nothing else has to happen for that to go away
+    await until(() => $('status').matches('.fading'), 'it fades away')
+    await until(() => !$('status').textContent, 'it stops saying so')
+    check(!$('status').matches('.fading'), 'What comes next should be there right away')
     check(names().includes('first'), 'It should be listed')
 
     set(control('Space'), 'srgb')

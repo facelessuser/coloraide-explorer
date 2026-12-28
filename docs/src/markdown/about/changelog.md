@@ -3,6 +3,12 @@ icon: lucide/scroll-text
 ---
 # Changelog
 
+## 0.1.0a9
+
+-   **NEW**: Show the value next to the sliders for opacity.
+-   **NEW**: Messages in the window fade in and out.
+-   **FIX**: The window no longer keeps saying that a scene was saved until something else changes.
+
 ## 0.1.0a8
 
 -   **NEW**: The light theme is now white, with plots on a light gray that has a white grid. In the dark theme, plots are

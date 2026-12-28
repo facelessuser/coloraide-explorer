@@ -69,6 +69,29 @@ body {
   display: none;
 }
 
+#status.fading {
+  opacity: 0;
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  #status {
+
+    /* The animation is for when there was nothing before, the transition for when something else was fading away */
+    transition: opacity 0.2s ease-out;
+    animation: appear 0.2s ease-out;
+  }
+
+  #status.fading {
+    transition-duration: 0.4s;
+  }
+}
+
 #probe {
   position: absolute;
   top: 0;
@@ -535,7 +558,8 @@ button:disabled {
 }
 
 .auto output {
-  min-width: 3ch;
+  min-width: 4ch;
+  font-variant-numeric: tabular-nums;
   text-align: right;
 }
 

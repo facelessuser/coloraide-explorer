@@ -178,7 +178,31 @@ let dirty = false
 let busy = false
 let behind = false
 
-const status = text => { $('status').textContent = text }
+// How long to show that something was done, and how long that takes to fade away, which is also in the style sheet
+const NOTICE = 3000
+const FADE = 400
+
+// What there is to say about the drawing, which is there for as long as it is true
+let remark = ''
+let noticed = 0
+
+function status(text) {
+  // This stays until there is something else to say
+  clearTimeout(noticed)
+  $('status').classList.remove('fading')
+  $('status').textContent = text
+}
+
+function notice(text) {
+  // Say that something was done, which nobody needs to know for long
+  status(text || remark)
+  if (text) {
+    noticed = setTimeout(() => {
+      $('status').classList.add('fading')
+      noticed = setTimeout(() => status(remark), FADE)
+    }, NOTICE)
+  }
+}
 
 // The size up to which lines and text look right as they are
 const ROOM = 900
@@ -631,6 +655,9 @@ const hints = {
   duv: '0'
 }
 
+// There is only room for so many digits next to a slider
+const concise = value => String(Number(Number(value).toFixed(2)))
+
 function weigh(colors, weights, apply) {
   // A slider for the weight of every color, those without one being as large as the largest
 
@@ -724,23 +751,34 @@ function widget(name, {kind, choices}, target, apply) {
   }
   if (kind === 'unit') {
     const range = element('input', {type: 'range', min: 0, max: 1, step: 0.01, value})
-    range.oninput = () => apply(Number(range.value), true)
-    return range
+    const text = element('output', {textContent: concise(value)})
+    range.oninput = () => {
+      text.textContent = concise(range.value)
+      apply(Number(range.value), true)
+    }
+    return element('div', {className: 'auto'}, range, text)
   }
   if (kind === 'unit?') {
     // What it is when nobody decides is up to the drawing
-    const range = element('input', {type: 'range', min: 0, max: 1, step: 0.01, value: value ?? renderer.sheet.backing})
-    const auto = element('input', {type: 'checkbox', checked: value === null})
+    const range = element('input', {type: 'range', min: 0, max: 1, step: 0.01})
+    const text = element('output')
+    const auto = element('input', {type: 'checkbox'})
+    const follow = () => {
+      auto.checked = target[name] === null
+      range.value = target[name] ?? renderer.sheet.backing
+      text.textContent = concise(target[name] ?? renderer.sheet.backing)
+    }
     range.ariaLabel = name
     range.oninput = () => {
-      auto.checked = false
       apply(Number(range.value), true)
+      follow()
     }
     auto.onchange = () => {
       apply(auto.checked ? null : Number(range.value))
-      range.value = target[name] ?? renderer.sheet.backing
+      follow()
     }
-    return element('div', {className: 'auto'}, range, element('label', {}, auto, 'Auto'))
+    follow()
+    return element('div', {className: 'auto'}, range, text, element('label', {}, auto, 'Auto'))
   }
   if (kind === 'steps?') {
     // Nobody remembers what the range is, or what the detail of the scene comes down to
@@ -1535,7 +1573,8 @@ async function refresh({animate = true, dragging = false} = {}) {
     $('scene').ariaLabel = renderer.is2D ?
       `${{'2d': 'Slice of a color space', cie: 'CIE diagram'}[state.view] || `Chart of ${state.view}`}. Use the arrow keys to move, plus and minus to zoom.` :
       '3D model. Use the arrow keys to rotate, plus and minus to zoom.'
-    status(renderer.fit.clipped ? 'Some colors are too extreme to fit, so they are cut off.' : '')
+    remark = renderer.fit.clipped ? 'Some colors are too extreme to fit, so they are cut off.' : ''
+    status(remark)
     redraw()
   } catch (e) {
     if (id === latest) {
@@ -1922,7 +1961,7 @@ async function open(name) {
 function act(id, action) {
   $(id).addEventListener('click', async () => {
     try {
-      status(await action() || '')
+      notice(await action())
     } catch (e) {
       status(e.message)
     }
