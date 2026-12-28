@@ -871,7 +871,7 @@ const TESTS = {
     await settle()
     same(usable(), [true, false], 'what can be used after another change')
 
-    // Everything that a slider goes through is a single change
+    // Everything that a slider goes through is a single change. Without waiting in between, as nobody holds on to it.
     await show({space: 'oklab', cut: {channel: 'l', at: 0.5}, camera: {azimuth: 10, elevation: 10}})
     next()
     const before = state()
@@ -879,7 +879,6 @@ const TESTS = {
     for (const value of [0.6, 0.7, 0.8]) {
       slider.value = value
       slider.dispatchEvent(new Event('input', {bubbles: true}))
-      await frames()
     }
     slider.dispatchEvent(new Event('change', {bubbles: true}))
     await settle()

@@ -59,6 +59,9 @@ class WindowHandler(Handler):
 class TestWindow(unittest.TestCase):
     """Test the window. All of it is done in one go, as starting a browser is slow."""
 
+    # What is wrong with a scene can be anywhere in it
+    maxDiff = None
+
     @classmethod
     def setUpClass(cls):
         """Have a browser do everything."""
