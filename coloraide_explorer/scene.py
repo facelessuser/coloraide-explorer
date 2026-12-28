@@ -2464,7 +2464,12 @@ def plot(scene):
 def tell_methods(scene, plots, colors):
     """Give contours of different layers different colors, and only then say which is which."""
 
-    drawn = [(layer, p) for layer, p in zip(scene['layers'], plots) if layer['type'] == 'delta-e' and p['lines']]
+    contours = [(layer, p) for layer, p in zip(scene['layers'], plots) if layer['type'] == 'delta-e']
+    drawn = [(layer, p) for layer, p in contours if p['lines']]
+    for _, p in contours:
+        if len(drawn) < 2 or not p['lines']:
+            # There is nothing to tell apart, or nothing to see
+            p['keys'] = []
     for layer, p in drawn:
         color = shade(layer, 'color', scene)
         if color is None and len(drawn) > 1:
@@ -2473,8 +2478,6 @@ def tell_methods(scene, plots, colors):
             entry['tint'] = color
         for key in p['keys']:
             key['color'] = color
-        if len(drawn) < 2:
-            p['keys'] = []
 
 
 def info():

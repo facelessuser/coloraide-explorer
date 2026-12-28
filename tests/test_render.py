@@ -134,7 +134,7 @@ SCENES = {
             ('2d', {
                 'view': '2d', 'space': 'oklch', 'cut': {'channel': 'l', 'at': 0.6}, 'layers': [
                     GAMUT,
-                    *({'type': 'delta-e', 'colors': ['blue'], 'method': m, 'distances': [5]} for m in ('76', '2000'))
+                    *({'type': 'delta-e', 'colors': ['blue'], 'method': m, 'distances': [40]} for m in ('76', '2000'))
                 ]
             })
         ) for place in ('inside', 'above', 'side', 'none')

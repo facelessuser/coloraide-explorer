@@ -16,6 +16,7 @@ icon: lucide/scroll-text
 -   **NEW**: Legends are on the same color as plots, so that colors that can be seen in one can be seen in the other.
 -   **NEW**: `casing` is now a lighter or darker version of a line's own color, depending on the theme, instead of black or
     white, and legends show it as well.
+-   **FIX**: Legends no longer name `delta-e` layers that have no contours, instead of the ones that do.
 -   **FIX**: Color wheels stay round when dragging or zooming, instead of turning into a rectangle.
 -   **FIX**: What is whole in 3D is no longer cut open after changing the view to 2D and back.
 -   **FIX**: Scrolling or pressing a key right before a new chart is drawn is no longer an error.

@@ -763,6 +763,12 @@ class TestPlot(util.Case):
         layers = [{'type': 'delta-e', 'method': m} for m in ('76', '2000')]
         plots = self.plot(*layers, view='2d', space='lab-d65')['plots']
         self.assertNotEqual(plots[0]['keys'][0]['color'], plots[1]['keys'][0]['color'])
+        # Those without any contours are not worth mentioning, and neither is one that is the only one left
+        layers.append({'type': 'delta-e', 'method': 'ok', 'distances': [1000]})
+        plots = self.plot(*layers, view='2d', space='lab-d65')['plots']
+        self.assertEqual([len(p['keys']) for p in plots], [1, 1, 0])
+        plots = self.plot(*layers[1:], view='2d', space='lab-d65')['plots']
+        self.assertEqual([len(p['keys']) for p in plots], [0, 0])
 
     def test_harmony(self):
         """Test that a harmony is the one of ColorAide."""
