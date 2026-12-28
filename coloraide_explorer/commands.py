@@ -27,9 +27,9 @@ APPS = (
     '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
     '/Applications/Brave Browser.app/Contents/MacOS/Brave Browser',
     '/Applications/Firefox.app/Contents/MacOS/firefox',
-    r'C:\Program Files\Google\Chrome\Application\chrome.exe',
-    r'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe',
-    r'C:\Program Files\Mozilla Firefox\firefox.exe',
+    R'C:\Program Files\Google\Chrome\Application\chrome.exe',
+    R'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe',
+    R'C:\Program Files\Mozilla Firefox\firefox.exe',
 )
 
 
