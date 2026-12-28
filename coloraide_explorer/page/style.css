@@ -173,6 +173,22 @@ details:not([open]):has(.error) > summary::after {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 8px;
+  align-items: center;
+}
+
+.beside + .beside {
+  margin-top: 8px;
+}
+
+#steps {
+  display: flex;
+  gap: 4px;
+}
+
+#steps button {
+  min-height: 26px;
+  padding: 2px 8px;
+  font-size: 12px;
 }
 
 .fields {
@@ -238,6 +254,12 @@ input[type="checkbox"] {
 
 button {
   cursor: pointer;
+}
+
+button:disabled {
+  color: var(--muted);
+  cursor: default;
+  opacity: 0.6;
 }
 
 #panel button {

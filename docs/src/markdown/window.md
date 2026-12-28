@@ -24,7 +24,7 @@ Point at something to see which color it is. In a chart, this shows the values o
 
 Scenes work like files in an editor. Whatever is opened, from the command line or from the list, is what "Save scene"
 writes to. "Save scene as…" creates another file, and from then on, that is the one being worked on. A new scene has no file
-until it is saved.
+until it is saved. A dot in front of the name means that there are changes that are not saved.
 
 "Reset" goes back to how the scene was saved, including where it is seen from, and a new scene starts over. It asks first if
 anything else than where it is seen from was changed.
@@ -43,6 +43,26 @@ the folder for scenes, unless the current scene is somewhere else, in which case
 of layers. It shows scenes that have all the words, such as `2d delta-e`, no matter in which order. ++enter++ opens the first
 one, the arrow keys go through all of them, and ++escape++ ends the search. What was found stays open while going through it, and
 is back after returning to the search.
+
+## Undo
+
+"Undo" takes back the last change, and "Redo" brings it back. Moving a slider is a single change, no matter how far it goes.
+Rotating, moving, and zooming are not changes, so the scene stays where it is seen from, unless a change was about that, such
+as cutting a solid open somewhere else.
+
+"Reset" and "Apply JSON" can be undone as well. Opening another scene, or reloading the page, starts over.
+
+## Keyboard
+
+Keys                     | macOS                   | What they do
+------------------------ | ----------------------- | ------------
+++ctrl+z++               | ++cmd+z++               | Undo
+++ctrl+shift+z++         | ++cmd+shift+z++         | Redo
+++ctrl+s++               | ++cmd+s++               | Save scene
+++ctrl+shift+s++         | ++cmd+shift+s++         | Save scene as…
+
+While typing in a field, undo is about the text until it is used, which is when leaving the field or pressing ++enter++. In
+the search and in "Scene as JSON", it is always about the text.
 
 ## Controls
 

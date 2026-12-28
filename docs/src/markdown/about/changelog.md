@@ -22,6 +22,9 @@ icon: lucide/scroll-text
 -   **NEW**: Points with corners, such as colors that are out of gamut, are smaller, so that they look as large as others.
 -   **NEW**: Add `fit-options`, which are the options of the gamut mapping method in `fit`.
 -   **NEW**: Add a button to the window that resets a scene to how it was saved.
+-   **NEW**: Changes in the window can be undone and redone.
+-   **NEW**: The window shows a dot next to the name of a scene that has changes that are not saved.
+-   **NEW**: ++ctrl+s++, or ++cmd+s++ on macOS, saves the scene in the window.
 -   **NEW**: Scenes can be organized in folders within the folder for scenes. The window lists them by folder, and offers to
     create one when saving. `render --all` includes them as well.
 -   **NEW**: Scenes can be searched, by their name as well as by what is in them.

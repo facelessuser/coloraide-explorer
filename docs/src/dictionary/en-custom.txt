@@ -40,6 +40,7 @@ illuminant
 json
 lightnesses
 luminance
+macOS
 nm
 png
 pre

@@ -105,7 +105,7 @@ class TestWindow(unittest.TestCase):
         """Test what was saved."""
 
         saved = {path.stem: json.loads(path.read_text('utf-8')) for path in self.folder.glob('*.json')}
-        self.assertEqual({'first', 'second', 'taken', 'flat'}, set(saved))
+        self.assertEqual({'first', 'second', 'taken', 'flat', 'keys'}, set(saved))
         self.assertEqual(('oklab', 'srgb'), (saved['first']['space'], saved['second']['space']))
         self.assertTrue((self.folder / 'gamut' / 'deep.json').is_file())
         # It was not replaced, as nobody agreed to that

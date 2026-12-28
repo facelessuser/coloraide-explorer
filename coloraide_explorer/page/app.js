@@ -425,8 +425,141 @@ function essence(scene) {
   })
 }
 
+function flag(changed) {
+  // Show next to the name of the scene whether there is something to save
+  const option = [...$('open').options].find(o => o.value === current)
+  const text = option.text.replace(/^● /, '')
+  const wanted = changed ? `● ${text}` : text
+  if (option.text !== wanted) {
+    option.text = wanted
+    $('open').title = [current, ...changed ? ['Not saved'] : []].join('\n').trim()
+  }
+}
+
+// ---- Undo ----
+
+// How many changes can be undone, and for how long nothing can change before what comes next is another change
+const STEPS = 200
+const PAUSE = 500
+
+// What the scene was before each change, what it was before each of them was undone, and what it is now
+const undone = []
+const done = []
+let present = null
+let settling = null
+
+// Layers are still the same ones afterwards, so that they are recognized
+const snapshot = () => ({
+  essence: essence(state),
+  scene: JSON.stringify(state),
+  keys: state.layers.map(identify),
+  uncut
+})
+
+function offer(pending = false) {
+  // Only offer what there is
+  const buttons = [
+    ['undo', 'redo', pending || done.length],
+    ['redo', 'undo', !pending && undone.length]
+  ]
+  for (const [id, other, available] of buttons) {
+    const focused = document.activeElement === $(id)
+    $(id).disabled = !available
+    if (focused && !available) {
+      $(other).focus()
+    }
+  }
+}
+
+function settle() {
+  // Whatever changed until now is a single change
+  clearTimeout(settling)
+  if (essence(state) !== present.essence) {
+    done.push(present)
+    done.splice(0, done.length - STEPS)
+    undone.length = 0
+    present = snapshot()
+  }
+  offer()
+}
+
+function rested() {
+  // Resting while still holding on to a slider is not the end of it
+  if (document.querySelector('input[type="range"]:active')) {
+    settling = setTimeout(rested, PAUSE)
+  } else {
+    settle()
+  }
+}
+
+function record() {
+  // Keep track of changes. Where it is seen from is not one, but it is what to come back to.
+  clearTimeout(settling)
+  const changed = present && essence(state) !== present.essence
+  if (changed) {
+    settling = setTimeout(rested, PAUSE)
+  } else {
+    present = snapshot()
+  }
+  offer(changed)
+}
+
+function forget() {
+  // Another scene has nothing to go back to
+  clearTimeout(settling)
+  done.length = undone.length = 0
+  present = null
+}
+
+function travel(from, to) {
+  // Go to the last scene in one of the lists, from where the other one leads back
+
+  if (!present || document.querySelector('#layers.sorting, input[type="range"]:active')) {
+    // Something is still being dragged
+    return
+  }
+  settle()
+  if (!from.length) {
+    return
+  }
+  to.push(present)
+  present = from.pop()
+  const next = JSON.parse(present.scene)
+
+  // Keep looking at it from the same side, unless that is something that changed along with it
+  const same = about => JSON.stringify(about(next)) === JSON.stringify(about(state))
+  if (same(s => [s.view, s.cut])) {
+    const {azimuth, elevation, distance} = state.camera
+    Object.assign(next.camera, {azimuth, elevation, distance})
+  }
+  if (same(s => [s.view, s.space, s.cut.channel, s.diagram, Object.keys(s.plane.fixed)])) {
+    const {x, y} = state.plane
+    Object.assign(next.plane, {x, y})
+  }
+
+  const keys = state.layers.map(identify)
+  next.layers.forEach((layer, i) => identities.set(layer, present.keys[i]))
+  results = present.keys.map(key => results[keys.indexOf(key)])
+  state = next
+  ;({uncut} = present)
+
+  // All controls are made again, but the one in use is still in use if it is there
+  const boxes = () => [...$('panel').querySelectorAll('input, select, button, textarea')]
+  const before = boxes()
+  const at = before.indexOf(document.activeElement)
+  build()
+  const after = boxes()
+  if (after.length === before.length) {
+    after[at]?.focus()
+  }
+  offer()
+  refresh()
+}
+
 let remembering = null
 function remember() {
+  flag(essence(state) !== original)
+  record()
   // Survive a reload
   clearTimeout(remembering)
   remembering = setTimeout(() => {
@@ -760,7 +893,7 @@ function tie(layer, names, made) {
 }
 
 // Layers that only show their header, which is of no interest to anyone else, so it isn't a part of the scene
-const closed = new WeakSet()
+const closed = new Set()
 
 function summarize(layer) {
   // Tell layers of the same type apart by the first two things that are text, which are what they are about
@@ -905,13 +1038,13 @@ function buildLayers() {
     const update = () => {
       const about = summarize(layer)
       summary.textContent = about && ` · ${about}`
-      toggle.title = closed.has(layer) ? about : ''
-      toggle.ariaExpanded = String(!closed.has(layer))
-      box.classList.toggle('closed', closed.has(layer))
+      toggle.title = closed.has(identify(layer)) ? about : ''
+      toggle.ariaExpanded = String(!closed.has(identify(layer)))
+      box.classList.toggle('closed', closed.has(identify(layer)))
     }
     toggle.onclick = () => {
-      if (!closed.delete(layer)) {
-        closed.add(layer)
+      if (!closed.delete(identify(layer))) {
+        closed.add(identify(layer))
       }
       update()
     }
@@ -1748,6 +1881,9 @@ async function open(name) {
   const {scene, path, files} = wanted ? await ask('/open', {name: wanted, current}) : {path: ''}
   const next = scene || structuredClone(info.starter)
   original = essence(next)
+  if (path !== current) {
+    forget()
+  }
   belongs(path, files)
   await load(next)
 }
@@ -1802,6 +1938,54 @@ function sections() {
   }
 }
 
+// Text that is typed, but not used yet
+let typed = {}
+
+// Whether there is any of that
+const typing = () => typed.box === document.activeElement && typed.box.value !== typed.value
+
+function shortcuts() {
+  // Do what everyone is used to
+  const apple = /Mac|iP/.test(navigator.platform)
+  const named = (key, shift) => apple ? `${shift ? '⇧' : ''}⌘${key}` : `Ctrl+${shift ? 'Shift+' : ''}${key}`
+  $('undo').title = `Undo (${named('Z')})`
+  $('redo').title = `Redo (${named('Z', true)})`
+  $('save-scene').title = named('S')
+  $('save-as').title = named('S', true)
+
+  const note = e => {
+    typed = e.target.matches('input:is([type="text"], [type="number"])') ? {box: e.target, value: e.target.value} : {}
+  }
+  window.addEventListener('focusin', note)
+  window.addEventListener('change', note)
+  // Things that are done quickly one after another are still different changes
+  window.addEventListener('pointerdown', () => present && settle(), true)
+  window.addEventListener('keydown', e => {
+    if (!(e.metaKey || e.ctrlKey) || e.altKey) {
+      return
+    }
+    const key = e.key.toLowerCase()
+    if (key === 's') {
+      e.preventDefault()
+      if (e.repeat) {
+        return
+      }
+      if (typing()) {
+        // This is what makes use of what was typed
+        const {box} = typed
+        box.blur()
+        box.focus()
+      }
+      $(e.shiftKey ? 'save-as' : 'save-scene').click()
+    } else if ((key === 'z' || (key === 'y' && e.ctrlKey)) && !typing() &&
+        // Neither JSON nor what to search for is a part of the scene, so there it is up to the browser
+        !['json', 'search'].includes(document.activeElement.id)) {
+      e.preventDefault()
+      $(key === 'y' || e.shiftKey ? 'redo' : 'undo').click()
+    }
+  })
+}
+
 async function choose(path) {
   try {
     await open(path)
@@ -1816,6 +2000,9 @@ function setup() {
   $('open').onchange = e => choose(e.target.value)
   search()
   act('reset', () => open(current))
+  $('undo').onclick = () => travel(done, undone)
+  $('redo').onclick = () => travel(undone, done)
+  shortcuts()
   $('upscale').value = kept(UPSCALE)
   if ($('upscale').selectedIndex < 0) {
     $('upscale').value = ''

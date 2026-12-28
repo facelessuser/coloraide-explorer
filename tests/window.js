@@ -788,6 +788,179 @@ const TESTS = {
     same($('open').selectedOptions[0].text, 'first', 'file that it belongs to')
   },
 
+  async 'undo and redo'() {
+    window.confirm = () => true
+    const types = () => state().layers.map(l => l.type)
+    const usable = () => ['undo', 'redo'].map(id => !$(id).disabled)
+    const next = () => {
+      // What is done with a pointer is always a change of its own
+      $('scene').dispatchEvent(new PointerEvent('pointerdown', {button: 1, bubbles: true}))
+      $('scene').dispatchEvent(new PointerEvent('pointerup', {button: 1, bubbles: true}))
+    }
+    set($('open'), '')
+    await until(() => $('undo').disabled && state().title !== `test ${count}`, 'a new scene is open')
+    await settle()
+    same(usable(), [false, false], 'what can be used, as nothing changed')
+
+    await show({space: 'oklab', layers: [{type: 'gamut'}, {type: 'colors', colors: ['red']}]})
+    next()
+    const first = state()
+    document.querySelectorAll('#layers .toggle')[1].click()
+    document.querySelector('#layers .remove').click()
+    next()
+    set(control('Space'), 'srgb')
+    await settle()
+    same(types(), ['colors'], 'layers')
+
+    // It stays where it is seen from
+    drag(40, 20)
+    await settle()
+    const {camera} = state()
+    $('undo').click()
+    await settle()
+    same([state().space, types()], ['oklab', ['colors']], 'scene without the last change')
+    same(state().camera, camera, 'camera')
+    same(usable(), [true, true], 'what can be used')
+    $('undo').click()
+    await settle()
+    same(state(), {...first, camera}, 'scene without both changes')
+    same(drawn().scene.layers.length, 2, 'layers that are drawn')
+    same(
+      [...document.querySelectorAll('#layers .layer')].map(l => l.classList.contains('closed')), [false, true],
+      'layers that are closed'
+    )
+    $('redo').click()
+    $('redo').click()
+    await settle()
+    same([state().space, types()], ['srgb', ['colors']], 'scene with both changes')
+    same(usable(), [true, false], 'what can be used')
+
+    // Something else takes the place of what was undone
+    $('undo').click()
+    await settle()
+    set(control('Theme'), 'light')
+    await settle()
+    same(usable(), [true, false], 'what can be used after another change')
+
+    // Everything that a slider goes through is a single change
+    await show({space: 'oklab', cut: {channel: 'l', at: 0.5}, camera: {azimuth: 10, elevation: 10}})
+    next()
+    const before = state()
+    const slider = document.querySelector('#cut input[type="range"]')
+    for (const value of [0.6, 0.7, 0.8]) {
+      slider.value = value
+      slider.dispatchEvent(new Event('input', {bubbles: true}))
+      await frames()
+    }
+    slider.dispatchEvent(new Event('change', {bubbles: true}))
+    await settle()
+    near(state().cut.at, 0.8, 'cut')
+    $('undo').click()
+    await settle()
+    same(state(), before, 'scene before the slider was moved')
+    near(drawn().scene.cut.at, 0.5, 'cut that is drawn')
+  },
+
+  async 'undo in every view'() {
+    await show({space: 'oklab'})
+    const next = () => $('scene').dispatchEvent(new PointerEvent('pointerdown', {button: 1, bubbles: true}))
+    const seen = []
+    for (const view of VIEWS.slice(1)) {
+      next()
+      seen.push(state())
+      set(control('View'), view)
+      await settle()
+    }
+    const last = state()
+    for (const scene of [...seen].reverse()) {
+      $('undo').click()
+      await settle()
+      same(state(), scene, 'scene')
+      same(drawn().scene.view, scene.view, 'view that is drawn')
+    }
+    for (let i = 0; i < seen.length; i++) {
+      check(!$('redo').disabled, 'It should still be there')
+      $('redo').click()
+      await settle()
+    }
+    same(state(), last, 'scene')
+  },
+
+  async 'use the keyboard for undo and to save'() {
+    const asked = []
+    window.confirm = () => true
+    window.prompt = () => {
+      asked.push('name')
+      return 'keys'
+    }
+    const key = (name, options = {}) => {
+      const e = new KeyboardEvent('keydown', {key: name, ctrlKey: true, bubbles: true, cancelable: true, ...options})
+      document.activeElement.dispatchEvent(e)
+      return e.defaultPrevented
+    }
+    const shown = () => $('open').selectedOptions[0].text
+    const quiet = () => {
+      // What it says about saving is fine
+      $('status').textContent = ''
+      return settle()
+    }
+    const focus = box => {
+      box.focus()
+      if (!document.hasFocus()) {
+        box.dispatchEvent(new FocusEvent('focusin', {bubbles: true}))
+      }
+    }
+    await show({space: 'oklab'})
+    check(key('S', {shiftKey: true}), 'It should not be up to the browser')
+    await until(() => shown() === 'keys', 'it is saved')
+    same(asked, ['name'], 'questions')
+
+    // Turning it is nothing to save
+    drag(30, 10)
+    await quiet()
+    same(shown(), 'keys', 'name')
+    set(control('Space'), 'srgb')
+    await quiet()
+    same(shown(), '● keys', 'name of what is not saved')
+    check($('open').title.includes('Not saved'), $('open').title)
+    key('z')
+    await quiet()
+    same([state().space, shown()], ['oklab', 'keys'], 'scene after undo')
+    key('Z', {shiftKey: true})
+    await quiet()
+    same([state().space, shown()], ['srgb', '● keys'], 'scene after redo')
+    key('z')
+    key('y')
+    await quiet()
+    same(state().space, 'srgb', 'space')
+    key('s')
+    await until(() => shown() === 'keys', 'it is saved')
+    same(asked, ['name'], 'questions, as it has a name')
+    // What was saved can still be undone
+    key('z')
+    await quiet()
+    same([state().space, shown()], ['oklab', '● keys'], 'scene after undo')
+
+    // While typing it is about the text
+    const title = control('Title')
+    focus(title)
+    title.value = 'typed'
+    check(!key('z'), 'It should be up to the browser')
+    same(state().space, 'oklab', 'space')
+    title.dispatchEvent(new Event('change', {bubbles: true}))
+    check(key('z'), 'It should be about the scene')
+    await quiet()
+    check(state().title !== 'typed', 'It should be gone')
+    // This cannot be focused while it is closed
+    const section = $('json').closest('details')
+    const {open} = section
+    section.open = true
+    focus($('json'))
+    check(!key('z'), 'It should be up to the browser')
+    section.open = open
+    document.activeElement.blur()
+  },
+
   async 'reset the range in 2D'() {
     window.confirm = () => true
     window.prompt = () => 'flat'
@@ -931,7 +1104,7 @@ async function reloaded(before) {
   // What there was before is all still there, even without saving it
   await until(() => $('json').value && $('status').textContent.includes('nope'), 'the scene is back')
   same(state(), JSON.parse(before), 'scene')
-  same($('open').selectedOptions[0].text, 'first', 'file that it belongs to')
+  same($('open').selectedOptions[0].text, '● first', 'file that it belongs to')
   // Even with something in it that is wrong
   same(control('Focus').value, 'nope', 'focus')
   check($('status').textContent.includes('not a recognized color'), 'It should say what is wrong')
