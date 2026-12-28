@@ -382,7 +382,7 @@ class TestRender(unittest.TestCase):
         whole, one, several = (self.share(n, self.vivid) for n in ('whole-wire', 'inside-one', 'inside'))
         self.assertGreater(one, whole * 1.5)
         self.assertGreater(several, one * 1.05)
-        self.assertGreater(self.share('inside-cut', self.vivid), 0.03)
+        self.assertGreater(self.share('inside-cut', self.vivid), 0.02)
 
     def test_solid(self):
         """Test that a gamut has all kinds of colors, and that there are none without it."""
@@ -487,7 +487,7 @@ class TestRender(unittest.TestCase):
             return abs((math.degrees(math.atan2(c['b'], c['a'])) - 30 + 90) % 180 - 90) < 6
 
         shown = self.share('hue', self.vivid)
-        self.assertGreater(shown, 0.03)
+        self.assertGreater(shown, 0.02)
         self.assertGreater(self.share('hue', lambda *rgb: self.vivid(*rgb) and right(*rgb)), shown * 0.9)
 
     def test_cie(self):

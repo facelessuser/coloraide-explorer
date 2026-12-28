@@ -224,6 +224,9 @@ const PICTURE = {
 const TETRAHEDRA = [[0, 1, 3, 7], [0, 3, 2, 7], [0, 2, 6, 7], [0, 6, 4, 7], [0, 4, 5, 7], [0, 5, 1, 7]]
 
 // Whether a gamut is filled in where it is cut
+// How much room there is in 3D between what can be plotted and the grid and walls around it
+const PADDING = 0.08
+
 export const faced = ({type, style, face}) => type === 'slice' || style === 'solid' || (style === 'wire' && face)
 
 export class Renderer {
@@ -771,8 +774,10 @@ export class Renderer {
       return step
     })
     const spans = lo.map((v, d) => hi[d] - v)
-    const flat = kind === 'polar' ? 2 : 1.65
-    let scale = spans.map((s, d) => (d < 2 ? flat : 1.6) / s)
+    // Padding is part of the size, so that everything still fits
+    const room = this.scene.view === '3d' ? PADDING : 0
+    const flat = (kind === 'polar' ? 2 : 1.65) - room * 2
+    let scale = spans.map((s, d) => (d < 2 ? flat : 1.6 - room) / s)
     if (this.scene.proportions === 'true') {
       const even = Math.min(...spans.map(s => flat / s))
       scale = [even, even, even]
@@ -1085,11 +1090,13 @@ export class Renderer {
   ground() {
     // The grid is always behind everything, which is above it when seen from below
     const {fit: {lo, hi}, scene: {camera}} = this
-    return camera.elevation < 0 ? this.along(hi[2], 2) + 0.08 : this.along(lo[2], 2) - 0.08
+    return camera.elevation < 0 ? this.along(hi[2], 2) + PADDING : this.along(lo[2], 2) - PADDING
   }
 
   edges() {
-    return [0, 1].map(d => [this.along(this.fit.lo[d], d), this.along(this.fit.hi[d], d)])
+    // Where the grid and the walls end along every axis, which is a bit further out than the last ticks
+    const {lo, hi} = this.fit
+    return AXES.map(d => [this.along(lo[d], d) - PADDING, this.along(hi[d], d) + PADDING])
   }
 
   board(alpha, line = 1.5) {
@@ -1122,13 +1129,14 @@ export class Renderer {
         last = {p, w}
       }
     }
+    const sides = this.edges()
     // Walls go from the grid to the other end
-    const ends = [Math.min(z, this.along(fit.lo[2], 2)), Math.max(z, this.along(fit.hi[2], 2))]
+    const ends = sides[2]
     const levels = this.ticks(2).map(t => this.along(t, 2))
     const lines = []
     const outlines = []
     if (fit.kind === 'polar') {
-      const reach = this.along(fit.hi[0], 0)
+      const [, reach] = sides[0]
       const at = (a, r, h = z) => [r * Math.cos(a), r * Math.sin(a), h]
       const arc = (r, from, to, h = z) => Array.from({length: 121}, (_, k) => at(from + (to - from) * k / 120, r, h))
       const ring = r => arc(r, 0, TAU)
@@ -1148,7 +1156,6 @@ export class Renderer {
         }
       }
     } else {
-      const sides = this.edges()
       const [[x0, x1], [y0, y1]] = sides
       lines.push(...this.ticks(0).map(t => [[this.along(t, 0), y0, z], [this.along(t, 0), y1, z]]))
       lines.push(...this.ticks(1).map(t => [[x0, this.along(t, 1), z], [x1, this.along(t, 1), z]]))
@@ -1190,7 +1197,7 @@ export class Renderer {
     const list = []
     const write = (text, point, strong = false) => list.push({text, point, strong})
     if (fit.kind === 'polar') {
-      const reach = this.along(fit.hi[0], 0)
+      const [, reach] = this.edges()[0]
       const ring = (a, r) => [Math.cos(a) * r, Math.sin(a) * r, z]
       for (let k = 0; k < 12; k++) {
         write(angle(k / 12 * turn, turn), ring(k / 12 * TAU, reach * 1.1))
@@ -1202,7 +1209,7 @@ export class Renderer {
       this.ticks(0).filter(v => v > 0)
         .slice(0, -1)
         .forEach(t => write(tidy(t), ring(spoke, this.along(t, 0))))
-      write(names[1], ring(spoke + 0.13, reach * 0.93), true)
+      write(names[1], ring(spoke + 0.13, (reach - PADDING) * 0.93), true)
     } else {
       const [x, y] = this.edges()
       const near = [x, y].map((side, d) => side[back[d] > 0 ? 1 : 0])
@@ -1235,7 +1242,7 @@ export class Renderer {
 
     let corner = null
     if (fit.kind === 'polar') {
-      const reach = this.along(fit.hi[0], 0)
+      const [, reach] = this.edges()[0]
       corner = [0, 1].map(d => -right[d] * reach * (walls ? 1 : 1.2))
     } else {
       const [x, y] = this.edges()
@@ -1243,9 +1250,9 @@ export class Renderer {
       corner = x.flatMap(a => y.map(b => [a, b])).sort((a, b) => project([...a, 0])[0] - project([...b, 0])[0])[0]
     }
 
-    const [bottom, top] = [this.along(fit.lo[2], 2), this.along(fit.hi[2], 2)]
-    const [x0, y0] = project([...corner, Math.min(z, bottom)])
-    const [x1, y1] = project([...corner, Math.max(z, top)])
+    const [bottom, top] = this.edges()[2]
+    const [x0, y0] = project([...corner, bottom])
+    const [x1, y1] = project([...corner, top])
     // Looking straight down, there is no height to label
     if (Math.hypot(x1 - x0, y1 - y0) > 60) {
       const marks = this.ticks(2).map(t => [t, ...project([...corner, this.along(t, 2)])])
@@ -1275,7 +1282,7 @@ export class Renderer {
       pen.fillStyle = gray(theme.text)
       pen.textAlign = 'center'
       // On the side that is away from the grid
-      pen.fillText(names[2], z > top ? x0 : x1, z > top ? y0 + 16 : y1 - 16)
+      pen.fillText(names[2], z > 0 ? x0 : x1, z > 0 ? y0 + 16 : y1 - 16)
     }
   }
 

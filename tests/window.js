@@ -378,6 +378,20 @@ const TESTS = {
     same(document.documentElement.style.colorScheme, 'light', 'theme of the window')
   },
 
+  async 'there is room around solids'() {
+    // These go all the way to the last tick on every side
+    for (const space of ['srgb', 'hsl']) {
+      await show({space})
+      const {position} = drawn().solids[0]
+      const edges = drawn().edges()
+      for (const [d, [low, high]] of edges.entries()) {
+        const values = position.filter((_, i) => i % 3 === d)
+        near(values.reduce((a, b) => Math.min(a, b)) - low, 0.08, `${space}, below ${d}`, 0.01)
+        near(high - values.reduce((a, b) => Math.max(a, b)), 0.08, `${space}, above ${d}`, 0.01)
+      }
+    }
+  },
+
   async 'cut it open'() {
     await show({space: 'oklch'})
     set(control('Where'), 'h')
