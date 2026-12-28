@@ -11,7 +11,8 @@ import threading
 import unittest
 from pathlib import Path
 from unittest import mock
-from coloraide_explorer import commands, scene
+from coloraide_explorer import commands
+from coloraide_explorer.layers import LAYERS
 from coloraide_explorer.server import Handler, Server
 from . import util
 
@@ -63,7 +64,7 @@ class TestWindow(unittest.TestCase):
         """Have a browser do everything."""
 
         # The window doesn't know about this one, other than by what it is told
-        layers = mock.patch.dict(scene.LAYERS, {'made-up': util.made_up()})
+        layers = mock.patch.dict(LAYERS, {'made-up': util.made_up()})
         layers.start()
         cls.addClassCleanup(layers.stop)
         temp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)

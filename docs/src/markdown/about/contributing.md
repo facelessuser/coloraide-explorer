@@ -112,7 +112,11 @@ In `coloraide_explorer`:
 
 File               | Description
 ------------------ | -----------
-`scene.py`         | What a scene can contain and how it becomes geometry.
+`scene.py`         | Checks scenes, and turns them into what is drawn.
+`fields.py`        | What a scene can contain.
+`layers.py`        | Every kind of layer, and what plots it.
+`geometry.py`      | Turns colors into positions, points, lines, solids, and slices.
+`charts.py`        | What is in charts.
 `color.py`         | Decides which Color object everything uses.
 `commands.py`      | What the command line does.
 `server.py`        | Serves the page and does the math.
@@ -129,6 +133,6 @@ File               | Description
 `page/common.js`   | What the drawing code has in common.
 `page/app.js`      | The window.
 
-To add a kind of layer, write a function that plots it, and describe it in `LAYERS`, in `scene.py`: where it is shown, its
+To add a kind of layer, write a function that plots it, and describe it in `LAYERS`, in `layers.py`: where it is shown, its
 fields, and what is special about it, such as having points or a solid. Fields that all layers with lines or points have are
 added to it, and the window creates the controls. A test makes sure that its fields are in the documentation.

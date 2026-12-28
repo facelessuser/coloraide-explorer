@@ -11,7 +11,8 @@ import webbrowser
 from pathlib import Path
 import coloraide
 from . import color
-from .scene import SceneError, normalize, plot, set_defaults, takes_text
+from .fields import SceneError
+from .scene import normalize, plot, set_defaults, takes_text
 from .server import SCENES, Server
 
 # Belongs to whoever is using this, so it is wherever they are working

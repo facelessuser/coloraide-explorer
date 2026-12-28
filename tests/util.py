@@ -4,26 +4,28 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
-from coloraide_explorer import commands, scene
+from coloraide_explorer import commands, geometry, scene
+from coloraide_explorer.color import Color
+from coloraide_explorer.fields import Layer, SceneError, parse
 
 
 def made_up():
     """Describe a kind of layer that has a bit of everything, as if someone just added it."""
 
     def plot(layer, given):
-        color = scene.parse(layer['mark'])
+        color = parse(layer['mark'])
         # Only what is asked for again tells where the slice is by now
         label = '' if given['view'] == '3d' else f"{given['cut']['at'] or 0:.2f}"
         return {
-            'marks': [scene.mark(color, given, label=label)],
-            'lines': [scene.line([color, scene.Color('white')], given)]
+            'marks': [geometry.mark(color, given, label=label)],
+            'lines': [geometry.line([color, Color('white')], given)]
         }
 
     fields = {
         'gamut': ('choice', 'display-p3', 'gamuts'), 'within': ('choice', '', 'limits'), 'mark': ('text', 'red'),
         'extra': ('bool', False)
     }
-    return scene.Layer(
+    return Layer(
         plot, ['2d', '3d'], fields, only={'extra': ['2d']}, points=True, solid=True, follows=True,
         through=lambda layer: [layer['mark']]
     )
@@ -34,7 +36,7 @@ def has_browser():
 
     try:
         return bool(commands.find_browser())
-    except scene.SceneError:
+    except SceneError:
         return False
 
 
@@ -63,7 +65,7 @@ class Case(unittest.TestCase):
     def fails(self, text, given):
         """Check that a scene is refused, and that it says why."""
 
-        with self.assertRaises(scene.SceneError) as e:
+        with self.assertRaises(SceneError) as e:
             scene.normalize(given)
         self.assertIn(text, str(e.exception))
 

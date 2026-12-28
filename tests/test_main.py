@@ -11,6 +11,7 @@ from urllib.parse import urlsplit
 import coloraide
 from coloraide_explorer import __main__ as main
 from coloraide_explorer import __version__, commands, scene
+from coloraide_explorer.fields import SCENE, SceneError
 from . import util
 
 
@@ -48,7 +49,7 @@ class TestChange(util.Case):
         """Test what can't be changed."""
 
         for setting in ('space', 'layers.1.gamut=srgb', 'layers.a.gamut=srgb', 'title.a=1'):
-            with self.subTest(setting=setting), self.assertRaises(scene.SceneError):
+            with self.subTest(setting=setting), self.assertRaises(SceneError):
                 self.change(setting, title='text', layers=[{}])
 
 
@@ -75,7 +76,7 @@ class TestOutputs(util.FolderCase):
 
         wrong = ((['a.json'], 'a.jpg'), (['a.json', 'b.json'], 'a.png'), (['x/a.json', 'y/a.json'], None))
         for sources, output in wrong:
-            with self.subTest(sources=sources), self.assertRaises(scene.SceneError):
+            with self.subTest(sources=sources), self.assertRaises(SceneError):
                 self.outputs(sources, output)
 
 
@@ -200,8 +201,8 @@ class TestMain(util.FolderCase):
         """Put the defaults back once done."""
 
         super().setUp()
-        before = dict(scene.SCENE)
-        self.addCleanup(lambda: scene.SCENE.update(before))
+        before = dict(SCENE)
+        self.addCleanup(lambda: SCENE.update(before))
 
     def run_main(self, *args):
         """Run a command, returning its exit code and what it said."""
@@ -329,5 +330,5 @@ class TestMain(util.FolderCase):
         with mock.patch.dict('os.environ', {'EXPLORER_BROWSER': 'mine'}):
             self.assertEqual(commands.find_browser(), 'mine')
         with mock.patch.dict('os.environ', {'EXPLORER_BROWSER': ''}), mock.patch.object(commands, 'APPS', ()):
-            with mock.patch('shutil.which', return_value=None), self.assertRaises(scene.SceneError):
+            with mock.patch('shutil.which', return_value=None), self.assertRaises(SceneError):
                 commands.find_browser()

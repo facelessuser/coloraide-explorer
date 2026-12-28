@@ -3,7 +3,8 @@ import http.client
 import json
 import threading
 from pathlib import Path
-from coloraide_explorer import scene
+from coloraide_explorer import geometry, scene
+from coloraide_explorer.fields import DETAIL, SceneError
 from coloraide_explorer.server import PAGE, Files, Jobs, Server
 from . import util
 
@@ -67,7 +68,7 @@ class TestFiles(util.FolderCase):
     def test_no_other_folders(self):
         """Test that folders are not made up because of a typing mistake."""
 
-        with self.assertRaises(scene.SceneError):
+        with self.assertRaises(SceneError):
             Files().save({}, 'nope/mine')
         self.assertFalse(Path('scenes').exists())
 
@@ -75,11 +76,11 @@ class TestFiles(util.FolderCase):
         """Test files that can't be used."""
 
         files = Files()
-        with self.assertRaises(scene.SceneError):
+        with self.assertRaises(SceneError):
             files.open('missing')
         path = self.folder / 'broken.json'
         path.write_text('{', 'utf-8')
-        with self.assertRaises(scene.SceneError):
+        with self.assertRaises(SceneError):
             files.open(str(path))
 
     def test_new(self):
@@ -213,8 +214,8 @@ class TestServer(util.FolderCase):
             'POST', '/model', json.dumps({'scene': given, 'layer': 0, 'full': False}), **{'X-Explorer': '1'}
         )
         self.assertEqual((status, kind), (200, 'application/octet-stream'))
-        options = {k: given[k] for k in (*scene.SHOWN, 'detail')}
-        positions, colors = scene.sample({**options, 'gamut': 'srgb', 'full': False}, 0, scene.DETAIL['draft'][0])
+        options = {k: given[k] for k in (*geometry.SHOWN, 'detail')}
+        positions, colors = geometry.sample({**options, 'gamut': 'srgb', 'full': False}, 0, DETAIL['draft'][0])
         self.assertTrue(body == positions + colors)
 
     def test_surfaces(self):
@@ -226,8 +227,8 @@ class TestServer(util.FolderCase):
                 'POST', '/model', json.dumps({'scene': given, 'layer': 0}), **{'X-Explorer': '1'}
             )
             self.assertEqual((status, kind), (200, 'application/octet-stream'))
-            options = scene.surfaces(given['layers'][0], given)
-            self.assertTrue(body == b''.join(scene.sample_surfaces(options, 0, 16 * 3 * len(colors))))
+            options = geometry.surfaces(given['layers'][0], given)
+            self.assertTrue(body == b''.join(geometry.sample_surfaces(options, 0, 16 * 3 * len(colors))))
 
     def test_mapped(self):
         """Test that a slice that is mapped in parts is the same as one that is not, and that it can be a rough one."""
@@ -241,8 +242,8 @@ class TestServer(util.FolderCase):
             self.assertEqual((status, kind), (200, 'application/octet-stream'))
             sizes.append(len(body))
             if quick:
-                options = scene.lattice(given['layers'][0], {**given, 'detail': 'draft'})
-                places, colors = scene.sample_mapped(options, 0, options['grid'][1] + 1)
+                options = geometry.lattice(given['layers'][0], {**given, 'detail': 'draft'})
+                places, colors = geometry.sample_mapped(options, 0, options['grid'][1] + 1)
                 self.assertTrue(body == places + colors)
         self.assertLess(sizes[0], sizes[1])
 

@@ -8,8 +8,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from itertools import pairwise
 from pathlib import Path
 from urllib.parse import urlsplit
-from . import chromaticity, filters
+from . import chromaticity, filters, geometry
 from . import scene as scenes
+from .color import Color
+from .fields import DETAIL, SceneError
+from .layers import LAYERS
 
 HERE = Path(__file__).parent
 # Belongs to whoever is using this, so unless they say otherwise, it is wherever they are working
@@ -70,9 +73,9 @@ class Files:
         except FileNotFoundError:
             return None
         except OSError as e:
-            raise scenes.SceneError(f'{path}: {e.strerror}') from e
+            raise SceneError(f'{path}: {e.strerror}') from e
         except ValueError as e:
-            raise scenes.SceneError(f'{path}: {e}') from e
+            raise SceneError(f'{path}: {e}') from e
 
     def open(self, name, beside=''):
         """Open a scene."""
@@ -80,7 +83,7 @@ class Files:
         path = self.locate(name, beside)
         scene = self.read(path)
         if scene is None and str(path) not in self.others:
-            raise scenes.SceneError(f'{path} does not exist')
+            raise SceneError(f'{path} does not exist')
         return {'scene': scene and scenes.normalize(scene), **self.used(path)}
 
     def save(self, scene, name, current='', overwrite=False):
@@ -94,7 +97,7 @@ class Files:
             try:
                 base = self.read(Path(current))
                 scene = scenes.trim(scene, base) if base else scene
-            except scenes.SceneError:
+            except SceneError:
                 # Whatever it was, it is no longer of any use
                 pass
         try:
@@ -103,7 +106,7 @@ class Files:
                 path.parent.mkdir(exist_ok=True)
             path.write_text(json.dumps(scene, indent=2, ensure_ascii=False) + '\n', 'utf-8')
         except OSError as e:
-            raise scenes.SceneError(f'{path}: {e.strerror}') from e
+            raise SceneError(f'{path}: {e.strerror}') from e
         return self.used(path)
 
 
@@ -119,14 +122,14 @@ class Models:
         self.size = size
         self.lock = threading.Lock()
 
-    def get(self, options, work=scenes.sample, count=0):
+    def get(self, options, work=geometry.sample, count=0):
         """Get the positions, followed by the colors, of a solid, or of what else there is a certain count of."""
 
         key = json.dumps(options, sort_keys=True)
         with self.lock:
             future = self.cache.get(key)
             if future is None:
-                count = count or scenes.DETAIL[options['detail']][0]
+                count = count or DETAIL[options['detail']][0]
                 edges = sorted({count * i // (self.workers * 2) for i in range(self.workers * 2 + 1)})
                 future = [self.pool.submit(work, options, a, b) for a, b in pairwise(edges)]
                 self.cache[key] = future
@@ -252,7 +255,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.respond({})
                 return
             self.answer(path, json.loads(body or b'null'))
-        except scenes.SceneError as e:
+        except SceneError as e:
             self.respond({'error': str(e)}, status=400)
         except (BrokenPipeError, ConnectionResetError):
             # The page moved on
@@ -271,38 +274,38 @@ class Handler(BaseHTTPRequestHandler):
         elif path == '/model':
             scene = scenes.normalize(data['scene'])
             layer = scene['layers'][data['layer']]
-            surfaces = scenes.LAYERS[layer['type']].surfaces
+            surfaces = LAYERS[layer['type']].surfaces
             if surfaces:
                 options = surfaces(layer, scene)
                 count = options['grid'][0] * len(options['surfaces'])
-                body = server.models.get(options, scenes.sample_surfaces, count) if count else b''
+                body = server.models.get(options, geometry.sample_surfaces, count) if count else b''
                 self.respond(body, 'application/octet-stream')
                 return
-            options = {k: scene[k] for k in (*scenes.SHOWN, 'detail')}
+            options = {k: scene[k] for k in (*geometry.SHOWN, 'detail')}
             options.update(gamut=layer['gamut'], within=layer['within'], full=bool(data['full']))
             if scene['view'] == '2d':
-                options['lay'] = scenes.laid(scene)
+                options['lay'] = geometry.laid(scene)
             self.respond(server.models.get(options), 'application/octet-stream')
         elif path == '/mapped':
             scene = scenes.normalize(data['scene'])
             if data.get('quick'):
                 scene['detail'] = 'draft'
-            options = scenes.lattice(scene['layers'][data['layer']], scene)
+            options = geometry.lattice(scene['layers'][data['layer']], scene)
             self.respond(
-                server.models.get(options, scenes.sample_mapped, options['grid'][1] + 1), 'application/octet-stream'
+                server.models.get(options, geometry.sample_mapped, options['grid'][1] + 1), 'application/octet-stream'
             )
         elif path == '/probe':
             if data.get('light'):
                 white = chromaticity.WHITES[data['white']]
                 most = max(data['light'])
-                c = scenes.Color(chromaticity.LINEAR[data['display']], [max(0, v / most) for v in data['light']])
+                c = Color(chromaticity.LINEAR[data['display']], [max(0, v / most) for v in data['light']])
                 rgb = c.convert(data['display']).coords(nans=False)
                 self.respond({
                     'text': chromaticity.describe(data['light'], white, data['display']),
                     'rgb': filters.look(rgb, data['display'], data['filter'])
                 })
             else:
-                self.respond({'text': scenes.probe(data['space'], data['point'], data.get('layout'))})
+                self.respond({'text': geometry.probe(data['space'], data['point'], data.get('layout'))})
         elif path == '/open':
             self.respond(server.files.open(data['name'], data['current']))
         elif path == '/save':
