@@ -66,6 +66,14 @@ export class Chart {
     return [low - extra, high + extra]
   }
 
+  refit() {
+    // Take on another range before it is drawn
+    if (this.frame) {
+      const {width, height} = this.renderer.view
+      this.prepare(width, height)
+    }
+  }
+
   prepare(width, height) {
     const {chart, renderer: {scene: {plane}}} = this
     const pen = this.renderer.under.getContext('2d')

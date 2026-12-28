@@ -25,6 +25,30 @@ let renderer = null
 
 // ---- Getting what is needed to draw ----
 
+async function numbers(path, body) {
+  // Ask for something that is made of a lot of numbers
+  const response = await post(path, body)
+  if (!response.ok) {
+    throw new Error((await response.json()).error)
+  }
+  return new Float32Array(await response.arrayBuffer())
+}
+
+function recall(kept, most, key, get) {
+  // Only get what isn't there yet, and keep the most recent
+  const found = kept.get(key)
+  if (found) {
+    return found
+  }
+  const promise = get()
+  kept.set(key, promise)
+  promise.catch(() => kept.delete(key))
+  if (kept.size > most) {
+    kept.delete(kept.keys().next().value)
+  }
+  return promise
+}
+
 const models = new Map()
 
 // Everything that colors are filtered with, one after the other. Only several of them are a list.
@@ -36,16 +60,9 @@ function model(scene, index, layout) {
   const layer = scene.layers[index]
   const full = layer.type === 'slice' || layer.style === 'cloud' || (faced(layer) && Boolean(scene.cut.channel))
   const key = [scene.space, layer.gamut, layer.within, scene.display, scene.fit, scene.detail, filtersOf(scene).length && JSON.stringify(scene.filter), layout.flat && [layout.order, layout.fixed]].join('|')
-  const found = models.get(`${key}|true`) || models.get(`${key}|${full}`)
-  if (found) {
-    return found
-  }
-  const promise = (async () => {
-    const response = await post('/model', {scene, layer: index, full})
-    if (!response.ok) {
-      throw new Error((await response.json()).error)
-    }
-    const values = new Float32Array(await response.arrayBuffer())
+  // One that has an inside is good for everything
+  return models.get(`${key}|true`) || recall(models, 24, `${key}|${full}`, async () => {
+    const values = await numbers('/model', {scene, layer: index, full})
     const half = values.length / 2
     const [position, color] = [values.slice(0, half), values.slice(half)]
     // Points that couldn't be resolved borrow from their neighbor
@@ -56,31 +73,15 @@ function model(scene, index, layout) {
       }
     }
     return {position, color, full}
-  })()
-  models.set(`${key}|${full}`, promise)
-  promise.catch(() => models.delete(`${key}|${full}`))
-  if (models.size > 24) {
-    models.delete(models.keys().next().value)
-  }
-  return promise
+  })
 }
 
 const surfaces = new Map()
 
 function surround(scene, index, options) {
   // Get every surface of a layer, all of which are solids of their own
-
-  const key = JSON.stringify(options)
-  const found = surfaces.get(key)
-  if (found) {
-    return found
-  }
-  const promise = (async () => {
-    const response = await post('/model', {scene, layer: index})
-    if (!response.ok) {
-      throw new Error((await response.json()).error)
-    }
-    const values = new Float32Array(await response.arrayBuffer())
+  return recall(surfaces, 24, JSON.stringify(options), async () => {
+    const values = await numbers('/model', {scene, layer: index})
     const {grid, surfaces: {length: count}} = options
     const half = values.length / 2
     const size = half / count
@@ -90,13 +91,7 @@ function surround(scene, index, options) {
       full: true,
       grid
     }))
-  })()
-  surfaces.set(key, promise)
-  promise.catch(() => surfaces.delete(key))
-  if (surfaces.size > 24) {
-    surfaces.delete(surfaces.keys().next().value)
-  }
-  return promise
+  })
 }
 
 const mapped = new Map()
@@ -104,29 +99,14 @@ const mapped = new Map()
 function mapColors(scene, index, field, quick) {
   // Get all the colors of a slice once they were mapped, which can be a rough version while something is dragged
 
-  const key = JSON.stringify({...field.options, grid: null})
-  const fine = `${key}|${scene.detail}`
-  const found = mapped.get(fine)
-  if (found) {
-    return found
-  }
-  const promise = (async () => {
-    const response = await post('/mapped', {scene, layer: index, quick})
-    if (!response.ok) {
-      throw new Error((await response.json()).error)
-    }
-    const values = new Float32Array(await response.arrayBuffer())
+  const key = `${JSON.stringify({...field.options, grid: null})}|${scene.detail}`
+  const get = async () => {
+    const values = await numbers('/mapped', {scene, layer: index, quick})
     const count = values.length / 5
     return {places: values.subarray(0, count * 2), color: values.subarray(count * 2)}
-  })()
-  if (!quick) {
-    mapped.set(fine, promise)
-    promise.catch(() => mapped.delete(fine))
-    if (mapped.size > 8) {
-      mapped.delete(mapped.keys().next().value)
-    }
   }
-  return promise
+  // A rough version isn't worth keeping
+  return quick && !mapped.has(key) ? get() : recall(mapped, 8, key, get)
 }
 
 async function prepare(raw, quick = false) {
@@ -221,7 +201,43 @@ function refine() {
   }
 }
 
+// Whether what is drawn has the same axes as the scene, which it doesn't until others were asked for
+const alike = scene => ['space', 'view'].every(name => scene[name] === state[name])
+
+function cutPosition() {
+  // Where the cut is. If that is up to a color, or to nobody, only what is drawn can tell.
+  const {channel, at, through} = state.cut
+  if (!through && at !== null) {
+    return at
+  }
+  const {scene} = renderer
+  return scene && alike(scene) && scene.cut.channel === channel ? scene.cut.at : null
+}
+
+function sync(scene = renderer.scene, at = scene?.cut.at) {
+  // Pass on everything that can change without having to get anything again. Nothing else changes what is drawn, so all
+  // that others have to do is to change the scene, and to draw it again.
+
+  if (!scene) {
+    return
+  }
+  const {camera, cut, plane, diagram, layers} = state
+  scene.camera = {...camera}
+  if (!alike(scene)) {
+    return
+  }
+  scene.plane = structuredClone(plane)
+  scene.diagram.opacity = diagram.opacity
+  if (scene.cut.channel === cut.channel) {
+    scene.cut = {...cut, at: cut.through || cut.at === null ? at : cut.at}
+  }
+  if (scene === renderer.scene) {
+    layers.filter(l => l.type === 'slice' && !l.through).forEach(l => renderer.slide(identify(l), l))
+  }
+}
+
 function redraw() {
+  sync()
   clearTimeout(rest)
   if (!dirty) {
     dirty = true
@@ -605,7 +621,6 @@ function tie(layer, names, made) {
     layer.at = Number(Number(range.value).toPrecision(4))
     layer.through = through.value = ''
     at.value = layer.at
-    renderer.slide(identify(layer), layer.at)
     moved()
   }
   made[names.indexOf('at') * 2 + 1] = element('div', {className: 'position'}, at, range)
@@ -695,26 +710,19 @@ function buildDiagram() {
         // The axes are not the same anymore
         plane.x = plane.y = null
       } else if (name === 'opacity') {
-        renderer.scene.diagram.opacity = diagram.opacity
         moved()
         return
       }
       refresh()
     }),
-    ...controls(plane, info.plane, ['x', 'y'], () => {
-      renderer.scene.plane = structuredClone(plane)
-      moved()
-    })
+    ...controls(plane, info.plane, ['x', 'y'], moved)
   )
 }
 
 function buildAxes() {
   // What a chart has in place of a cut, only one that has a single panel can be zoomed up and down
   $('cut-title').textContent = 'Range'
-  $('cut').replaceChildren(...controls(state.plane, info.plane, stacked.includes(state.view) ? ['x'] : ['x', 'y'], () => {
-    renderer.scene.plane = structuredClone(state.plane)
-    moved()
-  }))
+  $('cut').replaceChildren(...controls(state.plane, info.plane, stacked.includes(state.view) ? ['x'] : ['x', 'y'], moved))
 }
 
 function holdAnother(free, limits, release) {
@@ -813,7 +821,7 @@ function buildCut() {
     const [lo, hi] = cutRange()
     const step = Number(((hi - lo) / 500).toPrecision(2))
     const hue = slices[cut.channel] < 0
-    const at = (cut.through || cut.at === null) && renderer.scene ? renderer.scene.cut.at : cut.at
+    const at = cutPosition()
     const value = at === null ? hue ? 0 : (lo + hi) / 2 : at
     const range = element('input', {type: 'range', min: lo, max: hi, step, value, ariaLabel: 'Position of the cut'})
     const number = element('input', {type: 'number', step: 'any', value: Number(value.toPrecision(4)), id: 'cut-at'})
@@ -826,13 +834,11 @@ function buildCut() {
     }
     const move = v => {
       pin()
-      const turned = hue ? (v - (renderer.scene.cut.at || 0)) / info.spaces[state.space].turn * 360 : 0
+      const turned = hue ? (v - (cutPosition() || 0)) / info.spaces[state.space].turn * 360 : 0
       cut.at = v
       // It no longer follows a color
       cut.through = ''
       through.value = ''
-      // Turn with the cut so that it always stays in view
-      renderer.scene.cut = {...cut}
       if (flat) {
         moved()
         if (state.layers.some(l => l.visible && ['delta-e', 'mapped'].includes(l.type))) {
@@ -841,6 +847,7 @@ function buildCut() {
         }
         return
       }
+      // Turn with the cut so that it always stays in view
       turn(state.camera.azimuth + turned, state.camera.elevation)
     }
     range.oninput = () => {
@@ -861,7 +868,7 @@ function buildCut() {
     }
     const flip = element('input', {type: 'checkbox', checked: cut.flip, id: 'cut-flip'})
     flip.onchange = () => {
-      cut.flip = renderer.scene.cut.flip = flip.checked
+      cut.flip = flip.checked
       faceCut()
     }
     range.className = 'wide'
@@ -876,7 +883,7 @@ function buildCut() {
     if (free.length) {
       parts.push(...holdAnother(free, limits, () => {
         // It no longer follows a color either
-        cut.at ??= renderer.scene.cut.at
+        cut.at ??= cutPosition()
         cut.through = through.value = ''
       }))
     }
@@ -895,7 +902,6 @@ function buildCut() {
           plane.x = plane.y = null
           buildCut()
         }
-        renderer.scene.plane = structuredClone(plane)
         moved()
       }))
     } else {
@@ -958,12 +964,17 @@ function fillSlices(scene) {
   return scene
 }
 
+function overlook() {
+  // What was under the pointer is no longer there
+  looking++
+  $('probe').hidden = true
+}
+
 let filling = 0
 
 function moved() {
   // Something changed that only takes drawing it again
-  looking++
-  $('probe').hidden = true
+  overlook()
   remember()
   redraw()
   if (state.view === '2d' && state.layers.some(l => l.visible && l.type === 'mapped')) {
@@ -1075,20 +1086,12 @@ async function refresh({animate = true, dragging = false} = {}) {
       return
     }
     // The camera, the cut, and slices can be moved while waiting
-    ready.scene.camera = {...state.camera}
-    ready.scene.cut = {...state.cut, at: state.cut.through || state.cut.at === null ? ready.at : state.cut.at}
-    ready.scene.plane = structuredClone(state.plane)
-    state.layers.forEach((layer, i) => {
-      if (ready.plots[i].slice && !layer.through) {
-        ready.plots[i].slice.at = layer.at
-      }
-    })
+    sync(ready.scene, ready.at)
     renderer.update(ready)
     sliders.forEach(follow => follow())
     results = ready.plots
     showReports()
-    looking++
-    $('probe').hidden = true
+    overlook()
     if (!$('cut').contains(document.activeElement)) {
       buildCut()
     }
@@ -1113,31 +1116,12 @@ async function refresh({animate = true, dragging = false} = {}) {
   }
 }
 
-function complete(scene) {
-  // Fill in what was left out, just as the server would
-
-  const fill = (given, fields) => Object.fromEntries(
-    Object.entries(fields).map(([n, f]) => [n, structuredClone(given && n in given ? given[n] : f.default)])
-  )
-  const unknown = (scene.layers || []).find(l => !(l.type in info.layers))
-  if (unknown || !(!('space' in scene) || scene.space in info.spaces)) {
-    throw new Error('That scene has a layer or a space that does not exist')
-  }
-  // Only CIE diagrams used to have a legend that could be off
-  const old = scene.diagram?.legend === false ? {legend: 'none'} : {}
-  return fillSlices({
-    ...fill({...old, ...scene}, info.fields),
-    camera: fill(scene.camera, info.camera),
-    cut: fill(scene.cut, info.cut),
-    plane: fill(scene.plane, info.plane),
-    diagram: fill(scene.diagram, info.diagram),
-    filter: Array.isArray(scene.filter) ? scene.filter.map(f => fill(f, info.filter)) : fill(scene.filter, info.filter),
-    layers: (scene.layers || []).map(l => ({type: l.type, visible: l.visible !== false, ...fill(l, info.layers[l.type])}))
-  })
-}
+// Fill in what a scene leaves out, which is only known once it makes sense
+const complete = scene => ask('/complete', scene)
 
 function load(scene) {
-  state = complete(scene)
+  // Show another scene, which has to be complete
+  state = scene
   uncut = false
   results = []
   build()
@@ -1151,16 +1135,9 @@ function turn(azimuth, elevation) {
   const {camera} = state
   camera.azimuth = Math.round((((azimuth % 360) + 360) % 360) * 10) / 10
   camera.elevation = Math.round(clamp(elevation, -89, 89) * 10) / 10
-  if (renderer.scene) {
-    renderer.scene.camera = {...camera}
-  }
   const boxes = $('drawing').querySelectorAll('input[type="number"]')
   ;[camera.azimuth, camera.elevation, camera.distance].forEach((v, i) => { boxes[i].value = v })
-  // What was under the pointer has moved
-  looking++
-  $('probe').hidden = true
-  remember()
-  redraw()
+  moved()
 }
 
 function zoom(factor) {
@@ -1176,7 +1153,7 @@ function faceCut() {
     return
   }
   const {channel, flip} = state.cut
-  const {at} = renderer.scene.cut
+  const at = cutPosition()
   if (channel) {
     const {cuts, turn: whole} = info.spaces[state.space]
     const d = cuts[channel]
@@ -1197,11 +1174,12 @@ function show(x, y) {
   const round = range => range && range.map(v => Number(v.toPrecision(5)))
   const {plane} = state
   Object.assign(plane, {x: round(x), y: stacked.includes(state.view) ? null : round(y)})
-  renderer.scene.plane = structuredClone(plane)
   if (!$('cut').contains(document.activeElement)) {
     buildCut()
   }
   moved()
+  // The next move may come before this one is drawn
+  renderer.flat.refit()
 }
 
 function pan(dx, dy) {
@@ -1481,7 +1459,7 @@ async function open(name) {
     }
   }
   const {scene, path, files} = wanted ? await ask('/open', {name: wanted, current}) : {path: ''}
-  const next = complete(scene || info.starter)
+  const next = scene || structuredClone(info.starter)
   original = essence(next)
   belongs(path, files)
   await load(next)
@@ -1518,8 +1496,7 @@ function setup() {
     try {
       localStorage.setItem(UPSCALE, e.target.value)
     } catch { /* Then it only lasts until the window is closed */ }
-    looking++
-    $('probe').hidden = true
+    overlook()
     redraw()
   }
   $('add').onchange = e => {
@@ -1533,7 +1510,7 @@ function setup() {
       refresh()
     }
   }
-  act('apply', () => load(JSON.parse($('json').value)))
+  act('apply', async () => load(await complete(JSON.parse($('json').value))))
   act('save-image', saveImage)
   act('save-scene', () => current ? save(current, true) : saveAs())
   act('save-as', saveAs)
@@ -1572,6 +1549,8 @@ async function start() {
     try {
       scene = JSON.parse(decodeURIComponent(location.hash.slice(1)))
       path = history.state?.path || ''
+      // If something in it is wrong, then that is still there to be fixed
+      scene = await complete(scene).catch(() => scene)
     } catch {
       // Not one of ours
     }
@@ -1583,7 +1562,7 @@ async function start() {
   } catch (e) {
     problem = e.message
   }
-  const source = complete(opened.scene || info.starter)
+  const source = opened.scene || info.starter
   original = essence(source)
   belongs(opened.path, opened.files)
   try {

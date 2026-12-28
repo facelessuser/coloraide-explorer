@@ -2499,6 +2499,6 @@ def info():
         'filter': fields(FILTER),
         'views': VIEWS,
         'charts': CHARTS,
-        'starter': STARTER,
+        'starter': normalize(STARTER),
         'layers': {name: fields(group) for name, group in LAYERS.items()}
     }

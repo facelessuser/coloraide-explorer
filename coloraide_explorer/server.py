@@ -264,6 +264,8 @@ class Handler(BaseHTTPRequestHandler):
         server = self.server
         if path == '/plot':
             self.respond(scenes.plot(scenes.normalize(data)))
+        elif path == '/complete':
+            self.respond(scenes.normalize(data))
         elif path == '/model':
             scene = scenes.normalize(data['scene'])
             layer = scene['layers'][data['layer']]

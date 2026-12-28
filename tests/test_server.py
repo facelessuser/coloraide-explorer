@@ -190,6 +190,18 @@ class TestServer(util.FolderCase):
         result = self.ask('/plot', {'layers': [{'type': 'colors', 'colors': ['red']}]})
         self.assertEqual(len(result['plots'][0]['marks']), 1)
         self.assertIn('nope', self.ask('/plot', {'space': 'nope'}, 400)['error'])
+
+    def test_complete(self):
+        """Test filling in what a scene leaves out, including what older ones have."""
+
+        given = {'view': '2d', 'space': 'cmyk', 'diagram': {'legend': False}, 'layers': [{'type': 'colors'}]}
+        result = self.ask('/complete', given)
+        self.assertEqual(result, scene.normalize(given))
+        self.assertEqual(result['legend'], 'none')
+        self.assertIn('nope', self.ask('/complete', {'layers': [{'type': 'nope'}]}, 400)['error'])
+        # What a new scene starts with already is
+        starter = scene.info()['starter']
+        self.assertEqual(self.ask('/complete', starter), starter)
         self.ask('/nope', {}, 404)
         self.ask('/job', {}, 404)
 

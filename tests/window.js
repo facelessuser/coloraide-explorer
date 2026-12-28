@@ -80,6 +80,8 @@ async function show(scene) {
   await settle()
 }
 
+const frames = () => new Promise(done => { requestAnimationFrame(() => requestAnimationFrame(done)) })
+
 async function settle() {
   // Wait for everything that was asked for, and for a while in which nothing else is
   let since = performance.now()
@@ -93,7 +95,7 @@ async function settle() {
     return performance.now() - since > 90
   }, 'nothing changes')
   // Including what is only drawn with the next frame
-  await new Promise(done => { requestAnimationFrame(() => requestAnimationFrame(done)) })
+  await frames()
   same($('status').textContent, '', 'status')
 }
 
@@ -231,6 +233,81 @@ const TESTS = {
     await settle()
     check(state().plane.x[0] < range[0], 'It should show what is to the left')
     same(drawn().scene.plane, state().plane, 'range that is drawn')
+  },
+
+  async 'moves add up'() {
+    // Whether each is drawn or not before the next must not make a difference
+    for (const [scene, moves] of [
+      [{view: '2d', space: 'oklab', cut: {channel: 'l', at: 0.7}}, ['ArrowLeft', 'ArrowUp', '+', 'scroll', 'ArrowLeft']],
+      // A wheel
+      [{view: '2d', space: 'oklch', cut: {channel: 'l', at: 0.7}}, ['+', 'scroll', '+']],
+      [{view: 'easing', layers: [{type: 'easing'}]}, ['+', 'ArrowLeft', 'ArrowUp']],
+      [{view: 'cie'}, ['ArrowLeft', '+', 'ArrowLeft']]
+    ]) {
+      const go = move => move === 'scroll' ? scroll(-100) : press(move)
+      await show(scene)
+      for (const move of moves) {
+        go(move)
+        await frames()
+      }
+      await settle()
+      const {x, y} = state().plane
+      check(x && y, 'It should have moved')
+      await show(scene)
+      moves.forEach(go)
+      await settle()
+      const {plane} = state()
+      ;[...plane.x, ...plane.y].forEach((v, i) => near(v, [...x, ...y][i], `${scene.view} ${scene.space || ''}`, 1e-3))
+      same(drawn().scene.plane, plane, 'range that is drawn')
+    }
+  },
+
+  async 'changes while waiting'() {
+    // What is shown until there is something new must still make sense, and nothing that was changed gets lost
+    const layers = [{type: 'gamut'}, {type: 'slice', channel: 'l', at: 0.5}]
+    await show({space: 'oklch', cut: {channel: 'h', at: 90}, layers})
+    set(control('Space'), 'oklab')
+    drag(40, 0)
+    same(drawn().scene.space, 'oklch', 'space that is still drawn')
+    same(drawn().scene.cut, {channel: 'h', at: 90, through: '', flip: false}, 'cut that is still drawn')
+    same(drawn().scene.camera, {...drawn().scene.camera, azimuth: 17}, 'camera')
+    await until(() => drawn().scene.space === 'oklab', 'the other space is shown')
+    await settle()
+    same(state().camera.azimuth, 17, 'azimuth')
+    same([drawn().scene.camera, drawn().scene.plane], [state().camera, state().plane], 'what is drawn')
+    same(drawn().scene.cut.channel, state().cut.channel, 'cut')
+    // Neither does a range mean anything in another space
+    const plane = {x: [-0.1, 0.1], y: [-0.1, 0.1]}
+    await show({view: '2d', space: 'oklab', cut: {channel: 'l', at: 0.7}, plane})
+    set(control('Space'), 'lab')
+    $('upscale').dispatchEvent(new Event('change'))
+    same([drawn().scene.space, drawn().scene.plane.x], ['oklab', plane.x], 'range that is still drawn')
+    await until(() => drawn().scene.space === 'lab', 'the other space is shown')
+    await settle()
+    same(drawn().scene.plane.x, null, 'range')
+  },
+
+  async 'move a slice'() {
+    await show({layers: [{type: 'slice', channel: 'l', at: 0.5}]})
+    const range = document.querySelector('#layers .position input[type="range"]')
+    set(range, 0.7)
+    // Right away, as nothing else is needed
+    near(drawn().slices[0].at.at, 0.7, 'slice that is drawn', 0.01)
+    await settle()
+    same(drawn().slices[0].at.at, state().layers[0].at, 'slice')
+    set(control('Through', 'layers'), 'red')
+    await settle()
+    same(state().layers[0].at, null, 'position of a slice that follows a color')
+    near(drawn().slices[0].at.at, 0.628, 'lightness of red', 0.01)
+  },
+
+  async 'how opaque a diagram is'() {
+    await show({view: 'cie'})
+    const range = control('Opacity', 'cut')
+    set(range, 0.6)
+    same(drawn().scene.diagram.opacity, 0.6, 'opacity that is drawn')
+    await settle()
+    same([drawn().scene.diagram.opacity, state().diagram.opacity], [0.6, 0.6], 'opacity')
   },
 
   async 'go through all views'() {
@@ -400,10 +477,14 @@ const TESTS = {
     const {title} = state()
     $('json').value = '{"space": "nope"}'
     $('apply').click()
-    await until(() => $('status').textContent.includes('does not exist'), 'it is refused')
+    await until(() => $('status').textContent.includes("'space' cannot be 'nope'"), 'it is refused')
     $('json').value = '{'
     $('apply').click()
     await until(() => $('status').textContent.includes('JSON'), 'it is refused')
+    // Neither is a value that is wrong
+    $('json').value = '{"camera": {"focus": "nope"}}'
+    $('apply').click()
+    await until(() => $('status').textContent.includes('not a recognized color'), 'it is refused')
     same(drawn().scene.title, title, 'title')
     set(control('Color'), 'no color')
     await until(() => errors().length, 'the layer has an error')
@@ -487,9 +568,15 @@ const LAST = 'carry on after a reload'
 
 async function reloaded(before) {
   // What there was before is all still there, even without saving it
-  await until(() => drawn()?.scene && $('json').value, 'the scene is back')
+  await until(() => $('json').value && $('status').textContent.includes('nope'), 'the scene is back')
   same(state(), JSON.parse(before), 'scene')
   same($('open').selectedOptions[0].text, 'first', 'file that it belongs to')
+  // Even with something in it that is wrong
+  same(control('Focus').value, 'nope', 'focus')
+  check($('status').textContent.includes('not a recognized color'), 'It should say what is wrong')
+  set(control('Focus'), '')
+  await settle()
+  same(drawn().scene.camera, state().camera, 'camera that is drawn')
 }
 
 async function attempt(name, test, results) {
@@ -525,6 +612,8 @@ async function run() {
     await until(() => drawn().scene.title.startsWith('test') && state().size[0] === 800, 'it is open')
     drag(33, 11)
     await settle()
+    set(control('Focus'), 'nope')
+    await until(() => $('status').textContent && state().camera.focus === 'nope', 'there is something wrong')
   }, results)
   sessionStorage.setItem('results', JSON.stringify(results))
   sessionStorage.setItem('scene', $('json').value)

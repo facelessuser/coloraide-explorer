@@ -863,10 +863,10 @@ export class Renderer {
     return clamp(at === null ? fit.mid[d] : at, lo + (hi - lo) * 0.002, hi - (hi - lo) * 0.002)
   }
 
-  slide(key, at) {
+  slide(key, {channel, at}) {
     // Move a slice, without having to get everything again
     const slice = this.slices.find(s => s.key === key)
-    if (slice) {
+    if (slice && slice.at.channel === channel && slice.at.at !== at) {
       slice.at = {...slice.at, at}
       this.open(slice, this.plane(slice.at))
       slice.center = this.center(slice.capData)

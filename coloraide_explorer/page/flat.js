@@ -585,6 +585,14 @@ export class Flat {
     }
   }
 
+  refit() {
+    // Take on another range before it is drawn
+    if (this.frame) {
+      const {width, height} = this.renderer.view
+      this.look(width, height)
+    }
+  }
+
   arrangeLegend(width, left, top, right) {
     // Decide where the names of gamuts and contours go, and how much room they take
 

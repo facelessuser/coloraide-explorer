@@ -16,6 +16,8 @@ icon: lucide/scroll-text
 -   **FIX**: Color wheels stay round when dragging or zooming, instead of turning into a rectangle.
 -   **FIX**: What is whole in 3D is no longer cut open after changing the view to 2D and back.
 -   **FIX**: Scrolling or pressing a key right before a new chart is drawn is no longer an error.
+-   **FIX**: Moving or zooming several times before anything is drawn in 2D no longer loses all but the last of it.
+-   **FIX**: A scene that is applied in the window is checked like any other, instead of ignoring what does not exist.
 -   **FIX**: If ColorAide changes how it does ray tracing, only showing its steps stops working, and not everything.
 
 ## 0.1.0a7
