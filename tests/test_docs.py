@@ -7,7 +7,7 @@ from coloraide_explorer import scene
 
 DOCS = Path(__file__).parents[1] / 'docs'
 PAGES = DOCS / 'src' / 'markdown'
-COMMON = ('thickness', 'casing', 'stroke')
+COMMON = ('thickness', 'casing', 'stroke', 'edge')
 
 
 def tables(page):
@@ -46,7 +46,8 @@ class TestDocs(unittest.TestCase):
                 self.assertEqual(found.pop(name, {}), own)
         self.assertEqual(found, {})
         self.assertEqual(
-            tables('layers/index.md')['common-fields'], {'visible': True, 'thickness': 1, 'casing': False, 'stroke': ''}
+            tables('layers/index.md')['common-fields'],
+            {'visible': True, 'thickness': 1, 'casing': False, 'stroke': '', 'edge': ''}
         )
 
     def test_overview(self):

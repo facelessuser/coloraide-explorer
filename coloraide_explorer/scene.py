@@ -234,6 +234,11 @@ STROKED = (
     'colors', 'interpolate', 'mix', 'average', 'harmony', 'gamut-map', 'munsell', 'spectral-locus', 'black-body',
     'temperature', 'dominant-wavelength'
 )
+# Layers with points, all of which have an edge that can be given a color
+EDGED = (
+    'colors', 'interpolate', 'mix', 'average', 'harmony', 'gamut-map', 'delta-e', 'munsell', 'white-points',
+    'temperature', 'dominant-wavelength'
+)
 # Everything that has lines can have thicker ones, with or without a border around them
 for _name, _fields in LAYERS.items():
     if _name not in ('white-points', 'mapped'):
@@ -243,6 +248,8 @@ for _name, _fields in LAYERS.items():
             _fields['casing'] = ('bool', False)
     if _name in STROKED:
         _fields['stroke'] = ('shade', '')
+    if _name in EDGED:
+        _fields['edge'] = ('shade', '')
 # What only makes sense in some views
 SOLID = ['3d', '2d', 'cie']
 VIEWS = {
@@ -253,6 +260,7 @@ VIEWS = {
     'interpolate': [*SOLID, 'channels'],
     'interpolate.labels': SOLID,
     'interpolate.stroke': SOLID,
+    'interpolate.edge': SOLID,
     **{f'delta-e.{name}': ['3d'] for name in ('style', 'face', 'opacity', 'resolution')},
     # Chromaticities are not from the space that would be measured
     'munsell.scores': ['3d', '2d'],
@@ -2413,7 +2421,7 @@ def tidy(result):
             run = []
     marks = [m for m in result.get('marks', []) if finite(m['point'])]
     empty: dict[str, Any] = {'report': [], 'tint': None, 'regions': [], 'notes': [], 'labels': [], 'keys': []}
-    empty['scores'] = None
+    empty['scores'] = empty['edge'] = None
     return {**empty, **result, 'marks': marks, 'lines': lines}
 
 
@@ -2433,12 +2441,13 @@ def plot(scene):
             plots.append(tidy({'report': [{'text': text}]}))
             continue
         try:
-            stroke = shade(layer, 'stroke', scene)
+            stroke, edge = (shade(layer, name, scene) for name in ('stroke', 'edge'))
             result = tidy(PLOTS[layer['type']](layer, scene))
             if stroke:
                 for entry in result['lines']:
                     # Rays already have colors that say what they are
                     entry['tint'] = entry.get('tint') or stroke
+            result['edge'] = edge
             plots.append(result)
         except Exception as e:
             # Options are handed to ColorAide as is, so anything can come back

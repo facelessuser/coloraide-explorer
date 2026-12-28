@@ -112,6 +112,14 @@ SCENES = {
     'cie-line': {**CIE, 'layers': [LINE]},
     'cie-line-light': {**CIE, 'theme': 'light', 'layers': [LINE]},
     'cie-line-stroke': {**CIE, 'layers': [{**LINE, 'stroke': 'white'}]},
+    **{
+        f'edge-{view}{suffix}': {
+            'view': view, 'space': 'srgb', **options, 'layers': [
+                {'type': 'colors', 'colors': ['#808080'], 'edge': edge}
+            ]
+        } for view, options in (('3d', {'walls': False}), ('2d', {'cut': {'channel': 'b', 'at': 0.502}}))
+        for suffix, edge in (('', 'red'), ('-own', ''))
+    },
     'cie-line-dim': {**CIE, 'layers': [GAMUT, LINE]},
     'cie-line-empty': {**CIE, 'diagram': {**CIE['diagram'], 'fill': False}, 'layers': [LINE]},
     'cie-filter': {**CIE, 'filter': {'name': 'grayscale'}},
@@ -525,6 +533,17 @@ class TestRender(unittest.TestCase):
             with self.subTest(name=name):
                 found = self.share(f'cie-line{name}', lambda *rgb: rgb == (96, 96, 96))
                 self.assertEqual(found > 0.003, gray, found)
+
+    def test_edge(self):
+        """Test that points can have an edge of another color."""
+
+        def red(r, g, b):
+            return r > 150 and max(g, b) < 100
+
+        for view in ('3d', '2d'):
+            with self.subTest(view=view):
+                self.assertGreater(self.share(f'edge-{view}', red), 5e-5)
+                self.assertEqual(self.share(f'edge-{view}-own', red), 0)
 
     def test_surfaces(self):
         """Test that surfaces of the same difference are solids that can be seen through, and cut."""

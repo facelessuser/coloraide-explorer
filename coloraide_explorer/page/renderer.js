@@ -547,7 +547,7 @@ export class Renderer {
     const marks = plots.map((p, i) => ({
       key: keys[i],
       data: new Float32Array(p.marks.flatMap(
-        m => [...this.toScene(m.point), ...m.point.slice(3), m.size, SHAPES.indexOf(m.shape), ...rim(m.point.slice(3), scene.display)]
+        m => [...this.toScene(m.point), ...m.point.slice(3), m.size, SHAPES.indexOf(m.shape), ...p.edge || rim(m.point.slice(3), scene.display)]
       ))
     }))
     this.target = {to: focus ? this.toScene(focus) : [0, 0, 0], was: null}

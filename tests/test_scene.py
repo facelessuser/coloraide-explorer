@@ -986,6 +986,25 @@ class TestPlot(util.Case):
             [e['tint'] for e in self.plot(layer)['plots'][0]['lines'] if e.get('tint')]
         )
 
+    def test_edge(self):
+        """Test giving the edges of points a color, on all layers that have any."""
+
+        gray = list(Color('gray').coords())
+        views = {'2d': {'view': '2d', 'space': 'lab-d65', 'cut': {'channel': 'l'}}, 'cie': {'view': 'cie'}, '3d': {}}
+        pointed = set()
+        for kind in scene.LAYERS:
+            # Only some have points without asking for them
+            layer = {'type': kind, **({'dots': True} if kind == 'munsell' else {})}
+            for view, options in views.items():
+                p = self.plot(layer, **options)['plots'][0]
+                self.assertIsNone(p['edge'])
+                if not p['marks']:
+                    continue
+                pointed.add(kind)
+                with self.subTest(kind=kind, view=view):
+                    self.assertClose(self.plot({**layer, 'edge': 'gray'}, **options)['plots'][0]['edge'], gray)
+        self.assertEqual(pointed, set(scene.EDGED))
+
     def test_stroke_bad(self):
         """Test that a color that isn't one is reported by the layer."""
 
@@ -1000,10 +1019,13 @@ class TestPlot(util.Case):
         def look(layer, theme, **options):
             result = self.plot(layer, theme=theme, **options)['plots'][0]
             self.assertNotIn('error', result)
+            if 'edge' in layer:
+                return result['edge']
             return result['tint'] if layer['type'] == 'gamut' else result['lines'][0].get('tint')
 
         for layer, name, options in (
             ({'type': 'interpolate'}, 'stroke', {}),
+            ({'type': 'colors', 'edge': ''}, 'edge', {}),
             ({'type': 'gamut'}, 'color', {}),
             ({'type': 'delta-e'}, 'color', {'view': '2d', 'space': 'lab-d65', 'cut': {'channel': 'l'}})
         ):
@@ -1036,7 +1058,7 @@ class TestPlot(util.Case):
     def test_shade_bad(self):
         """Test that a bad color is found, no matter the theme, and that there are only colors for themes."""
 
-        for kind, name in (('interpolate', 'stroke'), ('gamut', 'color')):
+        for kind, name in (('interpolate', 'stroke'), ('colors', 'edge'), ('gamut', 'color')):
             with self.subTest(layer=kind):
                 layer = {'type': kind, name: {'dark': 'red', 'light': 'nope'}}
                 result = scene.plot(scene.normalize({'theme': 'dark', 'layers': [layer]}))

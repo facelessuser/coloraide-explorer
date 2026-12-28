@@ -18,6 +18,7 @@ icon: lucide/scroll-text
     of black or white. Legends and what is shown for the pointer have it as well.
 -   **NEW**: Points have a single, thinner edge like that as well, instead of a black and a white one, so that more of their
     color can be seen.
+-   **NEW**: Add `edge` to layers with points, which is the color to draw their edges in.
 -   **NEW**: Points with corners, such as colors that are out of gamut, are smaller, so that they look as large as others.
 -   **NEW**: Add `fit-options`, which are the options of the gamut mapping method in `fit`.
 -   **NEW**: Add a button to the window that resets a scene to how it was saved.

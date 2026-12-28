@@ -23,7 +23,7 @@ Field     | Default | Description
 
 -   Only what is seen changes. Positions, values, and reports are those of the actual colors.
 
--   Text, and colors that only tell things apart, such as those of curves, legends, and a layer's own `color` or `stroke`,
+-   Text, and colors that only tell things apart, such as those of curves, legends, and a layer's own `color`, `stroke`, or `edge`,
     are not filtered.
 
 -   The filter `opacity` is missing, as there is nothing behind the colors.

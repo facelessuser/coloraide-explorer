@@ -44,6 +44,7 @@ Field       | Default | Description
 `thickness` | `1`     | How many times thicker than usual lines are, on top of the `thickness` of the scene.
 `casing`    | `false` | A thin border around lines that keeps them apart from what is behind them.
 `stroke`    | `""`    | A color for all the lines.
+`edge`      | `""`    | A color for the edge of all the points.
 
 -   `visible` is on every layer.
 
@@ -51,20 +52,23 @@ Field       | Default | Description
 
 -   `casing` is in 2D and CIE diagrams, and for reflectance curves, where only those that are close to the background get it.
     It is the line's own color in Oklab, about 20 darker if its lightness in CIELAB is over 50, and about 20 lighter
-    otherwise. Points always have an edge like that. Casing is also around the lines in legends. Gamuts only have it in CIE diagrams. To have it on all layers, set it on the
-    scene, and to always have it, set it in [`defaults.json`](../scenes/index.md#defaults).
+    otherwise. Casing is also around the lines in legends. Gamuts only have it in CIE diagrams. To have it on all layers,
+    set it on the scene, and to always have it, set it in [`defaults.json`](../scenes/index.md#defaults).
 
 -   `stroke` is on `colors`, `interpolate`, `mix`, `average`, `harmony`, `gamut-map`, `munsell`, `spectral-locus`,
     `black-body`, `temperature`, and `dominant-wavelength`. Without it, paths have their own colors in 3D. In 2D and CIE
     diagrams, they are white, or black in the light theme, as they would disappear in front of their own colors. If the
-    background of a CIE diagram is at full strength, they are gray, as white cannot be seen in the middle of it. Lines that only connect things have the color of
-    the text.
+    background of a CIE diagram is at full strength, they are gray, as white cannot be seen in the middle of it. Lines that
+    only connect things have the color of the text.
+
+-   `edge` is on every layer that has points, except in charts. Without it, the edge of a point goes by the color of that
+    point, the same way as `casing`.
 
 `options`, on layers that have it, is passed on to ColorAide as is.
 
 ## Colors for Each Theme
 
-`stroke`, and the `color` of `gamut`, `slice`, and `delta-e`, are either a color, or an object with one for each theme:
+`stroke`, `edge`, and the `color` of `gamut`, `slice`, and `delta-e`, are either a color, or an object with one for each theme:
 
 ```json
 {"type": "gamut", "color": {"dark": "#a0a0a0", "light": "#606060"}}
