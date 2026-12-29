@@ -2,6 +2,7 @@
 import json
 import math
 import statistics
+import unittest
 from array import array
 from itertools import combinations
 from pathlib import Path
@@ -9,7 +10,7 @@ from unittest import mock
 from coloraide.contrast import ColorContrast
 from coloraide.everything import ColorAll as Color
 from coloraide_explorer import charts, geometry, scene
-from coloraide_explorer.fields import CHOICES, DETAIL, SCENE, SPACES, TITLES, Layer, SceneError
+from coloraide_explorer.fields import CHOICES, DETAIL, SCENE, SPACES, TITLES, TONES, Layer, SceneError
 from coloraide_explorer.layers import LAYERS, name_hue
 from . import util
 
@@ -30,7 +31,8 @@ class TestExamples(util.Case):
                 self.assertTrue(result['title'])
                 self.assertTrue(scene.plot(result))
                 views.add(result['view'])
-        self.assertEqual(views, set(TITLES))
+        # Examples have to work with every version of ColorAide
+        self.assertEqual(views, {v for v in TITLES if not v.startswith('tone-')})
 
 
 class TestNormalize(util.Case):
@@ -1365,6 +1367,101 @@ class TestCharts(util.Case):
         plots = scene.plot(scene.normalize({'view': 'mapping', 'layers': layers}))['plots']
         self.assertNotIn('error', plots[0])
         self.assertIn('Every row needs the same', plots[1]['error'])
+
+    @unittest.skipUnless(TONES, 'ColorAide cannot tone map')
+    def test_tone_curve(self):
+        """Test that curves are those of ColorAide, in luminance."""
+
+        layer = {'type': 'tone-curve', 'source': 1000, 'white': 100, 'target': 300}
+        result = self.plot(layer, view='tone-curve')
+        json.dumps(result, allow_nan=False)
+        for method in TONES:
+            curve = self.curve(result, 0, method)
+            for i in range(0, len(curve['x']), 100):
+                v = curve['x'][i]
+                expected = Color('rec2100-linear', [v / 100] * 3).tonemap(1000, 300, white=100, method=method)[0] * 100
+                with self.subTest(method=method, v=v):
+                    self.assertAlmostEqual(curve['y'][i], expected)
+                    self.assertLessEqual(curve['y'][i], 300.0001)
+        self.assertEqual({d['x'] for d in result['chart']['dots']}, {100, 1000})
+        self.assertEqual(
+            [g['label'] for g in result['chart']['guides'] if g.get('label')],
+            ['SDR white 100', 'source 1000', 'target 300']
+        )
+
+    @unittest.skipUnless(TONES, 'ColorAide cannot tone map')
+    def test_tone_sweep(self):
+        """Test that colors are tone mapped before they are fit."""
+
+        for fitted in (True, False):
+            layer = {'type': 'tone-sweep', 'color': 'orange', 'blend': 0.25, 'fitted': fitted, 'source': 2000}
+            result = self.plot(layer, view='tone-mapping')
+            json.dumps(result, allow_nan=False)
+            start = Color('orange').convert('rec2100-linear')
+            names = [s['label'] for s in result['chart']['strips']]
+            self.assertEqual(
+                names, ['original', *(['only fit'] if fitted else []), 'max, blend 0.25', 'luminance', 'channels']
+            )
+            for apply, name in (('max', 'max, blend 0.25'), ('luminance', 'luminance'), ('channels', 'channels')):
+                curve = self.curve(result, 0, name)
+                self.assertClose([curve['x'][0], curve['x'][-1]], [20, 2000])
+                for i in range(0, charts.SWEEP + 1, 40):
+                    # What is across is the luminance of the brightest channel
+                    color = Color('rec2100-linear', [c / max(start[:-1]) * curve['x'][i] / 203 for c in start[:-1]])
+                    color.tonemap(2000, apply=apply, blend=0.25)
+                    if fitted:
+                        color.fit('srgb', method='raytrace')
+                    with self.subTest(fitted=fitted, apply=apply, i=i):
+                        self.assertClose(
+                            [self.curve(result, n, name)['y'][i] for n in range(2)], color.convert('oklch')[:2]
+                        )
+
+    @unittest.skipUnless(TONES, 'ColorAide cannot tone map')
+    def test_tone_names(self):
+        """Test that ways to tone map are named by what is different about them."""
+
+        layers = [
+            {'type': 'tone-sweep', 'apply': ['max'], 'shift': True},
+            {
+                'type': 'tone-sweep', 'apply': ['max'], 'source': 4000, 'target': 1000,
+                'options': {'space': 'srgb-linear'}
+            }
+        ]
+        result = scene.plot(scene.normalize({'view': 'tone-mapping', 'layers': layers}))
+        self.assertEqual([p.get('error') for p in result['plots']], [None, None])
+        self.assertEqual([p['name'] for p in result['chart']['panels']], ['l shift', 'c shift', 'h shift'])
+        self.assertEqual(
+            [s['label'] for s in result['chart']['strips']],
+            [
+                'original', 'only fit', 'bt2390, source 1000, target 203',
+                'original', 'only fit', 'bt2390, source 4000, target 1000, space: srgb-linear'
+            ]
+        )
+
+    @unittest.skipUnless(TONES, 'ColorAide cannot tone map')
+    def test_tone_wrong(self):
+        """Test what can't be tone mapped."""
+
+        for layer, text in (
+            ({'color': 'black'}, 'is black'),
+            ({'source': 0}, 'should be more than 0'),
+            ({'range': [0, 100]}, 'start at more than 0'),
+            ({'methods': []}, 'at least one'),
+            ({'options': {'space': 'nope'}}, 'nope')
+        ):
+            with self.subTest(layer=layer):
+                view = {'view': 'tone-mapping', 'layers': [{'type': 'tone-sweep', **layer}]}
+                plots = scene.plot(scene.normalize(view))['plots']
+                self.assertIn(text, plots[0]['error'])
+
+    def test_tone_missing(self):
+        """Test that what is about tone mapping is only there if ColorAide can do it."""
+
+        there = {name for name in LAYERS if name.startswith('tone-')}
+        self.assertEqual(there, {'tone-curve', 'tone-sweep'} if TONES else set())
+        self.assertEqual({v for v in CHOICES['views'] if v.startswith('tone-')}, {
+            view for name in there for view in LAYERS[name].views
+        })
 
     def contrasts(self, *layers):
         """Get a contrast chart, with everything that its layers say."""

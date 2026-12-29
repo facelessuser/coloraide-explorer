@@ -15,6 +15,7 @@ from itertools import pairwise
 from pathlib import Path
 from PIL import Image
 from coloraide.everything import ColorAll as Color
+from coloraide_explorer.fields import TONES
 from . import util
 
 
@@ -154,6 +155,10 @@ SCENES = {
     'easing': {'view': 'easing', 'layers': [{'type': 'easing'}]},
     'mapping': {'view': 'mapping', 'layers': [{'type': 'gamut-sweep'}]},
     'contrast': {'view': 'contrast', 'layers': [{'type': 'contrast'}]},
+    **({
+        'tone-curve': {'view': 'tone-curve', 'layers': [{'type': 'tone-curve'}]},
+        'tone-mapping': {'view': 'tone-mapping', 'layers': [{'type': 'tone-sweep'}]}
+    } if TONES else {}),
     'large': {'size': [300, 200], 'scale': 2, 'background': 'rebeccapurple'},
     # One color on its own, right next to where it ends up
     'outside': {
@@ -576,7 +581,8 @@ class TestRender(unittest.TestCase):
     def test_lines(self):
         """Test that everything else shows up."""
 
-        for name in ('channels', 'reflectance', 'easing', 'mapping', 'contrast', 'lines'):
+        tones = ['tone-curve', 'tone-mapping'] if TONES else []
+        for name in ('channels', 'reflectance', 'easing', 'mapping', 'contrast', 'lines', *tones):
             with self.subTest(name=name):
                 self.assertGreater(self.share(name, lambda r, g, b: max(r, g, b) > 120), 0.005)
 

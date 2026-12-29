@@ -653,7 +653,7 @@ const parsed = {
 let lists = 0
 
 // Charts with several panels, which have nothing in common going up
-const stacked = ['channels', 'mapping', 'contrast']
+const stacked = ['channels', 'mapping', 'contrast', 'tone-mapping']
 
 const hints = {
   range: 'all of it',
@@ -670,7 +670,8 @@ const hints = {
   isotherms: 'none',
   wavelengths: 'none',
   temperatures: 'none',
-  duv: '0'
+  duv: '0',
+  target: 'SDR white'
 }
 
 // There is only room for so many digits next to a slider
@@ -1500,7 +1501,7 @@ function buildDrawing() {
         ...['2d', 'cie'].includes(state.view) ? ['legend'] : [],
         'thickness',
         // Nothing else has lines with an edge
-        ...['3d', 'easing', ...stacked].includes(state.view) ? [] : ['casing'],
+        ...['3d', 'easing', 'tone-curve', ...stacked].includes(state.view) ? [] : ['casing'],
         'display',
         'fit',
         'fit-options',
@@ -1758,7 +1759,8 @@ function faceCut() {
 function show(x, y) {
   const round = range => range && range.map(v => Number(v.toPrecision(5)))
   const {plane} = state
-  Object.assign(plane, {x: round(x), y: stacked.includes(state.view) ? null : round(y)})
+  const [across, up] = state.view in info.charts ? renderer.stage.typed(x, y) : [x, y]
+  Object.assign(plane, {x: round(across), y: stacked.includes(state.view) ? null : round(up)})
   if (!$('cut').contains(document.activeElement)) {
     buildCut()
   }

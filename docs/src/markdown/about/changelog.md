@@ -14,6 +14,8 @@ icon: lucide/scroll-text
 -   **NEW**: Messages in the window fade in and out.
 -   **NEW**: Colors have a preview next to where they are typed.
 -   **NEW**: Add a color picker to everything that takes a color, which can pick in every color space.
+-   **NEW**: Add the `tone-curve` and `tone-sweep` layers, with a chart for each, which show what tone mapping does. They are
+    only there if the version of ColorAide can tone map.
 -   **FIX**: The window no longer keeps saying that a scene was saved until something else changes.
 
 ## 0.1.0a8

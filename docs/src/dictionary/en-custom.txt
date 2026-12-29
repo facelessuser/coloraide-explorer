@@ -8,6 +8,7 @@ Chromaticities
 Chromaticity
 ColorAide
 Easings
+HDR
 HSL
 HWB
 JSON
@@ -25,11 +26,13 @@ Plotly
 PyPI
 RGB
 Reflectance
+SDR
 UCS
 WebGL
 XYZ
 Zensical
 accessor
+cd
 chroma
 chromas
 chromaticity

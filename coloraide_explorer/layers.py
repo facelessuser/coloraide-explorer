@@ -11,9 +11,12 @@ from coloraide import algebra as alg
 from coloraide import util
 from coloraide.cmfs import CIE_1931_2DEG
 from coloraide.spaces.munsell import HUE_FAMILIES
-from .charts import BEYOND, along, plot_channels, plot_contrast, plot_easing, plot_gamut_sweep, plot_reflectance, spots
+from .charts import (
+    BEYOND, along, plot_channels, plot_contrast, plot_easing, plot_gamut_sweep, plot_reflectance, plot_tone_curve,
+    plot_tone_sweep, spots
+)
 from .color import Color
-from .fields import CHOICES, LAYERS, SOLID, SPACES, Layer, SceneError, parse
+from .fields import CHOICES, LAYERS, SOLID, SPACES, TONES, Layer, SceneError, parse
 from .geometry import (
     Surface, alike, describe, flatten, gauge, height, laid, lattice, line, mark, place, point, reach, seen, shade,
     show, spot, spread, surfaces, tell
@@ -907,3 +910,32 @@ LAYERS.update({
         points=True
     ),
 })
+
+# Luminance is in cd/m², and what is left out of `target` is SDR white
+TONE: dict[str, Any] = {
+    'source': ('number', 1000),
+    'target': ('number?', None),
+    'white': ('number', 203),
+    'options': ('options', {})
+}
+
+if TONES:
+    LAYERS.update({
+        'tone-curve': Layer(
+            plot_tone_curve, ['tone-curve'],
+            {'methods': ('choices', [*TONES], 'tones'), **TONE}
+        ),
+        'tone-sweep': Layer(
+            plot_tone_sweep, ['tone-mapping'],
+            {
+                'color': ('color', 'orange'),
+                'range': ('range', None),
+                'methods': ('choices', ['bt2390'], 'tones'),
+                'apply': ('choices', ['max', 'luminance', 'channels'], 'applies'),
+                'blend': ('unit', 0),
+                **TONE,
+                'fitted': ('bool', True),
+                'shift': ('bool', False)
+            }
+        )
+    })
