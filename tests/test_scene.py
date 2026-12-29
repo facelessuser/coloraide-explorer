@@ -474,6 +474,61 @@ class TestSample(util.Case):
                 positions, _ = self.sample(gamut=gamut, space='oklab')
                 self.assertGreater(sum(map(math.isfinite, positions)), len(positions) / 10)
 
+    def test_peak(self):
+        """Test that the brightest white of any gamut has the luminance that was asked for."""
+
+        for gamut in CHOICES['gamuts']:
+            with self.subTest(gamut=gamut):
+                values, _ = self.sample(gamut=gamut, space='xyz-d65', stop=1, peak=1000)
+                plain, _ = self.sample(gamut=gamut, space='xyz-d65', stop=1)
+                # Those of real surfaces are never white
+                most = max(plain[1::3]) if gamut in Color.GAMUT_MAP else 1
+                self.assertAlmostEqual(max(v for v in values[1::3] if v == v) / (1000 / 203 * most), 1, places=4)
+        # It is the same light, only more of it
+        values, _ = self.sample(gamut='rec2020', space='xyz-d65', stop=6, peak=812)
+        plain, _ = self.sample(gamut='rec2020', space='xyz-d65', stop=6)
+        for a, b in zip(values, plain):
+            if not math.isnan(b):
+                self.assertAlmostEqual(a, b * 4, places=5)
+
+    def test_peak_within(self):
+        """Test that what is brighter can be brought back."""
+
+        values, _ = self.sample(gamut='srgb', space='srgb', stop=1, peak=1000, within='srgb')
+        self.assertLess(max(v for v in values if v == v), 1.0001)
+
+    def test_peak_outline(self):
+        """Test that a brighter gamut has more colors that are just as bright."""
+
+        def outline(**layer):
+            layers = [{'type': 'gamut', 'gamut': 'rec2020', **layer}]
+            return scene.plot(scene.normalize({'view': 'cie', 'layers': layers}))['plots'][0]
+
+        # Four times the light at four times the peak is the same
+        for a, b in (({'luminance': [0.8]}, {'luminance': [0.2]}), ({'lightness': [120]}, None)):
+            if b is None:
+                bright = Color('lab-d65', [120, 0, 0]).Y()
+                b = {'luminance': [bright / 4]}
+            ours, plain = (p['regions'][0] for p in (outline(peak=812, **a), outline(**b)))
+            for key in ours.keys() - {'label'}:
+                self.assertEqual(json.dumps(util.rounded(ours[key])), json.dumps(util.rounded(plain[key])))
+        # Without either, it is only about chromaticity
+        ours, plain = (outline(**o)['regions'][0] for o in ({'peak': 1000}, {}))
+        self.assertEqual({**ours, 'label': ''}, {**plain, 'label': ''})
+        self.assertEqual(ours['label'], 'rec2020 1000 cd/m²')
+        # There is nothing past the peak
+        self.assertIn('between 0 and 4,', outline(peak=812, luminance=[4])['error'])
+        self.assertIn('Lightness should be between 0 and', outline(peak=812, lightness=[180])['error'])
+
+    def test_peak_errors(self):
+        """Test what can't be brighter."""
+
+        for peak, space, text in ((0, 'oklch', 'more than 0'), (-5, 'oklch', 'more than 0'), (1000, 'cmyk', 'cmyk')):
+            with self.subTest(peak=peak, space=space):
+                layers = [{'type': 'gamut', 'gamut': 'prophoto-rgb', 'peak': peak}]
+                plots = scene.plot(scene.normalize({'view': '2d', 'space': space, 'layers': layers}))['plots']
+                self.assertIn(text, plots[0]['error'])
+
     def test_within(self):
         """Test that a solid can be brought into another gamut, leaving what already was inside as it is."""
 

@@ -267,14 +267,18 @@ class TestServer(util.FolderCase):
     def test_model(self):
         """Test that a solid that is sampled in parts is the same as one that is not."""
 
-        given = scene.normalize({'detail': 'draft', 'layers': [{'type': 'gamut'}]})
-        status, kind, body = self.request(
-            'POST', '/model', json.dumps({'scene': given, 'layer': 0, 'full': False}), **{'X-Explorer': '1'}
-        )
-        self.assertEqual((status, kind), (200, 'application/octet-stream'))
-        options = {k: given[k] for k in (*geometry.SHOWN, 'detail')}
-        positions, colors = geometry.sample({**options, 'gamut': 'srgb', 'full': False}, 0, DETAIL['draft'][0])
-        self.assertTrue(body == positions + colors)
+        for peak in (None, 1000):
+            given = scene.normalize({'detail': 'draft', 'layers': [{'type': 'gamut', 'peak': peak}]})
+            status, kind, body = self.request(
+                'POST', '/model', json.dumps({'scene': given, 'layer': 0, 'full': False}), **{'X-Explorer': '1'}
+            )
+            with self.subTest(peak=peak):
+                self.assertEqual((status, kind), (200, 'application/octet-stream'))
+                options = {**{k: given[k] for k in (*geometry.SHOWN, 'detail')}, 'peak': peak}
+                positions, colors = geometry.sample(
+                    {**options, 'gamut': 'srgb', 'full': False}, 0, DETAIL['draft'][0]
+                )
+                self.assertTrue(body == positions + colors)
 
     def test_surfaces(self):
         """Test that surfaces that are sampled in parts are the same as those that are not."""

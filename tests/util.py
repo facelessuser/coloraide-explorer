@@ -82,3 +82,13 @@ class FolderCase(Case):
         os.chdir(temp.name)
         # Some systems have more than one name for the same folder
         self.folder = Path(temp.name).resolve()
+
+
+def rounded(value):
+    """Round everything, so that it can be compared."""
+
+    if isinstance(value, dict):
+        return {k: rounded(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [rounded(v) for v in value]
+    return round(value, 6) + 0.0 if isinstance(value, float) else value

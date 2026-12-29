@@ -20,13 +20,25 @@ Field       | Default   | Description
 `opacity`   | `1`       | How opaque it is, from 0 to 1. In CIE diagrams, this is what is inside of it.
 `color`     | `""`      | A single color to draw it in, which can be [different for each theme](index.md#colors-for-each-theme).
 `within`    | `""`      | Another gamut to bring it into, in 3D and 2D. Only what is outside of it moves.
+`peak`      | `null`    | Luminance of its white in cd/m², such as `1000` for HDR, `null` leaving it as it is.
 `lightness` | `[]`      | CIE lightnesses to outline it at, in CIE diagrams.
-`luminance` | `[]`      | The same for values of luminance from 0 to 1.
+`luminance` | `[]`      | The same for values of luminance, 1 being SDR white.
 
 In 2D, a `solid` is filled in and outlined, a `wire` is only the outline, and a `cloud` is only filled in, so the window calls
 it `fill`.
 
 Besides those of RGB spaces, there are `pointer-gamut`, `macadam-limits`, and `visible-spectrum`.
+
+With `peak`, a gamut has everything that a display that is this bright can show, SDR white being 203 cd/m². What is too bright
+for the `display` of the scene is drawn in the color that `fit` turns it into, which often is white, so it is best as a `wire`
+with the gamut of an SDR display inside of it.
+
+```json
+{"type": "gamut", "gamut": "rec2020", "peak": 1000, "style": "wire"}
+```
+
+In CIE diagrams, `peak` only makes a difference together with `lightness` or `luminance`, which can then go past those of SDR
+white.
 
 ## Slice
 

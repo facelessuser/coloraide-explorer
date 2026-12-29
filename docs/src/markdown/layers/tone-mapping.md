@@ -92,6 +92,7 @@ can change.
 next, they are as many times brighter, starting from 10 cd/m² unless there is a `range`.
 
 `max` and `luminance` don't change the chromaticity, so they stay on the path of the original, and are a single point in a
-CIE diagram. Add a `gamut` to see where colors leave it.
+CIE diagram. Add a `gamut` to see where colors leave it, and another one with a [`peak`](gamuts.md#gamut) to see what
+the source has.
 
 In 2D, unless the scene has a `cut` that says otherwise, the slice goes through what the first color is tone mapped to.

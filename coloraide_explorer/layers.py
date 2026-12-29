@@ -18,8 +18,8 @@ from .charts import (
 from .color import Color
 from .fields import CHOICES, LAYERS, SOLID, SPACES, TONES, Layer, SceneError, parse
 from .geometry import (
-    Surface, alike, describe, flatten, gauge, height, laid, lattice, line, mark, place, point, reach, seen, shade,
-    show, spot, spread, surfaces, tell
+    SDR, Surface, alike, describe, flatten, gauge, height, laid, lattice, line, mark, place, point, reach, seen,
+    shade, show, spot, spread, surfaces, tell
 )
 from . import chromaticity, contours, curves, trace
 
@@ -38,28 +38,49 @@ def holds(gamut, space):
     return all(Color(space, corner).in_gamut(gamut, tolerance=1e-4) for corner in product(*ends))
 
 
+def dim(luminance):
+    """Get the CIE lightness of a luminance."""
+
+    return Color('xyz-d65', [0, luminance, 0]).convert('lab-d65')['lightness']
+
+
 def plot_gamut(layer, scene):
     """Solids are sampled separately, all that is needed is their color, if they were given one."""
 
     tint = shade(layer, 'color', scene)
+    peak = layer['peak']
+    if peak is not None and peak <= 0:
+        raise SceneError(f"'peak' should be more than 0, not {peak:g}")
     if scene['view'] != 'cie':
+        if peak is not None and SPACES[scene['space']].get('flat') == 'free':
+            raise SceneError(f"{scene['space']} only has what its channels can make, which can't be any brighter")
         for name in (layer['gamut'], layer['within']):
             if name and SPACES[scene['space']].get('flat') == 'free' and not holds(name, scene['space']):
                 raise SceneError(f"Only gamuts that have all of {scene['space']} can be shown in it, not {name}")
         return {'tint': tint}
     diagram = scene['diagram']
     looks = diagram['chromaticity'], chromaticity.WHITES[diagram['white']], scene['display']
-    levels = [(lightness, f' L*={lightness:g}') for lightness in layer['lightness']]
+    # Outlines are relative to the brightest white
+    most = 1 if peak is None else peak / SDR
+    levels = []
+    for lightness in layer['lightness']:
+        if most != 1:
+            luminance = Color('lab-d65', [lightness, 0, 0]).Y()
+            if not 0 < luminance < most:
+                raise SceneError(f'Lightness should be between 0 and {dim(most):.4g}, not {lightness:g}')
+            levels.append((dim(luminance / most), f' L*={lightness:g}'))
+        else:
+            levels.append((lightness, f' L*={lightness:g}'))
     for luminance in layer['luminance']:
-        if not 0 < luminance < 1:
-            raise SceneError(f'Luminance should be between 0 and 1, not {luminance:g}')
-        levels.append((Color('xyz-d65', [0, luminance, 0]).convert('lab-d65')['lightness'], f' Y={luminance:g}'))
+        if not 0 < luminance < most:
+            raise SceneError(f'Luminance should be between 0 and {most:.4g}, not {luminance:g}')
+        levels.append((dim(luminance / most), f' Y={luminance:g}'))
     return {
         'tint': tint,
         'regions': [
             {
                 **chromaticity.region(layer['gamut'], lightness, *looks),
-                'label': layer['gamut'] + label,
+                'label': layer['gamut'] + ('' if peak is None else f' {peak:g} cd/m²') + label,
                 'color': tint,
                 'style': layer['style'],
                 'opacity': layer['opacity']
@@ -741,6 +762,7 @@ LAYERS.update({
             'opacity': ('unit', 1),
             'color': ('shade', ''),
             'within': ('choice', '', 'limits'),
+            'peak': ('number?', None),
             'lightness': ('numbers', []),
             'luminance': ('numbers', []),
         },

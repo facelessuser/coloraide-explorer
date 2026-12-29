@@ -62,7 +62,7 @@ function model(scene, index, layout, inside) {
 
   const layer = scene.layers[index]
   const full = inside || layer.style === 'cloud' || (faced(layer) && Boolean(scene.cut.channel))
-  const key = [scene.space, layer.gamut, layer.within, scene.display, scene.fit, JSON.stringify(scene['fit-options']), scene.detail, filtersOf(scene).length && JSON.stringify(scene.filter), layout.flat && [layout.order, layout.fixed]].join('|')
+  const key = [scene.space, layer.gamut, layer.within, layer.peak, scene.display, scene.fit, JSON.stringify(scene['fit-options']), scene.detail, filtersOf(scene).length && JSON.stringify(scene.filter), layout.flat && [layout.order, layout.fixed]].join('|')
   // One that has an inside is good for everything
   return models.get(`${key}|true`) || recall(models, 24, `${key}|${full}`, async () => {
     const values = await numbers('/model', {scene, layer: index, full})
@@ -671,7 +671,8 @@ const hints = {
   wavelengths: 'none',
   temperatures: 'none',
   duv: '0',
-  target: 'SDR white'
+  target: 'SDR white',
+  peak: 'its own white'
 }
 
 // There is only room for so many digits next to a slider
