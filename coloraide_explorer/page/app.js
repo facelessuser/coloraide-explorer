@@ -62,7 +62,7 @@ function model(scene, index, layout, inside) {
 
   const layer = scene.layers[index]
   const full = inside || layer.style === 'cloud' || (faced(layer) && Boolean(scene.cut.channel))
-  const key = [scene.space, layer.gamut, layer.within, scene.display, scene.fit, JSON.stringify(scene['fit-options']), scene.detail, filtersOf(scene).length && JSON.stringify(scene.filter), layout.flat && [layout.order, layout.fixed]].join('|')
+  const key = [scene.space, layer.gamut, layer.within, layer.peak, scene.display, scene.fit, JSON.stringify(scene['fit-options']), scene.detail, filtersOf(scene).length && JSON.stringify(scene.filter), layout.flat && [layout.order, layout.fixed]].join('|')
   // One that has an inside is good for everything
   return models.get(`${key}|true`) || recall(models, 24, `${key}|${full}`, async () => {
     const values = await numbers('/model', {scene, layer: index, full})
@@ -653,7 +653,7 @@ const parsed = {
 let lists = 0
 
 // Charts with several panels, which have nothing in common going up
-const stacked = ['channels', 'mapping', 'contrast']
+const stacked = ['channels', 'mapping', 'contrast', 'tone-mapping']
 
 const hints = {
   range: 'all of it',
@@ -670,7 +670,9 @@ const hints = {
   isotherms: 'none',
   wavelengths: 'none',
   temperatures: 'none',
-  duv: '0'
+  duv: '0',
+  target: 'SDR white',
+  peak: 'its own white'
 }
 
 // There is only room for so many digits next to a slider
@@ -1500,7 +1502,7 @@ function buildDrawing() {
         ...['2d', 'cie'].includes(state.view) ? ['legend'] : [],
         'thickness',
         // Nothing else has lines with an edge
-        ...['3d', 'easing', ...stacked].includes(state.view) ? [] : ['casing'],
+        ...['3d', 'easing', 'tone-curve', ...stacked].includes(state.view) ? [] : ['casing'],
         'display',
         'fit',
         'fit-options',
@@ -1758,7 +1760,8 @@ function faceCut() {
 function show(x, y) {
   const round = range => range && range.map(v => Number(v.toPrecision(5)))
   const {plane} = state
-  Object.assign(plane, {x: round(x), y: stacked.includes(state.view) ? null : round(y)})
+  const [across, up] = state.view in info.charts ? renderer.stage.typed(x, y) : [x, y]
+  Object.assign(plane, {x: round(across), y: stacked.includes(state.view) ? null : round(up)})
   if (!$('cut').contains(document.activeElement)) {
     buildCut()
   }

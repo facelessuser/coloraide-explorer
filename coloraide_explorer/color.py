@@ -10,9 +10,14 @@ from typing import TYPE_CHECKING, Any
 from coloraide import Color as Base
 from coloraide.everything import ColorAll
 
-PLUGINS = (
-    'CS_MAP', 'DE_MAP', 'FIT_MAP', 'CAT_MAP', 'FILTER_MAP', 'CONTRAST_MAP', 'INTERPOLATE_MAP', 'CCT_MAP', 'GAMUT_MAP'
-)
+PLUGINS = [
+    name for name in (
+        'CS_MAP', 'DE_MAP', 'FIT_MAP', 'CAT_MAP', 'FILTER_MAP', 'CONTRAST_MAP', 'INTERPOLATE_MAP', 'CCT_MAP',
+        'GAMUT_MAP', 'TONEMAP_MAP'
+    )
+    # Older versions of ColorAide don't have all of them
+    if hasattr(ColorAll, name)
+]
 
 
 def find(name: str) -> Any:

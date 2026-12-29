@@ -15,6 +15,7 @@ from itertools import pairwise
 from pathlib import Path
 from PIL import Image
 from coloraide.everything import ColorAll as Color
+from coloraide_explorer.fields import TONES
 from . import util
 
 
@@ -154,6 +155,10 @@ SCENES = {
     'easing': {'view': 'easing', 'layers': [{'type': 'easing'}]},
     'mapping': {'view': 'mapping', 'layers': [{'type': 'gamut-sweep'}]},
     'contrast': {'view': 'contrast', 'layers': [{'type': 'contrast'}]},
+    **({
+        'tone-curve': {'view': 'tone-curve', 'layers': [{'type': 'tone-curve'}]},
+        'tone-mapping': {'view': 'tone-mapping', 'layers': [{'type': 'tone-sweep'}]}
+    } if TONES else {}),
     'large': {'size': [300, 200], 'scale': 2, 'background': 'rebeccapurple'},
     # One color on its own, right next to where it ends up
     'outside': {
@@ -200,6 +205,11 @@ SCENES = {
         f'scores-{view}{suffix}': {
             'view': view, 'space': 'oklab', 'layers': [{'type': 'munsell', 'labels': False, 'scores': scores}]
         } for view in ('2d', '3d') for suffix, scores in (('', True), ('-off', False))
+    },
+    'names-edge': {
+        'view': '2d', 'space': 'oklab', 'cut': {'channel': 'l', 'at': 0.7}, 'size': [400, 400], 'walls': False,
+        'plane': {'x': [-0.2, 0.2], 'y': [-0.2, 0.2]},
+        'layers': [{'type': 'colors', 'colors': ['oklab(0.7 0.18 0)'], 'labels': True}]
     },
     'lines': {'view': '2d', 'space': 'oklab', 'layers': [
         {'type': 'interpolate'}, {'type': 'harmony'}, {'type': 'gamut-map', 'trace': True}, {'type': 'delta-e'}
@@ -576,7 +586,8 @@ class TestRender(unittest.TestCase):
     def test_lines(self):
         """Test that everything else shows up."""
 
-        for name in ('channels', 'reflectance', 'easing', 'mapping', 'contrast', 'lines'):
+        tones = ['tone-curve', 'tone-mapping'] if TONES else []
+        for name in ('channels', 'reflectance', 'easing', 'mapping', 'contrast', 'lines', *tones):
             with self.subTest(name=name):
                 self.assertGreater(self.share(name, lambda r, g, b: max(r, g, b) > 120), 0.005)
 
@@ -588,6 +599,17 @@ class TestRender(unittest.TestCase):
         spots = [(x, y) for y in range(80, 330) for x in range(150, 200)]
         top = min(y for x, y in spots if self.vivid(*pixels[x, y]))
         self.assertGreater(sum(min(pixels[x, y]) > 200 for x, y in spots if y < top), 20)
+
+    def test_names_edge(self):
+        """Test that a name is on the other side of its color if it would be cut off."""
+
+        pixels = self.images['names-edge'].load()
+
+        def written(across):
+            return sum(min(pixels[x, y]) > 200 for x in across for y in range(180, 230))
+
+        self.assertEqual(written(range(396, 400)), 0)
+        self.assertGreater(written(range(210, 330)), 100)
 
     def test_scores(self):
         """Test that scores are below everything else, which makes room for them."""

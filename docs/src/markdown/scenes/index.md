@@ -25,6 +25,8 @@ View          | Description
 `cie`         | [A chromaticity diagram](cie.md).
 `channels`    | [What every channel does](charts.md#channels) along an interpolation.
 `mapping`     | [What gamut mapping does](charts.md#mapping) to a whole row of colors.
+`tone-curve`  | [What luminance is turned into](charts.md#tone-curve) by tone mapping.
+`tone-mapping` | [What tone mapping does](charts.md#tone-mapping) to a color that is getting brighter.
 `reflectance` | [The curves](charts.md#reflectance) that spectral mixing uses.
 `easing`      | [How far along something is](charts.md#easing) over time.
 

@@ -24,6 +24,9 @@ Layer                                                                | Views    
 [`gamut-map`](mapping.md#gamut-map)                                  | 3D, 2D, CIE      | Where colors are mapped to.
 [`mapped`](mapping.md#mapped)                                        | 2D               | All of a slice, mapped to a gamut.
 [`gamut-sweep`](mapping.md#gamut-sweep)                              | `mapping`        | What gamut mapping does to a row of colors.
+[`tone-curve`](tone-mapping.md#tone-curve)                           | `tone-curve`     | What tone mapping turns luminance into.
+[`tone-sweep`](tone-mapping.md#tone-sweep)                           | `tone-mapping`   | What tone mapping does to a color that is getting brighter.
+[`tone-map`](tone-mapping.md#tone-map)                               | 3D, 2D, CIE      | Where tone mapping takes colors.
 [`delta-e`](differences.md#delta-e)                                  | 3D, 2D, CIE      | Everything that is just as different from a color.
 [`contrast`](differences.md#contrast)                                | `contrast`       | How much text stands out from a background.
 [`munsell`](differences.md#munsell)                                  | 3D, 2D, CIE      | Colors that are evenly spaced according to Munsell.

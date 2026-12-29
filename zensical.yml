@@ -46,6 +46,7 @@ nav:
       - Gamuts: layers/gamuts.md
       - Colors and Mixing: layers/colors.md
       - Gamut Mapping: layers/mapping.md
+      - Tone Mapping: layers/tone-mapping.md
       - Equal Differences: layers/differences.md
       - Chromaticity: layers/chromaticity.md
       - Curves: layers/curves.md

@@ -318,7 +318,9 @@ class Handler(BaseHTTPRequestHandler):
                 self.respond(body, 'application/octet-stream')
                 return
             options = {k: scene[k] for k in (*geometry.SHOWN, 'detail')}
-            options.update(gamut=layer['gamut'], within=layer['within'], full=bool(data['full']))
+            options.update(
+                gamut=layer['gamut'], within=layer['within'], peak=layer.get('peak'), full=bool(data['full'])
+            )
             if scene['view'] == '2d':
                 options['lay'] = geometry.laid(scene)
             self.respond(server.models.get(options), 'application/octet-stream')

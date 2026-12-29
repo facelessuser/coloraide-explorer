@@ -16,6 +16,12 @@ from . import curves
 BEYOND = (-0.5, 1.5)
 # How many colors there are in a row
 SWEEP = 240
+# The luminance that colors get brighter from, as there is little to see of anything darker
+DIM = 10
+# How many positions a tone curve has for every time that luminance is ten times as much
+TONE_STEPS = 150
+# Charts with curves that may be the same, apart from those with a name for every layer
+SHARED = ('mapping', 'contrast', 'tone-curve', 'tone-mapping')
 # Curves do without white, black, and gray, as those are used for text, and for what others are compared to
 CURVES = {theme: [c for c in colors if not Color(c).is_achromatic()] for theme, colors in PALETTE.items()}
 
@@ -138,6 +144,38 @@ def name_rows(scene):
     return names
 
 
+def find_hue(space):
+    """Get which channel is the hue, if there is one, and how much a full turn is."""
+
+    cs: Any = Color.CS_MAP[space]
+    hue = cs.hue_index() if cs.is_polar() else None
+    return hue, None if hue is None else cs.channels[hue].high
+
+
+def compare(colors, mapped, before, space, shift):
+    """Get the values of every channel of what colors were turned into, or how much they shifted, and the shifts."""
+
+    hue, _ = find_hue(space)
+    moved = curves.shifts(colors, mapped, space)
+    if shift:
+        return moved, moved
+    values = curves.channels(mapped, space)[:-1]
+    if hue is not None:
+        # Stay next to the original instead of jumping to the other end
+        values[hue] = [v if None in (a, b) else a + b for v, a, b in zip(values[hue], before[hue], moved[hue])]
+    return values, moved
+
+
+def describe_turn(moved, space):
+    """Say how far hues shift at most, if there are any."""
+
+    hue, turn = find_hue(space)
+    if hue is None:
+        return ''
+    most = max((abs(v) for v in moved[hue] if v is not None), default=0)
+    return f'\n{space} hue shifts by up to {most / turn * 360:.3g}°'
+
+
 def plot_gamut_sweep(layer, scene):
     """Plot what each method makes of a row of colors."""
 
@@ -152,8 +190,6 @@ def plot_gamut_sweep(layer, scene):
     before = curves.channels(colors, space)[:-1]
     lines: list[Any] = []
     strips, report = [], []
-    cs: Any = Color.CS_MAP[space]
-    hue = cs.hue_index() if cs.is_polar() else None
 
     # Nothing is gained from showing colors that a display has none of
     away = [not c.in_gamut(scene['display']) for c in colors]
@@ -176,16 +212,8 @@ def plot_gamut_sweep(layer, scene):
     for method in layer['methods']:
         series, label = names[index, method]
         mapped = map_row(row, gamut, method, json.dumps(layer['options'], sort_keys=True))
-        moved = curves.shifts(colors, mapped, space)
+        values, moved = compare(colors, mapped, before, space, first['shift'])
         apart = [a.delta_e(b, method=first['difference']) for a, b in zip(colors, mapped)]
-        values = moved
-        if not first['shift']:
-            values = curves.channels(mapped, space)[:-1]
-            if hue is not None:
-                # Stay next to the original instead of jumping to the other end
-                values[hue] = [
-                    v if None in (a, b) else a + b for v, a, b in zip(values[hue], before[hue], moved[hue])
-                ]
         values = [*values, apart]
         lines.extend(
             {
@@ -198,10 +226,7 @@ def plot_gamut_sweep(layer, scene):
             'outside': [not c.in_gamut(scene['display']) for c in mapped], 'label': label, 'series': series
         })
         text = f"{method}: ΔE {first['difference']} {sum(apart) / len(apart):.3g} on average, {max(apart):.3g} at most"
-        if hue is not None:
-            most = max((abs(v) for v in moved[hue] if v is not None), default=0)
-            text += f'\n{space} hue shifts by up to {most / Color.CS_MAP[space].channels[hue].high * 360:.3g}°'
-        report.append({'text': text})
+        report.append({'text': text + describe_turn(moved, space)})
     return {'curves': lines, 'strips': strips, 'report': report}
 
 
@@ -224,6 +249,190 @@ def reaches(across, values, level):
             runs[-1][1] = x
         last = x, over
     return runs
+
+
+def get_peaks(layer):
+    """Get the luminance of the source, the target, and SDR white."""
+
+    white = layer['white']
+    peaks = layer['source'], white if layer['target'] is None else layer['target'], white
+    if min(peaks) <= 0:
+        raise SceneError("'source', 'target', and 'white' should be more than 0")
+    return peaks
+
+
+def name_tones(scene, kind):
+    """Name every way that layers of a kind tone map, by what is different about them."""
+
+    layers = [(i, layer) for i, layer in enumerate(scene['layers']) if layer['type'] == kind]
+    names: dict[Any, Any] = {}
+    if not layers:
+        return names
+    differ = [
+        n for n in ('color', 'source', 'target', 'white', 'options', 'fitted')
+        if any(la.get(n) != layers[0][1].get(n) for _, la in layers)
+    ]
+    several = {n: len({v for _, la in layers for v in la.get(n, [])}) > 1 for n in ('methods', 'apply')}
+
+    def words(layer, name):
+        value = layer[name]
+        if name == 'options':
+            return ', '.join(f'{k}: {v}' for k, v in value.items())
+        if name == 'fitted':
+            return '' if value else 'not fitted'
+        if name == 'target' and value is None:
+            value = layer['white']
+        return value if name == 'color' else f'{name} {value:g}'
+
+    def add(key, *parts):
+        # Colors stay with what they are for when other layers are hidden
+        names[key] = len(names), ', '.join(filter(None, parts))
+
+    for i, layer in layers:
+        extra = [words(layer, n) for n in differ]
+        if layer.get('fitted'):
+            add((i, None, None), 'only fit', *(words(layer, n) for n in differ if n in ('color', 'white')))
+        for method in layer['methods']:
+            for apply in layer.get('apply', [None]):
+                own = [method] if several['methods'] or not several['apply'] else []
+                if several['apply']:
+                    own.append(apply)
+                blend = layer['blend'] if apply == 'max' else 0
+                add((i, method, apply), ' '.join(own), f'blend {blend:g}' if blend else '', *extra)
+    return names
+
+
+def plot_tone_curve(layer, scene):
+    """Plot what luminance is turned into."""
+
+    source, target, white = get_peaks(layer)
+    names = name_tones(scene, 'tone-curve')
+    index = next(n for n, la in enumerate(scene['layers']) if la is layer)
+    # As far as anyone could want to look, the peak being where it stops
+    across = sorted({*(10 ** (i / TONE_STEPS) for i in range(-3 * TONE_STEPS, 5 * TONE_STEPS + 1)), white, source})
+    lines: list[Any] = []
+    dots: list[Any] = []
+    report = []
+    for method in dict.fromkeys(layer['methods']):
+        series, label = names[index, method, None]
+        values = []
+        for v in across:
+            # A gray is the same no matter what the curve is applied to
+            gray: Any = Color('rec2100-linear', [v / white] * 3)
+            values.append(gray.tonemap(source, target, white=white, method=method, **layer['options'])[0] * white)
+        lines.append({
+            'panel': 0, 'x': across, 'y': values, 'series': series, 'label': label, 'row': f'{series}', 'width': 3
+        })
+        found = dict(zip(across, values))
+        dots.extend({'panel': 0, 'x': v, 'y': found[v], 'color': None, 'size': 8} for v in (white, source))
+        dark = next((a for a, b in zip(across, values) if b < a * 0.99), None)
+        text = f'{label}: SDR white becomes {found[white]:.3g} cd/m², {found[white] / white:.0%} of what it was'
+        if dark is not None:
+            text += f'\nDarker by more than 1% from {dark:.2g} cd/m²'
+        report.append({'text': text})
+    return {'curves': lines, 'dots': dots, 'report': report}
+
+
+def measure(text, white):
+    """Get the channels of a color in linear light, and the luminance of the brightest one."""
+
+    channels = [0.0 if math.isnan(v) else v for v in parse(text).convert('rec2100-linear')[:-1]]
+    return channels, max(channels) * white
+
+
+def brighten(layer, text, count=SWEEP, least=DIM):
+    """
+    Get a row of colors that only differ in how bright they are, and the luminance of their brightest channel.
+
+    Without a range, it starts at `least`, no matter how bright the source is, unless the color is darker.
+    """
+
+    source, _, white = get_peaks(layer)
+    start, peak = measure(text, white)
+    if peak <= 0:
+        raise SceneError(f"'{text}' is black, which can't get any brighter")
+    # The color itself is always a part of it
+    low, high = layer['range'] or (min(least, peak, source / 10), max(source, peak))
+    if low <= 0:
+        raise SceneError("'range' should start at more than 0")
+    across = [low * (high / low) ** (i / count) for i in range(count + 1)]
+    return across, [Color('rec2100-linear', [c / peak * v for c in start]) for v in across]
+
+
+def check_ways(layer):
+    """Check that there is a way to tone map."""
+
+    if not layer['methods'] or not layer['apply']:
+        raise SceneError("There needs to be at least one of 'methods', and of 'apply'")
+
+
+def darken(colors, layer, method, apply):
+    """Tone map colors in one of the ways that a layer has."""
+
+    source, target, white = get_peaks(layer)
+    options = {'apply': apply, 'blend': layer['blend'], **layer['options']}
+    return [c.clone().tonemap(source, target, white=white, method=method, **options) for c in colors]
+
+
+def plot_tone_sweep(layer, scene):
+    """Plot what tone mapping makes of a color that is getting brighter."""
+
+    check_ways(layer)
+    shown = [la for la in scene['layers'] if la['type'] == layer['type'] and la['visible']]
+    names = name_tones(scene, layer['type'])
+    index = next(n for n, la in enumerate(scene['layers']) if la is layer)
+    shift = shown[0]['shift']
+    space, display = scene['space'], scene['display']
+    across, colors = brighten(layer, layer['color'])
+    before = curves.channels(colors, space)[:-1]
+    lines: list[Any] = []
+    strips: list[Any] = []
+    report: list[Any] = []
+
+    def original(la):
+        return la['color'], la['white'], la['range'] or la['source']
+
+    earlier = shown[:next(n for n, la in enumerate(shown) if la is layer)]
+    if not any(original(la) == original(layer) for la in earlier):
+        name = f"original, {layer['color']}" if len({la['color'] for la in shown}) > 1 else 'original'
+        away = [not c.in_gamut(display) for c in colors]
+        strips.append({
+            'x': across, 'colors': [None if out else show(c, scene) for c, out in zip(colors, away)],
+            'outside': away, 'label': name, 'series': -1
+        })
+        if not shift:
+            lines.extend(
+                {
+                    'panel': n, 'x': across, 'y': v, 'series': -1, 'label': name, 'row': f'{index}', 'width': 2,
+                    'dash': True
+                } for n, v in enumerate(before)
+            )
+
+    ways: list[Any] = [(None, None)] if layer['fitted'] else []
+    ways.extend((m, a) for m in dict.fromkeys(layer['methods']) for a in dict.fromkeys(layer['apply']))
+    for method, apply in ways:
+        series, label = names[index, method, apply]
+        mapped = colors
+        if method:
+            mapped = darken(colors, layer, method, apply)
+        away = [not c.in_gamut(display) for c in mapped]
+        strips.append({
+            'x': across, 'colors': [show(c, scene) for c in mapped], 'outside': away, 'label': label, 'series': series
+        })
+        if layer['fitted']:
+            mapped = [c.clone().fit(display, method=scene['fit'], **scene['fit-options']) for c in mapped]
+        values, moved = compare(colors, mapped, before, space, shift)
+        lines.extend(
+            {
+                'panel': n, 'x': across, 'y': v, 'series': series, 'label': label, 'row': f'{index}|{method}|{apply}',
+                'width': 2.5
+            } for n, v in enumerate(values)
+        )
+        text = f'{label}: {sum(away) / len(away):.0%} outside {display}'
+        if layer['fitted']:
+            text += ' before fitting'
+        report.append({'text': text + describe_turn(moved, space)})
+    return {'curves': lines, 'strips': strips, 'report': report}
 
 
 def plot_contrast(layer, scene):
@@ -484,6 +693,89 @@ def tame(rows):
     return [max(low, -top) * 1.08, min(high, top) * 1.08]
 
 
+def describe_channels(space, shift):
+    """Describe a panel for each channel, which either has its value, or how much it shifts."""
+
+    hue, turn = find_hue(space)
+    return [
+        {
+            'name': f'{c} shift' if shift else str(c), 'turn': turn if i == hue else None,
+            'least': (c.high - c.low) * (0.01 if shift else 0.05), 'range': None, 'zero': shift
+        } for i, c in enumerate(Color.CS_MAP[space].channels[:-1])
+    ]
+
+
+def draw_zero(panels, low, high):
+    """Draw where nothing changes."""
+
+    return [
+        {'panel': i, 'points': [[low, 0], [high, 0]], 'series': -1, 'width': 1}
+        for i, p in enumerate(panels) if p['zero']
+    ]
+
+
+def upright(panel, values, name):
+    """Draw where some luminance is."""
+
+    return [
+        {'panel': panel, 'points': [[v, None], [v, None]], 'series': -1, 'width': 1, 'label': name and f'{name} {v:g}'}
+        for v in sorted(values)
+    ]
+
+
+def describe_tones(plots, scene, kind):
+    """Describe the axes of what is about tone mapping, which have luminance across."""
+
+    drawn = [la for la, p in zip(scene['layers'], plots) if la['type'] == kind and p.get('curves')]
+    peaks = [get_peaks(la) for la in drawn] or [(1000, 203, 203)]
+    sources, targets, whites = ({p[i] for p in peaks} for i in range(3))
+    if kind == 'tone-curve':
+        low, high = min(1, min(targets | whites) / 100), max(sources | targets) * 1.6
+        names = name_tones(scene, kind)
+        return {
+            'name': 'what luminance is turned into',
+            'x': {'name': 'source (cd/m²)', 'unit': ' cd/m²', 'range': [low, high], 'log': True},
+            'panels': [{'name': 'target (cd/m²)', 'turn': None, 'least': 1, 'range': [low, high], 'log': True}],
+            'guides': [
+                {'panel': 0, 'points': [[1e-3, 1e-3], [1e5, 1e5]], 'series': -1, 'width': 2},
+                *upright(0, whites, 'SDR white'),
+                *upright(0, sources, 'source'),
+                *(
+                    {
+                        'panel': 0, 'points': [[None, v], [None, v]], 'series': -1, 'width': 1, 'label': f'target {v:g}'
+                    } for v in sorted(targets)
+                )
+            ] if drawn else [],
+            'keys': [
+                {'label': label, 'color': None, 'series': n, 'dash': False, 'casing': False}
+                for (i, method, _), (n, label) in names.items() if plots[i].get('curves')
+            ] + [{'label': 'unchanged', 'color': None, 'series': -1, 'dash': True, 'casing': False}] if drawn else []
+        }
+
+    rows = [c['x'] for p in plots for c in p.get('curves', [])] or [[1, 1000]]
+    panels = describe_channels(scene['space'], bool(drawn) and drawn[0]['shift'])
+    low, high = min(x[0] for x in rows), max(x[-1] for x in rows)
+    # Where the colors are that this started from
+    own = {float(f"{measure(la['color'], la['white'])[1]:.3g}") for la in drawn}
+    name = f"{drawn[0]['color']} getting brighter" if len({la['color'] for la in drawn}) == 1 else 'getting brighter'
+    if any(any(s['outside'] or []) for p in plots for s in p.get('strips', [])):
+        name += f" · underlined colors are outside {scene['display']}"
+    return {
+        'name': name if drawn else '',
+        'x': {'name': 'brightest channel (cd/m²)', 'unit': ' cd/m²', 'range': [low, high], 'log': True},
+        'beside': True,
+        'panels': panels,
+        'guides': [
+            *draw_zero(panels, low, high),
+            *(g for i in range(len(panels)) for g in upright(i, whites, '' if i else 'SDR white')),
+            *(
+                g for i in range(len(panels))
+                for g in upright(i, {v for v in own if low <= v <= high}, '' if i else 'color')
+            )
+        ] if drawn else []
+    }
+
+
 def describe_sweep(plots, scene):
     """Describe the axes of a gamut mapping chart."""
 
@@ -494,23 +786,12 @@ def describe_sweep(plots, scene):
         return result
     first = drawn[0]
     low, high = result['x']['range']
-    cs: Any = Color.CS_MAP[scene['space']]
-    hue = cs.hue_index() if cs.is_polar() else None
-    shift = first['shift']
-    panels = [
-        {
-            'name': f'{c} shift' if shift else str(c), 'turn': c.high if i == hue else None,
-            'least': (c.high - c.low) * (0.01 if shift else 0.05), 'range': None, 'zero': shift
-        } for i, c in enumerate(cs.channels[:-1])
-    ]
+    panels = describe_channels(scene['space'], first['shift'])
     panels.append({'name': f"ΔE {first['difference']}", 'turn': None, 'least': 0.01, 'range': None, 'zero': True})
     return {
         **result,
         'panels': panels,
-        'guides': [
-            {'panel': i, 'points': [[low, 0], [high, 0]], 'series': -1, 'width': 1}
-            for i, p in enumerate(panels) if p['zero']
-        ]
+        'guides': draw_zero(panels, low, high)
     }
 
 
@@ -552,6 +833,9 @@ def graph(plots, scene):
     elif scene['view'] == 'mapping':
         result.update(describe_sweep(plots, scene))
         names = {}
+    elif scene['view'] in ('tone-curve', 'tone-mapping'):
+        result.update(describe_tones(plots, scene, CHARTS[scene['view']]))
+        names = {}
     elif scene['view'] == 'contrast':
         result.update(describe_contrast(plots, scene))
         names = {}
@@ -591,7 +875,7 @@ def graph(plots, scene):
         result['keys'].extend({**k, 'casing': p['casing']} for k in p.pop('keys', []))
 
     # Paths often share some of their channels, and all but the last would be hidden
-    for i, c in enumerate(result['curves'] if names or scene['view'] in ('mapping', 'contrast') else []):
+    for i, c in enumerate(result['curves'] if names or scene['view'] in SHARED else []):
         if 'turns' not in c:
             same = [o for o in result['curves'][i:] if o['panel'] == c['panel'] and overlap(c['y'], o['y'])]
             for n, o in enumerate(same):

@@ -11,12 +11,15 @@ from coloraide import algebra as alg
 from coloraide import util
 from coloraide.cmfs import CIE_1931_2DEG
 from coloraide.spaces.munsell import HUE_FAMILIES
-from .charts import BEYOND, along, plot_channels, plot_contrast, plot_easing, plot_gamut_sweep, plot_reflectance, spots
+from .charts import (
+    BEYOND, along, brighten, check_ways, darken, get_peaks, measure, name_tones, plot_channels, plot_contrast,
+    plot_easing, plot_gamut_sweep, plot_reflectance, plot_tone_curve, plot_tone_sweep, spots
+)
 from .color import Color
-from .fields import CHOICES, LAYERS, SOLID, SPACES, Layer, SceneError, parse
+from .fields import CHOICES, LAYERS, SOLID, SPACES, TONES, Layer, SceneError, parse
 from .geometry import (
-    Surface, alike, describe, flatten, gauge, height, laid, lattice, line, mark, place, point, reach, seen, shade,
-    show, spot, spread, surfaces, tell
+    SDR, Surface, alike, describe, flatten, gauge, height, laid, lattice, line, mark, place, point, reach, seen,
+    shade, show, spot, spread, surfaces, tell
 )
 from . import chromaticity, contours, curves, trace
 
@@ -35,28 +38,49 @@ def holds(gamut, space):
     return all(Color(space, corner).in_gamut(gamut, tolerance=1e-4) for corner in product(*ends))
 
 
+def dim(luminance):
+    """Get the CIE lightness of a luminance."""
+
+    return Color('xyz-d65', [0, luminance, 0]).convert('lab-d65')['lightness']
+
+
 def plot_gamut(layer, scene):
     """Solids are sampled separately, all that is needed is their color, if they were given one."""
 
     tint = shade(layer, 'color', scene)
+    peak = layer['peak']
+    if peak is not None and peak <= 0:
+        raise SceneError(f"'peak' should be more than 0, not {peak:g}")
     if scene['view'] != 'cie':
+        if peak is not None and SPACES[scene['space']].get('flat') == 'free':
+            raise SceneError(f"{scene['space']} only has what its channels can make, which can't be any brighter")
         for name in (layer['gamut'], layer['within']):
             if name and SPACES[scene['space']].get('flat') == 'free' and not holds(name, scene['space']):
                 raise SceneError(f"Only gamuts that have all of {scene['space']} can be shown in it, not {name}")
         return {'tint': tint}
     diagram = scene['diagram']
     looks = diagram['chromaticity'], chromaticity.WHITES[diagram['white']], scene['display']
-    levels = [(lightness, f' L*={lightness:g}') for lightness in layer['lightness']]
+    # Outlines are relative to the brightest white
+    most = 1 if peak is None else peak / SDR
+    levels = []
+    for lightness in layer['lightness']:
+        if most != 1:
+            luminance = Color('lab-d65', [lightness, 0, 0]).Y()
+            if not 0 < luminance < most:
+                raise SceneError(f'Lightness should be between 0 and {dim(most):.4g}, not {lightness:g}')
+            levels.append((dim(luminance / most), f' L*={lightness:g}'))
+        else:
+            levels.append((lightness, f' L*={lightness:g}'))
     for luminance in layer['luminance']:
-        if not 0 < luminance < 1:
-            raise SceneError(f'Luminance should be between 0 and 1, not {luminance:g}')
-        levels.append((Color('xyz-d65', [0, luminance, 0]).convert('lab-d65')['lightness'], f' Y={luminance:g}'))
+        if not 0 < luminance < most:
+            raise SceneError(f'Luminance should be between 0 and {most:.4g}, not {luminance:g}')
+        levels.append((dim(luminance / most), f' Y={luminance:g}'))
     return {
         'tint': tint,
         'regions': [
             {
                 **chromaticity.region(layer['gamut'], lightness, *looks),
-                'label': layer['gamut'] + label,
+                'label': layer['gamut'] + ('' if peak is None else f' {peak:g} cd/m²') + label,
                 'color': tint,
                 'style': layer['style'],
                 'opacity': layer['opacity']
@@ -296,6 +320,74 @@ def plot_gamut_map(layer, scene):
                     nothing = 'this version of ColorAide does not tell its steps'
                 report.extend(steps['report'] if steps else [{'text': f'{method}: {nothing}'}])
     return {'marks': marks, 'lines': lines, 'report': report}
+
+
+def plot_tone_map(layer, scene):
+    """Plot where tone mapping takes colors, and the path that they are on when they are getting brighter."""
+
+    check_ways(layer)
+    marks: list[Any] = []
+    lines: list[Any] = []
+    report: list[Any] = []
+    names = name_tones(scene, layer['type'])
+    index = next(i for i, la in enumerate(scene['layers']) if la is layer)
+    ways = [(m, a) for m in dict.fromkeys(layer['methods']) for a in dict.fromkeys(layer['apply'])]
+    white = get_peaks(layer)[2]
+
+    def finish(color, name, text):
+        """Show a color, and what it has to be instead if it can't be shown."""
+
+        outside = not color.in_gamut(scene['display'])
+        entry = describe(color.convert(scene['space'], norm=False), scene)
+        entry['text'] = f"{name}{text}: {entry['text']}"
+        if layer['fitted'] and outside:
+            fitted = color.clone().fit(scene['display'], method=scene['fit'], **scene['fit-options'])
+            lines.append(line([color, fitted], scene, plain=True))
+            marks.append(mark(fitted, scene, 8))
+            entry['text'] += f"\nafter fitting: {fitted.convert(scene['space']).to_string(fit=False, precision=4)}"
+        marks.append(mark(
+            color, scene, label=name if layer['labels'] else '', shape='diamond' if outside else 'circle'
+        ))
+        report.append(entry)
+
+    for text in layer['colors']:
+        color = parse(text)
+        level = measure(text, white)[1]
+        own = f' {text}' if len(layer['colors']) > 1 else ''
+        # Black doesn't get any brighter
+        if level > 0:
+            # This goes on until it is about black, but most samples would be too dark to tell apart there
+            path = brighten(layer, text, least=0.01)[1]
+            # As many times brighter from one to the next
+            samples = brighten(layer, text, int(layer['samples']) + 1)[1][1:-1]
+            lines.append(line(path, scene, plain=True))
+            marks.extend(mark(c, scene, 6) for c in samples)
+            for method, apply in ways:
+                lines.append(line(darken(path, layer, method, apply), scene, 6))
+                for a, b in zip(samples, darken(samples, layer, method, apply)):
+                    lines.append(line([a, b], scene, plain=True))
+                    marks.append(mark(b, scene, 7))
+        finish(color, 'original', own)
+        report[-1]['text'] += f'\nbrightest channel: {max(level, 0):.4g} cd/m²'
+        for method, apply in ways:
+            mapped = darken([color], layer, method, apply)[0]
+            lines.append(line([color, mapped], scene, plain=True))
+            finish(mapped, names[index, method, apply][1], own)
+    return {'marks': marks, 'lines': lines, 'report': report}
+
+
+def find_toned(layer):
+    """Get what colors are tone mapped to, as there may be nothing to see on a slice through what they were."""
+
+    found = []
+    for text in layer['colors']:
+        try:
+            mapped = darken([parse(text)], layer, layer['methods'][0], layer['apply'][0])[0]
+            found.append(mapped.to_string(fit=False, precision=8))
+        except Exception:
+            # The layer says what is wrong
+            found.append(text)
+    return found
 
 
 def plot_surfaces(layer, scene):
@@ -670,6 +762,7 @@ LAYERS.update({
             'opacity': ('unit', 1),
             'color': ('shade', ''),
             'within': ('choice', '', 'limits'),
+            'peak': ('number?', None),
             'lightness': ('numbers', []),
             'luminance': ('numbers', []),
         },
@@ -907,3 +1000,48 @@ LAYERS.update({
         points=True
     ),
 })
+
+# Luminance is in cd/m², and what is left out of `target` is SDR white
+TONE: dict[str, Any] = {
+    'source': ('number', 1000),
+    'target': ('number?', None),
+    'white': ('number', 203),
+    'options': ('options', {})
+}
+
+if TONES:
+    LAYERS.update({
+        'tone-curve': Layer(
+            plot_tone_curve, ['tone-curve'],
+            {'methods': ('choices', [*TONES], 'tones'), **TONE}
+        ),
+        'tone-sweep': Layer(
+            plot_tone_sweep, ['tone-mapping'],
+            {
+                'color': ('color', 'orange'),
+                'range': ('range', None),
+                'methods': ('choices', ['bt2390'], 'tones'),
+                'apply': ('choices', ['max', 'luminance', 'channels'], 'applies'),
+                'blend': ('unit', 0),
+                **TONE,
+                'fitted': ('bool', True),
+                'shift': ('bool', False)
+            }
+        ),
+        'tone-map': Layer(
+            plot_tone_map, SOLID,
+            {
+                'colors': ('colors', ['color(rec2100-linear 4 2 0.4)']),
+                'range': ('range', None),
+                'methods': ('choices', ['bt2390'], 'tones'),
+                'apply': ('choices', ['max', 'channels'], 'applies'),
+                'blend': ('unit', 0),
+                **TONE,
+                'fitted': ('bool', True),
+                'samples': ('count', 0),
+                'labels': ('bool', True)
+            },
+            points=True,
+            through=find_toned
+        )
+    })

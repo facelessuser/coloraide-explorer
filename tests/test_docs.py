@@ -4,11 +4,13 @@ import re
 import unittest
 from pathlib import Path
 from coloraide_explorer import scene
-from coloraide_explorer.fields import CAMERA, CUT, DIAGRAM, FILTER, PLANE, SCENE
+from coloraide_explorer.fields import CAMERA, CUT, DIAGRAM, FILTER, PLANE, SCENE, TONES
 from coloraide_explorer.layers import LAYERS
 
 DOCS = Path(__file__).parents[1] / 'docs'
 PAGES = DOCS / 'src' / 'markdown'
+# Not all versions of ColorAide have what is needed for these
+MISSING = () if TONES else ('tone-curve', 'tone-sweep', 'tone-map')
 COMMON = ('thickness', 'casing', 'stroke', 'edge')
 
 
@@ -46,7 +48,7 @@ class TestDocs(unittest.TestCase):
             with self.subTest(layer=name):
                 own = {k: v for k, v in self.defaults(layer.fields).items() if k not in COMMON}
                 self.assertEqual(found.pop(name, {}), own)
-        self.assertEqual(found, {})
+        self.assertEqual({k: v for k, v in found.items() if k not in MISSING}, {})
         self.assertEqual(
             tables('layers/index.md')['common-fields'],
             {'visible': True, 'thickness': 1, 'casing': False, 'stroke': '', 'edge': ''}
@@ -58,7 +60,9 @@ class TestDocs(unittest.TestCase):
         text = (PAGES / 'layers' / 'index.md').read_text('utf-8')
         rows = re.findall(r'^\[`([\w-]+)`\]\(\S+\)\s*\| (.+?)\s*\|', text, re.M)
         names = {'3D': '3d', '2D': '2d', 'CIE': 'cie'}
-        views = {name: [names.get(v, v.strip('`')) for v in where.split(', ')] for name, where in rows}
+        views = {
+            name: [names.get(v, v.strip('`')) for v in where.split(', ')] for name, where in rows if name not in MISSING
+        }
         self.assertEqual(views, {name: layer.views for name, layer in LAYERS.items()})
 
     def test_scene(self):

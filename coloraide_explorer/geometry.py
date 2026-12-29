@@ -17,6 +17,8 @@ from . import chromaticity, filters
 # Hue and saturation are lost at the very ends of a solid, so stay a hair away from them
 EPS = 1e-7
 WHITE = Color.CS_MAP['xyz-d65'].WHITE
+# Luminance of the white that everything is relative to, in cd/m²
+SDR = 203
 
 # Number of steps from top to bottom of a surface that has everything that is just as different from a color
 STEPS = {'draft': 16, 'normal': 28, 'fine': 48}
@@ -269,6 +271,16 @@ def seed(gamut, h, r, l, count):
     return Color(gamut, rgb)
 
 
+@lru_cache(maxsize=64)
+def boost(gamut, peak):
+    """Get how many times more light there has to be in a gamut for its white to have a luminance."""
+
+    # Some have a white that is far brighter than that of SDR already, which has to be brought down. Real surfaces are
+    # never white, so there it is the white that they are relative to. Channels of paint go from white to black.
+    ends = [seed(gamut, 0, 0, l, 1).convert('xyz-d65')['y'] for l in (0, 1)] if gamut in Color.CS_MAP else [1]
+    return peak / SDR / max(ends)
+
+
 def sample(options, start, stop):
     """
     Sample a gamut's lattice for a range of hues, returning the bytes of the positions and the colors.
@@ -278,6 +290,7 @@ def sample(options, start, stop):
 
     hues, radii, lights = DETAIL[options['detail']]
     space, gamut, full, within = options['space'], options['gamut'], options['full'], options.get('within')
+    more = boost(gamut, options['peak']) if options.get('peak') else 1
     shell = SPACES[space]['shell']
     nothing = [math.nan] * 6
     lay = laid(options)
@@ -293,6 +306,8 @@ def sample(options, start, stop):
             return point(unplace(spot, space, lay), options)
         try:
             color = seed(gamut, h / hues, r, l / lights, hues)
+            if more != 1:
+                color = Color('xyz-d65', [v * more for v in color.convert('xyz-d65').coords(nans=False)])
             if within in Color.GAMUT_MAP:
                 # These are relative to the white of the color, which has to be the one that they are shown with
                 color = color.convert('xyz-d65', norm=False)

@@ -154,7 +154,8 @@ const press = key => $('scene').dispatchEvent(new KeyboardEvent('keydown', {key,
 
 const errors = () => [...document.querySelectorAll('#layers .error')].map(e => e.textContent)
 
-const VIEWS = ['3d', '2d', 'cie', 'channels', 'reflectance', 'easing', 'mapping', 'contrast']
+// Not all versions of ColorAide have what is needed for all of them
+const views = () => [...control('View').options].map(o => o.value)
 
 const TESTS = {
   async 'rotate and zoom in 3D'() {
@@ -234,6 +235,44 @@ const TESTS = {
     await settle()
     check(state().plane.x[0] < range[0], 'It should show what is to the left')
     same(drawn().scene.plane, state().plane, 'range that is drawn')
+  },
+
+  async 'move and zoom where luminance is'() {
+    if (!views().includes('tone-curve')) {
+      return
+    }
+    await show({view: 'tone-curve', layers: [{type: 'tone-curve', source: 1000}]})
+    const whole = drawn().stage.frame
+    near(whole.x[1], Math.log10(1600), 'where it ends', 1e-6)
+    press('+')
+    await settle()
+    const {x, y} = state().plane
+    // Ranges are in luminance, and zooming in is about how many times brighter it gets
+    near(Math.log10(x[1] / x[0]), (whole.x[1] - whole.x[0]) / 1.1, 'width', 1e-3)
+    near(Math.log10(y[1] / y[0]), (whole.y[1] - whole.y[0]) / 1.1, 'height', 1e-3)
+    set(control('X'), '100; 1000')
+    await settle()
+    const {stage} = drawn()
+    near(stage.frame.x[0], 2, 'start', 1e-6)
+    near(stage.across(1000), stage.frame.left + stage.frame.w, 'end', 1e-6)
+    point('pointermove', 0, 0)
+    const middle = () => Number.parseFloat($('probe').textContent)
+    await until(() => !$('probe').hidden && middle() > 200 && middle() < 500, 'the luminance in the middle is described')
+    point('pointerleave', 0, 0)
+
+    await show({view: 'tone-mapping', layers: [{type: 'tone-sweep'}]})
+    press('+')
+    await settle()
+    check(state().plane.x[0] > 10 && state().plane.x[1] < 1000, 'It should show less')
+    same(state().plane.y, null, 'range going up')
+    // SDR white is the target, unless there is another one
+    same(control('Target').placeholder, 'SDR white', 'target')
+    set(control('Target'), '400')
+    await settle()
+    same([drawn().scene.layers[0].target, errors()], [400, []], 'target')
+    set(control('Target'), '')
+    await settle()
+    same(drawn().scene.layers[0].target, null, 'target')
   },
 
   async 'moves add up'() {
@@ -518,7 +557,7 @@ const TESTS = {
 
   async 'go through all views'() {
     await show({space: 'oklch', layers: [{type: 'gamut'}, {type: 'interpolate'}]})
-    for (const view of [...VIEWS, '3d']) {
+    for (const view of [...views(), '3d']) {
       set(control('View'), view)
       await until(() => drawn().scene.view === view, `${view} is shown`)
       await settle()
@@ -532,7 +571,7 @@ const TESTS = {
   },
 
   async 'add every layer to every view'() {
-    for (const view of VIEWS) {
+    for (const view of views()) {
       await show({view, space: 'oklab', layers: []})
       const names = [...$('add').options].map(o => o.value).filter(Boolean)
       check(names.length, `There should be layers for ${view}`)
@@ -1123,7 +1162,7 @@ const TESTS = {
     await show({space: 'oklab'})
     const next = () => $('scene').dispatchEvent(new PointerEvent('pointerdown', {button: 1, bubbles: true}))
     const seen = []
-    for (const view of VIEWS.slice(1)) {
+    for (const view of views().slice(1)) {
       next()
       seen.push(state())
       set(control('View'), view)

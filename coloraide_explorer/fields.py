@@ -59,6 +59,8 @@ DIAGRAM = {
 }
 # What everything is looked at through
 FILTER: dict[str, Any] = {'name': ('choice', '', 'filters'), 'amount': ('number?', None), 'options': ('options', {})}
+# How there is to tone map, which older versions of ColorAide can't do
+TONES = sorted(getattr(Color, 'TONEMAP_MAP', {}))
 # What the views are called, and what those that are charts need
 TITLES = {
     '3d': '3D', '2d': '2D', 'cie': 'a CIE diagram', 'channels': 'a channel chart', 'reflectance': 'a reflectance chart',
@@ -68,10 +70,13 @@ CHARTS = {
     'channels': 'interpolate', 'reflectance': 'reflectance', 'easing': 'easing', 'mapping': 'gamut-sweep',
     'contrast': 'contrast'
 }
+if TONES:
+    TITLES.update({'tone-curve': 'a tone curve chart', 'tone-mapping': 'a tone mapping chart'})
+    CHARTS.update({'tone-curve': 'tone-curve', 'tone-mapping': 'tone-sweep'})
 # Where colors are shown by where they are, which charts don't do
 SOLID = ['3d', '2d', 'cie']
 # Views that are the same in any color space
-SPACELESS = ['cie', 'reflectance', 'easing', 'contrast']
+SPACELESS = ['cie', 'reflectance', 'easing', 'contrast', *(['tone-curve'] if TONES else [])]
 
 
 class SceneError(ValueError):
@@ -220,6 +225,8 @@ CHOICES = {
     'methods': ['clip', *sorted(Color.FIT_MAP)],
     'differences': sorted(Color.DE_MAP),
     'contrasts': sorted(Color.CONTRAST_MAP),
+    'tones': TONES,
+    'applies': ['max', 'luminance', 'channels'],
     'interpolations': sorted(Color.INTERPOLATE_MAP),
     'hues': ['shorter', 'longer', 'increasing', 'decreasing', 'specified'],
     'harmonies': [*harmonies.SUPPORTED],
