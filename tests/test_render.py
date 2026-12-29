@@ -211,6 +211,13 @@ SCENES = {
         'plane': {'x': [-0.2, 0.2], 'y': [-0.2, 0.2]},
         'layers': [{'type': 'colors', 'colors': ['oklab(0.7 0.18 0)'], 'labels': True}]
     },
+    **{
+        f'stretch{suffix}': {
+            'view': '2d', 'space': 'oklab', 'cut': {'channel': 'l', 'at': 0.7}, 'title': '',
+            'plane': {'x': [-0.1, 0.1], 'y': [-0.2, 0.2], 'stretch': stretch},
+            'layers': [{'type': 'colors', 'colors': ['oklab(0.7 0.08 0)'], 'labels': False}]
+        } for suffix, stretch in (('', True), ('-off', False))
+    },
     'lines': {'view': '2d', 'space': 'oklab', 'layers': [
         {'type': 'interpolate'}, {'type': 'harmony'}, {'type': 'gamut-map', 'trace': True}, {'type': 'delta-e'}
     ]}
@@ -278,6 +285,18 @@ class TestRender(unittest.TestCase):
                 self.assertGreater(self.share(name, board), 0.03)
         # The edges of text can be any gray
         self.assertLess(self.share('light-own', board), 0.001)
+
+    def test_stretch(self):
+        """Test that ranges fill the plot if they are stretched, and that both axes have the same scale otherwise."""
+
+        def middle(name):
+            pixels = self.images[name].load()
+            found = [x for x in range(400) for y in range(76, 340) if self.vivid(*pixels[x, y])]
+            return sum(found) / len(found)
+
+        # There are 72 pixels to the left of the plot, and 28 to the right, and it is less high than wide
+        self.assertAlmostEqual(middle('stretch'), 72 + 300 * 0.9, delta=2)
+        self.assertAlmostEqual(middle('stretch-off'), 72 + 150 + 0.08 * (400 - 76 - 60) / 0.4, delta=2)
 
     def test_wheel(self):
         """Test that a color wheel stays round when it is seen closer or from further away."""

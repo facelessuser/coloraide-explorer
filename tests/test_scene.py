@@ -759,6 +759,11 @@ class TestPlot(util.Case):
         # A color wheel that is seen up close is not walked around anymore, and covers at least what is asked for
         x, y = reach({'x': [0.1, 0.2], 'y': [0, 0.1]}, 'l')
         self.assertTrue(x[0] <= 0.1 and x[1] >= 0.2 and y[0] <= 0 and y[1] >= 0.1)
+        # If both axes have the same scale there is more to see, unless they are stretched, which wheels never are
+        plane = {'x': [0.1, 0.2], 'y': [0, 0.3]}
+        self.assertLess(reach(plane, 'l', 'oklab')[0][0], 0)
+        self.assertEqual(reach({**plane, 'stretch': True}, 'l', 'oklab'), (plane['x'], plane['y']))
+        self.assertEqual(reach({**plane, 'stretch': True}, 'l'), reach(plane, 'l'))
 
     def test_mapped_spaces(self):
         """Test that all slices of every kind of space can be mapped."""

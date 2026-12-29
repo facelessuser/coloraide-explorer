@@ -370,7 +370,9 @@ def lattice(layer, scene):
     if not wheel:
         flat = axis == 2 and (lay['kind'] == 'lab' or (polar and plane['polar']))
         x, y = plane['x'] or x, plane['y'] or y
-        if plane['x'] and plane['y'] and (flat or (scene['proportions'] == 'true' and not (polar and axis >= 0))):
+        equal = flat or (scene['proportions'] == 'true' and not (polar and axis >= 0))
+        # What is left of a color wheel is never stretched
+        if plane['x'] and plane['y'] and equal and (not plane['stretch'] or (flat and polar)):
             # Both have the same scale, so one of them shows more than it was asked to
             half = max(b - a for a, b in (x, y)) * max(scene['size']) / min(scene['size']) * 0.6
             x, y = ([(a + b) / 2 - half, (a + b) / 2 + half] for a, b in (x, y))

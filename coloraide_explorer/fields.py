@@ -46,7 +46,9 @@ PLANE = {
     # The channel that is held as well, and its value, if there are four that don't depend on each other
     'fixed': ('options', {}),
     'x': ('range', None),
-    'y': ('range', None)
+    'y': ('range', None),
+    # Whether those ranges fill the plot, even if both axes would then no longer have the same scale
+    'stretch': ('bool', False)
 }
 # How a CIE diagram looks, `white` being what looks white in it
 DIAGRAM = {

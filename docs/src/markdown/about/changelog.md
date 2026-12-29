@@ -15,6 +15,11 @@ icon: lucide/scroll-text
 -   **NEW**: Names of files are asked for in the window itself, which is also where it says what is wrong with them, and so
     is whether to discard changes.
 -   **NEW**: Require ColorAide 8.20, which now tells how ray tracing maps a color itself.
+-   **NEW**: In the window, dragging in 2D, CIE diagrams, and charts now zooms to a range, a box, or in color wheels, a circle.
+    Hold ++shift++ to move instead, or choose what dragging does with the new tools in the corner.
+-   **NEW**: Add `stretch` to `plane`, which fills the plot with a range, even if axes then no longer have the same scale. The
+    window does this when zooming by dragging, unless proportions are locked.
+-   **NEW**: Tapping twice shows everything again on touch screens.
 -   **FIX**: The window no longer keeps saying that it is working after something newer was already done.
 -   **FIX**: Names of colors are on the other side of their color if they would be cut off.
 
@@ -24,13 +29,7 @@ icon: lucide/scroll-text
 -   **NEW**: Messages in the window fade in and out.
 -   **NEW**: Colors have a preview next to where they are typed.
 -   **NEW**: Add a color picker to everything that takes a color, which can pick in every color space.
--   **NEW**: Add the `tone-curve` and `tone-sweep` layers, with a chart for each, which show what tone mapping does. They are
-    only there if the version of ColorAide can tone map.
--   **NEW**: Add the `tone-map` layer, which shows where tone mapping takes colors, and the path that they are on when they are
-    getting brighter, in 3D, 2D, and CIE diagrams.
--   **NEW**: Add `peak` to the `gamut` layer, which shows what a display of that luminance can show, such as in HDR.
 -   **FIX**: The window no longer keeps saying that a scene was saved until something else changes.
--   **FIX**: Names of colors are on the other side of their color if they would be cut off.
 
 ## 0.1.0a8
 
