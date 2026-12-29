@@ -1,17 +1,17 @@
-"""Test watching ray tracing. This relies on what ColorAide does internally, so it tells if that changes."""
-from unittest import mock
+"""Test telling how ray tracing maps a color."""
 from coloraide.everything import ColorAll as Color
-from coloraide_explorer import scene, trace
+from coloraide_explorer import trace
+from coloraide_explorer.fields import CHOICES
 from . import util
 
 
 class TestTrace(util.Case):
-    """Test what is recorded."""
+    """Test what there is to tell."""
 
     COLOR = 'color(display-p3 0 1 0)'
 
     def test_result(self):
-        """Test that watching does not change the outcome."""
+        """Test that asking for rays does not change the outcome."""
 
         for gamut, options in (
             ('srgb', {}), ('srgb', {'pspace': 'lch-d65'}), ('srgb', {'adaptive': 0.5}), ('hsl', {}), ('rec2020', {})
@@ -23,7 +23,7 @@ class TestTrace(util.Case):
                 self.assertClose(mapped.coords(), expected.coords(), 1e-12)
 
     def test_rays(self):
-        """Test that rays are recorded."""
+        """Test that there are rays."""
 
         for options in ({}, {'pspace': 'lch-d65'}):
             with self.subTest(options=options):
@@ -50,42 +50,34 @@ class TestTrace(util.Case):
         self.assertEqual(trace.fit(Color(self.COLOR), 'srgb', method='clip')[1], [])
         self.assertEqual(trace.fit(Color('gray'), 'srgb', method='raytrace')[1], [])
 
-    def test_only_while_watching(self):
-        """Test that nothing is recorded otherwise."""
+    def test_every_method(self):
+        """Test that only ray tracing is asked for rays, as others may not accept that."""
 
-        trace.fit(Color(self.COLOR), 'srgb', method='raytrace')
-        self.assertIsNone(trace.WATCHING.runs)
-        Color(self.COLOR).fit('srgb', method='raytrace')
-        self.assertIsNone(trace.WATCHING.runs)
+        for method in CHOICES['methods']:
+            with self.subTest(method=method):
+                mapped, runs = trace.fit(Color(self.COLOR), 'srgb', method=method)
+                self.assertEqual(len(runs), method == 'raytrace')
+                self.assertClose(mapped.coords(), Color(self.COLOR).fit('srgb', method=method).coords(), 1e-12)
 
-    def test_changed(self):
-        """Test that colors are still mapped if ColorAide isn't what it used to be."""
+    def test_coerced(self):
+        """Test that positions are colors, even if rays are cast in a space that isn't RGB."""
 
-        color = Color(self.COLOR)
-        expected = color.clone().fit('srgb', method='raytrace').coords()
+        _, runs = trace.fit(Color(self.COLOR), 'okhsl', method='raytrace')
+        self.assertIsNotNone(runs[0].cs)
+        for start, aim, hit in runs[0].rays:
+            ray = runs[0].ray(start, aim, hit)
+            self.assertEqual(ray[0].space(), runs[0].rspace)
+            self.assertTrue(not hit or runs[0].at(hit).in_gamut('okhsl', tolerance=1e-4))
 
-        def note(runs, function, *args, **kwargs):
-            raise TypeError('unexpected argument')
+    def test_lightness(self):
+        """Test that the path ends at the lightness that ColorAide aims for."""
 
-        with mock.patch.object(trace.fit_raytrace, 'raytrace_box', trace.fit_raytrace.raytrace_box):
-            trace.watch('raytrace_box', note)
-            mapped, runs = trace.fit(color, 'srgb', method='raytrace')
-        self.assertIsNone(runs)
-        self.assertClose(mapped.coords(), expected, 1e-12)
-
-        with mock.patch.object(trace, 'MISSING', []):
-            trace.watch('not_there_anymore', note)
-            self.assertEqual(trace.MISSING, ['not_there_anymore'])
-            mapped, runs = trace.fit(color, 'srgb', method='raytrace')
-            self.assertIsNone(runs)
-            self.assertClose(mapped.coords(), expected, 1e-12)
-
-            # A line takes the place of the rays, and it says why
-            given = scene.normalize({'layers': [{'type': 'gamut-map', 'trace': True, 'path': True}]})
-            result, = scene.plot(given)['plots']
-            self.assertNotIn('error', result)
-            self.assertEqual((len(result['marks']), len(result['lines'])), (2, 1))
-            self.assertIn('does not tell', result['report'][-1]['text'])
+        light = Color(self.COLOR).convert('oklch')['l']
+        for adaptive in (0, 0.5):
+            with self.subTest(adaptive=adaptive):
+                _, runs = trace.fit(Color(self.COLOR), 'srgb', method='raytrace', adaptive=adaptive)
+                self.assertAlmostEqual(runs[0].path()[-1]['l'], runs[0].light)
+                self.assertEqual(abs(runs[0].light - light) < 1e-9, not adaptive)
 
     def test_options(self):
         """Test that problems with options are still reported."""

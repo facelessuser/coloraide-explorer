@@ -315,10 +315,7 @@ def plot_gamut_map(layer, scene):
             entry['text'] = f"{method}: ΔE2000 {color.delta_e(mapped, method='2000'):.2f}\n{entry['text']}"
             report.append(entry)
             if layer['trace']:
-                nothing = 'no rays were cast'
-                if runs is None:
-                    nothing = 'this version of ColorAide does not tell its steps'
-                report.extend(steps['report'] if steps else [{'text': f'{method}: {nothing}'}])
+                report.extend(steps['report'] if steps else [{'text': f'{method}: no rays were cast'}])
     return {'marks': marks, 'lines': lines, 'report': report}
 
 

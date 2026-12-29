@@ -122,7 +122,7 @@ File               | Description
 `commands.py`      | What the command line does.
 `server.py`        | Serves the page and does the math.
 `chromaticity.py`  | The shapes that are in CIE diagrams.
-`trace.py`         | Records what ray tracing does.
+`trace.py`         | Tells what ray tracing does.
 `contours.py`      | Follows lines along which something is the same.
 `filters.py`       | Filters the colors that are shown.
 `curves.py`        | The curves that are in charts.
