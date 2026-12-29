@@ -10,7 +10,7 @@ from coloraide_explorer.layers import LAYERS
 DOCS = Path(__file__).parents[1] / 'docs'
 PAGES = DOCS / 'src' / 'markdown'
 # Not all versions of ColorAide have what is needed for these
-MISSING = () if TONES else ('tone-curve', 'tone-sweep')
+MISSING = () if TONES else ('tone-curve', 'tone-sweep', 'tone-map')
 COMMON = ('thickness', 'casing', 'stroke', 'edge')
 
 

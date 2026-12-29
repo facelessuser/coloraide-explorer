@@ -12,8 +12,8 @@ from coloraide import util
 from coloraide.cmfs import CIE_1931_2DEG
 from coloraide.spaces.munsell import HUE_FAMILIES
 from .charts import (
-    BEYOND, along, plot_channels, plot_contrast, plot_easing, plot_gamut_sweep, plot_reflectance, plot_tone_curve,
-    plot_tone_sweep, spots
+    BEYOND, along, brighten, check_ways, darken, get_peaks, measure, name_tones, plot_channels, plot_contrast,
+    plot_easing, plot_gamut_sweep, plot_reflectance, plot_tone_curve, plot_tone_sweep, spots
 )
 from .color import Color
 from .fields import CHOICES, LAYERS, SOLID, SPACES, TONES, Layer, SceneError, parse
@@ -299,6 +299,74 @@ def plot_gamut_map(layer, scene):
                     nothing = 'this version of ColorAide does not tell its steps'
                 report.extend(steps['report'] if steps else [{'text': f'{method}: {nothing}'}])
     return {'marks': marks, 'lines': lines, 'report': report}
+
+
+def plot_tone_map(layer, scene):
+    """Plot where tone mapping takes colors, and the path that they are on when they are getting brighter."""
+
+    check_ways(layer)
+    marks: list[Any] = []
+    lines: list[Any] = []
+    report: list[Any] = []
+    names = name_tones(scene, layer['type'])
+    index = next(i for i, la in enumerate(scene['layers']) if la is layer)
+    ways = [(m, a) for m in dict.fromkeys(layer['methods']) for a in dict.fromkeys(layer['apply'])]
+    white = get_peaks(layer)[2]
+
+    def finish(color, name, text):
+        """Show a color, and what it has to be instead if it can't be shown."""
+
+        outside = not color.in_gamut(scene['display'])
+        entry = describe(color.convert(scene['space'], norm=False), scene)
+        entry['text'] = f"{name}{text}: {entry['text']}"
+        if layer['fitted'] and outside:
+            fitted = color.clone().fit(scene['display'], method=scene['fit'], **scene['fit-options'])
+            lines.append(line([color, fitted], scene, plain=True))
+            marks.append(mark(fitted, scene, 8))
+            entry['text'] += f"\nafter fitting: {fitted.convert(scene['space']).to_string(fit=False, precision=4)}"
+        marks.append(mark(
+            color, scene, label=name if layer['labels'] else '', shape='diamond' if outside else 'circle'
+        ))
+        report.append(entry)
+
+    for text in layer['colors']:
+        color = parse(text)
+        level = measure(text, white)[1]
+        own = f' {text}' if len(layer['colors']) > 1 else ''
+        # Black doesn't get any brighter
+        if level > 0:
+            # This goes on until it is about black, but most samples would be too dark to tell apart there
+            path = brighten(layer, text, least=0.01)[1]
+            # As many times brighter from one to the next
+            samples = brighten(layer, text, int(layer['samples']) + 1)[1][1:-1]
+            lines.append(line(path, scene, plain=True))
+            marks.extend(mark(c, scene, 6) for c in samples)
+            for method, apply in ways:
+                lines.append(line(darken(path, layer, method, apply), scene, 6))
+                for a, b in zip(samples, darken(samples, layer, method, apply)):
+                    lines.append(line([a, b], scene, plain=True))
+                    marks.append(mark(b, scene, 7))
+        finish(color, 'original', own)
+        report[-1]['text'] += f'\nbrightest channel: {max(level, 0):.4g} cd/m²'
+        for method, apply in ways:
+            mapped = darken([color], layer, method, apply)[0]
+            lines.append(line([color, mapped], scene, plain=True))
+            finish(mapped, names[index, method, apply][1], own)
+    return {'marks': marks, 'lines': lines, 'report': report}
+
+
+def find_toned(layer):
+    """Get what colors are tone mapped to, as there may be nothing to see on a slice through what they were."""
+
+    found = []
+    for text in layer['colors']:
+        try:
+            mapped = darken([parse(text)], layer, layer['methods'][0], layer['apply'][0])[0]
+            found.append(mapped.to_string(fit=False, precision=8))
+        except Exception:
+            # The layer says what is wrong
+            found.append(text)
+    return found
 
 
 def plot_surfaces(layer, scene):
@@ -937,5 +1005,21 @@ if TONES:
                 'fitted': ('bool', True),
                 'shift': ('bool', False)
             }
+        ),
+        'tone-map': Layer(
+            plot_tone_map, SOLID,
+            {
+                'colors': ('colors', ['color(rec2100-linear 4 2 0.4)']),
+                'range': ('range', None),
+                'methods': ('choices', ['bt2390'], 'tones'),
+                'apply': ('choices', ['max', 'channels'], 'applies'),
+                'blend': ('unit', 0),
+                **TONE,
+                'fitted': ('bool', True),
+                'samples': ('count', 0),
+                'labels': ('bool', True)
+            },
+            points=True,
+            through=find_toned
         )
     })

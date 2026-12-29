@@ -16,7 +16,10 @@ icon: lucide/scroll-text
 -   **NEW**: Add a color picker to everything that takes a color, which can pick in every color space.
 -   **NEW**: Add the `tone-curve` and `tone-sweep` layers, with a chart for each, which show what tone mapping does. They are
     only there if the version of ColorAide can tone map.
+-   **NEW**: Add the `tone-map` layer, which shows where tone mapping takes colors, and the path that they are on when they are
+    getting brighter, in 3D, 2D, and CIE diagrams.
 -   **FIX**: The window no longer keeps saying that a scene was saved until something else changes.
+-   **FIX**: Names of colors are on the other side of their color if they would be cut off.
 
 ## 0.1.0a8
 

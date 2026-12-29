@@ -16,6 +16,8 @@ from . import curves
 BEYOND = (-0.5, 1.5)
 # How many colors there are in a row
 SWEEP = 240
+# The luminance that colors get brighter from, as there is little to see of anything darker
+DIM = 10
 # How many positions a tone curve has for every time that luminance is ten times as much
 TONE_STEPS = 150
 # Charts with curves that may be the same, apart from those with a name for every layer
@@ -331,33 +333,57 @@ def plot_tone_curve(layer, scene):
     return {'curves': lines, 'dots': dots, 'report': report}
 
 
-def brighten(layer):
-    """Get a row of colors that only differ in how bright they are, and the luminance of their brightest channel."""
+def measure(text, white):
+    """Get the channels of a color in linear light, and the luminance of the brightest one."""
+
+    channels = [0.0 if math.isnan(v) else v for v in parse(text).convert('rec2100-linear')[:-1]]
+    return channels, max(channels) * white
+
+
+def brighten(layer, text, count=SWEEP, least=DIM):
+    """
+    Get a row of colors that only differ in how bright they are, and the luminance of their brightest channel.
+
+    Without a range, it starts at `least`, no matter how bright the source is, unless the color is darker.
+    """
 
     source, _, white = get_peaks(layer)
-    low, high = layer['range'] or (source / 100, source)
+    start, peak = measure(text, white)
+    if peak <= 0:
+        raise SceneError(f"'{text}' is black, which can't get any brighter")
+    # The color itself is always a part of it
+    low, high = layer['range'] or (min(least, peak, source / 10), max(source, peak))
     if low <= 0:
         raise SceneError("'range' should start at more than 0")
-    start = [0.0 if math.isnan(v) else v for v in parse(layer['color']).convert('rec2100-linear')[:-1]]
-    peak = max(start)
-    if peak <= 0:
-        raise SceneError(f"'{layer['color']}' is black, which can't get any brighter")
-    across = [low * (high / low) ** (i / SWEEP) for i in range(SWEEP + 1)]
-    return across, [Color('rec2100-linear', [c / peak * v / white for c in start]) for v in across]
+    across = [low * (high / low) ** (i / count) for i in range(count + 1)]
+    return across, [Color('rec2100-linear', [c / peak * v for c in start]) for v in across]
+
+
+def check_ways(layer):
+    """Check that there is a way to tone map."""
+
+    if not layer['methods'] or not layer['apply']:
+        raise SceneError("There needs to be at least one of 'methods', and of 'apply'")
+
+
+def darken(colors, layer, method, apply):
+    """Tone map colors in one of the ways that a layer has."""
+
+    source, target, white = get_peaks(layer)
+    options = {'apply': apply, 'blend': layer['blend'], **layer['options']}
+    return [c.clone().tonemap(source, target, white=white, method=method, **options) for c in colors]
 
 
 def plot_tone_sweep(layer, scene):
     """Plot what tone mapping makes of a color that is getting brighter."""
 
-    source, target, white = get_peaks(layer)
-    if not layer['methods'] or not layer['apply']:
-        raise SceneError("There needs to be at least one of 'methods', and of 'apply'")
+    check_ways(layer)
     shown = [la for la in scene['layers'] if la['type'] == layer['type'] and la['visible']]
     names = name_tones(scene, layer['type'])
     index = next(n for n, la in enumerate(scene['layers']) if la is layer)
     shift = shown[0]['shift']
     space, display = scene['space'], scene['display']
-    across, colors = brighten(layer)
+    across, colors = brighten(layer, layer['color'])
     before = curves.channels(colors, space)[:-1]
     lines: list[Any] = []
     strips: list[Any] = []
@@ -388,8 +414,7 @@ def plot_tone_sweep(layer, scene):
         series, label = names[index, method, apply]
         mapped = colors
         if method:
-            options = {'apply': apply, 'blend': layer['blend'], **layer['options']}
-            mapped = [c.clone().tonemap(source, target, white=white, method=method, **options) for c in colors]
+            mapped = darken(colors, layer, method, apply)
         away = [not c.in_gamut(display) for c in mapped]
         strips.append({
             'x': across, 'colors': [show(c, scene) for c in mapped], 'outside': away, 'label': label, 'series': series
@@ -730,6 +755,8 @@ def describe_tones(plots, scene, kind):
     rows = [c['x'] for p in plots for c in p.get('curves', [])] or [[1, 1000]]
     panels = describe_channels(scene['space'], bool(drawn) and drawn[0]['shift'])
     low, high = min(x[0] for x in rows), max(x[-1] for x in rows)
+    # Where the colors are that this started from
+    own = {float(f"{measure(la['color'], la['white'])[1]:.3g}") for la in drawn}
     name = f"{drawn[0]['color']} getting brighter" if len({la['color'] for la in drawn}) == 1 else 'getting brighter'
     if any(any(s['outside'] or []) for p in plots for s in p.get('strips', [])):
         name += f" · underlined colors are outside {scene['display']}"
@@ -740,7 +767,11 @@ def describe_tones(plots, scene, kind):
         'panels': panels,
         'guides': [
             *draw_zero(panels, low, high),
-            *(g for i in range(len(panels)) for g in upright(i, whites, '' if i else 'SDR white'))
+            *(g for i in range(len(panels)) for g in upright(i, whites, '' if i else 'SDR white')),
+            *(
+                g for i in range(len(panels))
+                for g in upright(i, {v for v in own if low <= v <= high}, '' if i else 'color')
+            )
         ] if drawn else []
     }
 
