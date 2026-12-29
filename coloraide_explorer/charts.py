@@ -110,6 +110,17 @@ def get_row(layer):
     return (layer['color'], layer['space'], layer['channel'], *(layer['range'] or (channel.low, channel.high)))
 
 
+def match_rows(layer, scene):
+    """Get all layers that are shown like this one, all of which need to have the same thing across."""
+
+    shown = [la for la in scene['layers'] if la['type'] == layer['type'] and la['visible']]
+    if get_row(layer)[1:] != get_row(shown[0])[1:]:
+        raise SceneError('Every row needs the same space, channel, and range as the first')
+    if not layer['methods']:
+        raise SceneError('There needs to be at least one method')
+    return shown
+
+
 def name_rows(scene):
     """Name everything that rows are mapped with, layers by what is different about them."""
 
@@ -130,13 +141,9 @@ def name_rows(scene):
 def plot_gamut_sweep(layer, scene):
     """Plot what each method makes of a row of colors."""
 
-    shown = [la for la in scene['layers'] if la['type'] == 'gamut-sweep' and la['visible']]
+    shown = match_rows(layer, scene)
     first = shown[0]
     row = get_row(layer)
-    if row[1:] != get_row(first)[1:]:
-        raise SceneError('Every row needs the same space, channel, and range as the first')
-    if not layer['methods']:
-        raise SceneError('There needs to be at least one method')
     names = name_rows(scene)
     index = next(n for n, la in enumerate(scene['layers']) if la is layer)
     space, gamut = scene['space'], layer['gamut']
@@ -196,6 +203,93 @@ def plot_gamut_sweep(layer, scene):
             text += f'\n{space} hue shifts by up to {most / Color.CS_MAP[space].channels[hue].high * 360:.3g}°'
         report.append({'text': text})
     return {'curves': lines, 'strips': strips, 'report': report}
+
+
+def reaches(across, values, level):
+    """Get where values are at least as far from 0 as a level, from where to where."""
+
+    runs: list[Any] = []
+    last = None
+    for x, v in zip(across, values):
+        over = abs(v) - level
+        if last is not None and (over >= 0) != (last[1] >= 0):
+            edge = alg.lerp(last[0], x, last[1] / (last[1] - over))
+            if over >= 0:
+                runs.append([edge, x])
+            else:
+                runs[-1][1] = edge
+        elif over >= 0:
+            if last is None:
+                runs.append([x, x])
+            runs[-1][1] = x
+        last = x, over
+    return runs
+
+
+def plot_contrast(layer, scene):
+    """Plot how much a row of colors stands out from a background, according to each method."""
+
+    shown = match_rows(layer, scene)
+    levels = layer['levels']
+    for method, level in levels.items():
+        if method not in Color.CONTRAST_MAP:
+            raise SceneError(f"There is no contrast '{method}', only: {', '.join(sorted(Color.CONTRAST_MAP))}")
+        if not isinstance(level, (int, float)) or isinstance(level, bool) or not 0 < level < math.inf:
+            raise SceneError(f"The level of '{method}' should be a number that is more than 0, not {level!r}")
+    background = parse(layer['background'])
+    row = get_row(layer)
+    channel = layer['channel']
+    colors = sweep(*row)
+    across = [c[channel] for c in colors]
+    series: Any
+    series, name = name_contrasts(scene)[next(n for n, la in enumerate(scene['layers']) if la is layer)]
+    panels = panel_methods(shown)
+
+    # What layers have in common is only there once, and what is different about them says which curves are theirs
+    before = shown[:next(n for n, la in enumerate(shown) if la is layer)]
+    rows = len({la['color'] for la in shown}) > 1
+    grounds = len({la['background'] for la in shown}) > 1 or not rows
+    strips: list[Any] = []
+    # Without anything to tell apart, there is no need to say which curve is whose
+    own = series if len(shown) > 1 else None
+    if grounds or not before:
+        strips.append({
+            'x': [across[0], across[-1]], 'colors': [show(background, scene)] * 2, 'outside': None,
+            'label': name if grounds else 'background', 'series': own if grounds else None
+        })
+    away = [not c.in_gamut(scene['display']) for c in colors]
+    if rows or not before:
+        strips.append({
+            'x': across, 'colors': [None if out else show(c, scene) for c, out in zip(colors, away)], 'outside': away,
+            'label': 'text' if grounds else name, 'series': None if grounds else own
+        })
+    # What is shared comes first
+    strips.sort(key=lambda s: (s['series'] is not None, s['label'] != 'text'))
+
+    lines: list[Any] = []
+    guides: list[Any] = []
+    report = []
+    for method in dict.fromkeys(layer['methods']):
+        # The color that is asked is the text, which some methods treat differently
+        values = [c.contrast(background, method=method) for c in colors]
+        panel = panels.index(method)
+        lines.append({
+            'panel': panel, 'x': across, 'y': values, 'series': series, 'label': name,
+            'row': f'{series}', 'width': 2.5
+        })
+        text = f'{method}: {min(values):.3g} to {max(values):.3g}'
+        level = levels.get(method)
+        if level is not None:
+            # Light text on something dark is negative for some
+            sides = [s for s, there in ((1, max(values) > 0), (-1, min(values) < 0)) if there]
+            guides.extend(
+                {'panel': panel, 'points': [[across[0], s * level], [across[-1], s * level]], 'series': -1}
+                for s in sides
+            )
+            runs = ', '.join(f'{a:.3g} to {b:.3g}' for a, b in reaches(across, values, level))
+            text += f'\nAt least {level:g} where {channel} is {runs}' if runs else f'\nNever as much as {level:g}'
+        report.append({'text': text})
+    return {'curves': lines, 'strips': strips, 'guides': guides, 'report': report}
 
 
 def plot_reflectance(layer, scene):
@@ -269,6 +363,23 @@ def name_easings(scene):
     return {i: (n if len(layers) > 1 else None, layer['easing'].strip()) for n, (i, layer) in enumerate(layers)}
 
 
+def name_contrasts(scene):
+    """Name contrasts by what is different about them."""
+
+    layers = [(i, layer) for i, layer in enumerate(scene['layers']) if layer['type'] == 'contrast']
+    differ = [n for n in ('color', 'background') if any(la[n] != layers[0][1][n] for _, la in layers)]
+    # Colors stay with a layer when others are hidden
+    return {
+        i: (n, ' on '.join(layer[name] for name in differ) or 'background') for n, (i, layer) in enumerate(layers)
+    }
+
+
+def panel_methods(layers):
+    """Get every method that has a panel, in order."""
+
+    return [*dict.fromkeys(method for layer in layers for method in layer['methods'])]
+
+
 def tell_apart(scene):
     """Name interpolations by what is different about them."""
 
@@ -309,10 +420,9 @@ def overlap(a, b):
     )
 
 
-def describe_sweep(plots, scene):
-    """Describe the axes of a gamut mapping chart."""
+def describe_row(drawn, plots, words, display):
+    """Describe the row of colors that charts have across, `words` being what is done with it."""
 
-    drawn = [la for la, p in zip(scene['layers'], plots) if la['type'] == 'gamut-sweep' and p.get('curves')]
     if not drawn:
         return {'name': '', 'x': {'name': '', 'unit': '', 'range': [0, 1]}, 'panels': [
             {'name': '', 'turn': None, 'least': 1, 'range': None}
@@ -329,11 +439,61 @@ def describe_sweep(plots, scene):
         name = f"{space}({' '.join(parts)})"
     else:
         name = f'{channel} of {space}'
+    name += words
+    if any(any(s['outside'] or []) for p in plots for s in p.get('strips', [])):
+        name += f" · underlined colors are outside {display}"
+    return {
+        'name': name,
+        'x': {'name': f'{channel} ({space})', 'unit': '', 'range': [low, high], 'turn': whole},
+        'beside': True
+    }
+
+
+def describe_contrast(plots, scene):
+    """Describe the axes of a contrast chart."""
+
+    drawn = [la for la, p in zip(scene['layers'], plots) if la['type'] == 'contrast' and p.get('curves')]
+    grounds = {la['background'] for la in drawn}
+    result = describe_row(drawn, plots, f' on {grounds.pop()}' if len(grounds) == 1 else '', scene['display'])
+    if drawn:
+        curves_of: Any = [c for p in plots for c in p.get('curves', [])]
+        # Panels go by all that are visible, even if something is wrong with one of them
+        methods = panel_methods([la for la in scene['layers'] if la['type'] == 'contrast' and la['visible']])
+        levels = {
+            m: sorted({la['levels'][m] for la in drawn if m in la['methods'] and m in la['levels']}) for m in methods
+        }
+        result['panels'] = [
+            {
+                'name': method, 'turn': None, 'least': 0.01, 'zero': True,
+                'note': f"dashed: {', '.join(f'{v:g}' for v in levels[method])}" if levels[method] else '',
+                'range': tame([c['y'] for c in curves_of if c['panel'] == i])
+            } for i, method in enumerate(methods)
+        ]
+    return result
+
+
+def tame(rows):
+    """Get a range that leaves out where values go through the roof, or nothing if they don't."""
+
+    values = sorted(abs(v) for row in rows for v in row)
+    if not values or values[-1] <= 5 * (usual := values[len(values) * 3 // 4]) or not usual:
+        return None
+    # Some divide by the luminance of the darker color, and there would be nothing else to see
+    top = 3 * usual
+    low, high = (f(0, f(v for row in rows for v in row)) for f in (min, max))
+    return [max(low, -top) * 1.08, min(high, top) * 1.08]
+
+
+def describe_sweep(plots, scene):
+    """Describe the axes of a gamut mapping chart."""
+
+    drawn = [la for la, p in zip(scene['layers'], plots) if la['type'] == 'gamut-sweep' and p.get('curves')]
     gamuts = {la['gamut'] for la in drawn}
-    if len(gamuts) == 1:
-        name += f' mapped into {gamuts.pop()}'
-    if any(any(s['outside']) for p in plots for s in p.get('strips', [])):
-        name += f" · underlined colors are outside {scene['display']}"
+    result = describe_row(drawn, plots, f' mapped into {gamuts.pop()}' if len(gamuts) == 1 else '', scene['display'])
+    if not drawn:
+        return result
+    first = drawn[0]
+    low, high = result['x']['range']
     cs: Any = Color.CS_MAP[scene['space']]
     hue = cs.hue_index() if cs.is_polar() else None
     shift = first['shift']
@@ -345,13 +505,8 @@ def describe_sweep(plots, scene):
     ]
     panels.append({'name': f"ΔE {first['difference']}", 'turn': None, 'least': 0.01, 'range': None, 'zero': True})
     return {
-        'name': name,
-        'x': {
-            'name': f'{channel} ({space})', 'unit': '', 'range': [low, high],
-            'turn': whole
-        },
+        **result,
         'panels': panels,
-        'beside': True,
         'guides': [
             {'panel': i, 'points': [[low, 0], [high, 0]], 'series': -1, 'width': 1}
             for i, p in enumerate(panels) if p['zero']
@@ -397,6 +552,9 @@ def graph(plots, scene):
     elif scene['view'] == 'mapping':
         result.update(describe_sweep(plots, scene))
         names = {}
+    elif scene['view'] == 'contrast':
+        result.update(describe_contrast(plots, scene))
+        names = {}
     else:
         cs: Any = Color.CS_MAP[scene['space']]
         hue = cs.hue_index() if cs.is_polar() else None
@@ -433,7 +591,7 @@ def graph(plots, scene):
         result['keys'].extend({**k, 'casing': p['casing']} for k in p.pop('keys', []))
 
     # Paths often share some of their channels, and all but the last would be hidden
-    for i, c in enumerate(result['curves'] if names or scene['view'] == 'mapping' else []):
+    for i, c in enumerate(result['curves'] if names or scene['view'] in ('mapping', 'contrast') else []):
         if 'turns' not in c:
             same = [o for o in result['curves'][i:] if o['panel'] == c['panel'] and overlap(c['y'], o['y'])]
             for n, o in enumerate(same):

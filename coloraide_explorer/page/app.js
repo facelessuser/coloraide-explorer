@@ -653,7 +653,7 @@ const parsed = {
 let lists = 0
 
 // Charts with several panels, which have nothing in common going up
-const stacked = ['channels', 'mapping']
+const stacked = ['channels', 'mapping', 'contrast']
 
 const hints = {
   range: 'all of it',

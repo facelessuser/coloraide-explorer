@@ -1,0 +1,9 @@
+{
+  "title": "Gray Text",
+  "view": "contrast",
+  "layers": [
+    {"type": "contrast", "background": "white", "levels": {"wcag21": 4.5, "lstar": 50}},
+    {"type": "contrast", "background": "#777", "levels": {"wcag21": 4.5, "lstar": 50}},
+    {"type": "contrast", "background": "#1a1a1a", "levels": {"wcag21": 4.5, "lstar": 50}}
+  ]
+}

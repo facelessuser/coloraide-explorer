@@ -153,6 +153,7 @@ SCENES = {
     'reflectance': {'view': 'reflectance', 'layers': [{'type': 'reflectance'}]},
     'easing': {'view': 'easing', 'layers': [{'type': 'easing'}]},
     'mapping': {'view': 'mapping', 'layers': [{'type': 'gamut-sweep'}]},
+    'contrast': {'view': 'contrast', 'layers': [{'type': 'contrast'}]},
     'large': {'size': [300, 200], 'scale': 2, 'background': 'rebeccapurple'},
     # One color on its own, right next to where it ends up
     'outside': {
@@ -575,7 +576,7 @@ class TestRender(unittest.TestCase):
     def test_lines(self):
         """Test that everything else shows up."""
 
-        for name in ('channels', 'reflectance', 'easing', 'mapping', 'lines'):
+        for name in ('channels', 'reflectance', 'easing', 'mapping', 'contrast', 'lines'):
             with self.subTest(name=name):
                 self.assertGreater(self.share(name, lambda r, g, b: max(r, g, b) > 120), 0.005)
 

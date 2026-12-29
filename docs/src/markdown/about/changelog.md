@@ -5,6 +5,7 @@ icon: lucide/scroll-text
 
 ## 0.1.0a10
 
+-   **NEW**: Add the layer and view `contrast`, which compare what contrast methods make of text on a background.
 -   **FIX**: The window no longer keeps saying that it is working after something newer was already done.
 
 ## 0.1.0a9

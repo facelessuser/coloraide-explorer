@@ -11,9 +11,9 @@ from coloraide import algebra as alg
 from coloraide import util
 from coloraide.cmfs import CIE_1931_2DEG
 from coloraide.spaces.munsell import HUE_FAMILIES
-from .charts import BEYOND, along, plot_channels, plot_easing, plot_gamut_sweep, plot_reflectance, spots
+from .charts import BEYOND, along, plot_channels, plot_contrast, plot_easing, plot_gamut_sweep, plot_reflectance, spots
 from .color import Color
-from .fields import LAYERS, SOLID, SPACES, Layer, SceneError, parse
+from .fields import CHOICES, LAYERS, SOLID, SPACES, Layer, SceneError, parse
 from .geometry import (
     Surface, alike, describe, flatten, gauge, height, laid, lattice, line, mark, place, point, reach, seen, shade,
     show, spot, spread, surfaces, tell
@@ -816,6 +816,19 @@ LAYERS.update({
         follows=True,
         through=lambda layer: layer['colors'],
         surfaces=surfaces
+    ),
+    'contrast': Layer(
+        plot_contrast, ['contrast'],
+        {
+            'background': ('color', '#3b6fd4'),
+            'color': ('color', 'oklch(50% 0 0)'),
+            'space': ('choice', 'oklch', 'any-space'),
+            'channel': ('text', 'l'),
+            'range': ('range', None),
+            # Whatever there is
+            'methods': ('choices', CHOICES['contrasts'], 'contrasts'),
+            'levels': ('options', {'wcag21': 4.5}),
+        }
     ),
     'munsell': Layer(
         plot_munsell, SOLID,

@@ -6,6 +6,7 @@ from array import array
 from itertools import combinations
 from pathlib import Path
 from unittest import mock
+from coloraide.contrast import ColorContrast
 from coloraide.everything import ColorAll as Color
 from coloraide_explorer import charts, geometry, scene
 from coloraide_explorer.fields import CHOICES, DETAIL, SCENE, SPACES, TITLES, Layer, SceneError
@@ -1362,6 +1363,120 @@ class TestCharts(util.Case):
 
         layers = [{'type': 'gamut-sweep'}, {'type': 'gamut-sweep', 'channel': 'c'}]
         plots = scene.plot(scene.normalize({'view': 'mapping', 'layers': layers}))['plots']
+        self.assertNotIn('error', plots[0])
+        self.assertIn('Every row needs the same', plots[1]['error'])
+
+    def contrasts(self, *layers):
+        """Get a contrast chart, with everything that its layers say."""
+
+        layers = [{'type': 'contrast', **layer} for layer in layers]
+        result = scene.plot(scene.normalize({'view': 'contrast', 'layers': layers}))
+        return result['plots'], result['chart']
+
+    def test_contrast(self):
+        """Test that contrasts are those of ColorAide, the row being the text."""
+
+        plots, chart = self.contrasts({'color': 'oklch(50% 0.1 30)', 'background': 'navy'})
+        self.assertNotIn('error', plots[0])
+        self.assertEqual([p['name'] for p in chart['panels']], sorted(Color.CONTRAST_MAP))
+        for curve, method in zip(chart['curves'], sorted(Color.CONTRAST_MAP)):
+            for i in range(0, charts.SWEEP + 1, 40):
+                text = Color('oklch', [i / charts.SWEEP, 0.1, 30])
+                with self.subTest(method=method, i=i):
+                    self.assertAlmostEqual(curve['y'][i], text.contrast('navy', method=method))
+
+    def test_contrast_levels(self):
+        """Test that it says where a level is reached."""
+
+        layer = {'background': 'white', 'methods': ['wcag21'], 'levels': {'wcag21': 4.5, 'lstar': 50}}
+        plots, chart = self.contrasts(layer)
+        text = plots[0]['report'][0]['text']
+        edge = float(text.rpartition(' to ')[2])
+        self.assertAlmostEqual(Color('oklch', [edge, 0, 0]).contrast('white'), 4.5, delta=0.05)
+        # Only what is there has a line
+        self.assertEqual([g['points'] for g in chart['guides']], [[[0, 4.5], [1, 4.5]]])
+        self.assertEqual([p['note'] for p in chart['panels']], ['dashed: 4.5'])
+
+        plots, _ = self.contrasts({**layer, 'background': '#777', 'levels': {'wcag21': 7}})
+        self.assertIn('Never as much as 7', plots[0]['report'][0]['text'])
+
+    def test_contrast_signed(self):
+        """Test a method that tells light text from dark text, and one that has no limit."""
+
+        class Signed(ColorContrast):
+            """Negative for light text."""
+
+            NAME = 'signed'
+
+            def contrast(self, color1, color2, **kwargs):
+                """Contrast."""
+
+                return color2.luminance() - color1.luminance()
+
+        class Steep(ColorContrast):
+            """Goes through the roof next to black."""
+
+            NAME = 'steep'
+
+            def contrast(self, color1, color2, **kwargs):
+                """Contrast."""
+
+                return 1 / max(color1.luminance(), 1e-9)
+
+        names = [*CHOICES['contrasts'], 'signed', 'steep']
+        with (
+            mock.patch.dict(Color.CONTRAST_MAP, {'signed': Signed(), 'steep': Steep()}),
+            mock.patch.dict(CHOICES, {'contrasts': names})
+        ):
+            plots, chart = self.contrasts(
+                {'background': '#808080', 'methods': ['signed', 'steep'], 'levels': {'signed': 0.1}}
+            )
+        self.assertNotIn('error', plots[0])
+        self.assertEqual([g['points'][0][1] for g in chart['guides']], [0.1, -0.1])
+        self.assertEqual(plots[0]['report'][0]['text'].count(' to '), 3)
+        self.assertIsNone(chart['panels'][0]['range'])
+        self.assertLess(chart['panels'][1]['range'][1], 1000)
+
+    def test_contrast_names(self):
+        """Test that layers are named by what is different, and that the rest is only there once."""
+
+        for layers, expected in (
+            ([{}], ['text', 'background']),
+            ([{'background': 'white'}, {'background': 'black'}], ['text', 'white', 'black']),
+            ([{'color': 'red'}, {'color': 'blue'}], ['background', 'red', 'blue']),
+            (
+                [{'color': 'red', 'background': 'white'}, {'color': 'blue', 'background': 'black'}],
+                ['text', 'red on white', 'text', 'blue on black']
+            )
+        ):
+            with self.subTest(expected=expected):
+                _, chart = self.contrasts(*layers)
+                self.assertEqual([s['label'] for s in chart['strips']], expected)
+                # Only those that say which curves are theirs look like one
+                keyed = [s['label'] for s in chart['strips'] if s['series'] is not None]
+                self.assertEqual(keyed, [e for e in expected if e not in ('text', 'background')])
+
+    def test_contrast_methods(self):
+        """Test that layers share the panels of methods they both have."""
+
+        _, chart = self.contrasts({'methods': ['wcag21']}, {'methods': ['lstar', 'wcag21'], 'background': 'white'})
+        self.assertEqual([p['name'] for p in chart['panels']], ['wcag21', 'lstar'])
+        self.assertEqual([c['panel'] for c in chart['curves']], [0, 1, 0])
+
+    def test_contrast_errors(self):
+        """Test what does not make sense."""
+
+        for layer, text in (
+            ({'methods': []}, 'at least one method'),
+            ({'levels': {'nope': 1}}, "no contrast 'nope'"),
+            ({'levels': {'wcag21': 0}}, 'more than 0'),
+            ({'levels': {'wcag21': 'AA'}}, 'more than 0'),
+            ({'channel': 'nope'}, "does not have a channel 'nope'")
+        ):
+            with self.subTest(layer=layer):
+                plots, _ = self.contrasts(layer)
+                self.assertIn(text, plots[0]['error'])
+        plots, _ = self.contrasts({}, {'channel': 'c'})
         self.assertNotIn('error', plots[0])
         self.assertIn('Every row needs the same', plots[1]['error'])
 

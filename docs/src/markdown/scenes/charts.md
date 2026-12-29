@@ -1,6 +1,6 @@
 # Charts
 
-Four of the views are line charts. Point at one to see the values of every curve. Drag, scroll, and double-click as in 2D,
+Five of the views are line charts. Point at one to see the values of every curve. Drag, scroll, and double-click as in 2D,
 [`plane.x`](2d.md#plane) being the range to show.
 
 Curves have the colors of a palette that depends on the theme. If two of them are the same, they take turns, as only the last
@@ -46,6 +46,26 @@ layers.
     how different the colors are.
 
 -   The report, in the window, has the average and the largest difference of each method.
+
+## Contrast
+
+`contrast` shows how much a row of text colors stands out from a background, for
+[`contrast`](../layers/differences.md#contrast) layers.
+
+![How much gray text stands out from three backgrounds](../images/diagrams/contrast-chart.png#only-dark)
+![How much gray text stands out from three backgrounds](../images/diagrams/contrast-chart-light.png#only-light)
+
+```json
+--8<-- "contrast-chart.json"
+```
+
+
+-   At the top are the colors of the text, left blank where the display can't show them, and the backgrounds.
+
+-   Below that is a panel for each method, as they don't share a scale. Next to its name is the level that its dashed line is
+    at. If a method goes through the roof, such as next to black, only the part below that is shown.
+
+-   The report, in the window, says how much contrast there is, and where it is enough.
 
 ## Reflectance
 

@@ -62,13 +62,16 @@ FILTER: dict[str, Any] = {'name': ('choice', '', 'filters'), 'amount': ('number?
 # What the views are called, and what those that are charts need
 TITLES = {
     '3d': '3D', '2d': '2D', 'cie': 'a CIE diagram', 'channels': 'a channel chart', 'reflectance': 'a reflectance chart',
-    'easing': 'an easing chart', 'mapping': 'a gamut mapping chart'
+    'easing': 'an easing chart', 'mapping': 'a gamut mapping chart', 'contrast': 'a contrast chart'
 }
-CHARTS = {'channels': 'interpolate', 'reflectance': 'reflectance', 'easing': 'easing', 'mapping': 'gamut-sweep'}
+CHARTS = {
+    'channels': 'interpolate', 'reflectance': 'reflectance', 'easing': 'easing', 'mapping': 'gamut-sweep',
+    'contrast': 'contrast'
+}
 # Where colors are shown by where they are, which charts don't do
 SOLID = ['3d', '2d', 'cie']
 # Views that are the same in any color space
-SPACELESS = ['cie', 'reflectance', 'easing']
+SPACELESS = ['cie', 'reflectance', 'easing', 'contrast']
 
 
 class SceneError(ValueError):
@@ -216,6 +219,7 @@ CHOICES = {
     ],
     'methods': ['clip', *sorted(Color.FIT_MAP)],
     'differences': sorted(Color.DE_MAP),
+    'contrasts': sorted(Color.CONTRAST_MAP),
     'interpolations': sorted(Color.INTERPOLATE_MAP),
     'hues': ['shorter', 'longer', 'increasing', 'decreasing', 'specified'],
     'harmonies': [*harmonies.SUPPORTED],

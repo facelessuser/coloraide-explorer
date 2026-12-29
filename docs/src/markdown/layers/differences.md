@@ -74,6 +74,38 @@ gamuts:
 
 -   Surfaces end where colors can no longer be seen, just like lines, but go on past white.
 
+## Contrast
+
+`contrast` takes the color of some text, moves one `channel` of it from one end to the other, and shows how much it stands
+out from `background` according to each of `methods`. It is shown with the `view` [`contrast`](../scenes/charts.md#contrast).
+
+![How much gray text stands out from three backgrounds](../images/diagrams/contrast-chart.png#only-dark)
+![How much gray text stands out from three backgrounds](../images/diagrams/contrast-chart-light.png#only-light)
+
+```json
+--8<-- "contrast-chart.json"
+```
+
+
+Field        | Default               | Description
+------------ | --------------------- | -----------
+`background` | `"#3b6fd4"`           | Color of the background.
+`color`      | `"oklch(50% 0 0)"`    | Color of the text to start from.
+`space`      | `"oklch"`             | Space that `channel` belongs to.
+`channel`    | `"l"`                 | Channel to change.
+`range`      | `null`                | How far to go, such as `[0.1, 0.9]`, `null` being all of the channel.
+`methods`    | `["lstar", "wcag21"]` | Methods to use, which are all there are by default.
+`levels`     | `{"wcag21": 4.5}`     | How much is enough for a method, which is a dashed line.
+
+-   Methods don't share a scale, so each one needs a level of its own. The report says where it is reached.
+
+-   Every method that the `Color` object has can be used, so those of [another one](../cli.md#other-color-objects) show up
+    as well.
+
+-   Some methods are negative for light text on something dark. A level counts for both, and has a line for each.
+
+Use several layers to compare backgrounds or colors. They need to share `space`, `channel`, and `range`.
+
 ## Munsell
 
 `munsell` shows colors that are evenly spaced according to the Munsell color system, which was measured by asking people. How
