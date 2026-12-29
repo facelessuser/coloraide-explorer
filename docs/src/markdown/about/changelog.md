@@ -12,6 +12,8 @@ icon: lucide/scroll-text
     getting brighter, in 3D, 2D, and CIE diagrams.
 -   **NEW**: Add `peak` to the `gamut` layer, which shows what a display of that luminance can show, such as in HDR.
 -   **NEW**: The color picker, and the scenes that are found, fade in and out.
+-   **NEW**: Names of files are asked for in the window itself, which is also where it says what is wrong with them, and so
+    is whether to discard changes.
 -   **NEW**: Require ColorAide 8.20, which now tells how ray tracing maps a color itself.
 -   **FIX**: The window no longer keeps saying that it is working after something newer was already done.
 -   **FIX**: Names of colors are on the other side of their color if they would be cut off.

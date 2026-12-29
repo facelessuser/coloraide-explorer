@@ -132,6 +132,7 @@ File               | Description
 `page/chart.js`    | Draws charts.
 `page/geometry.js` | The shapes of solids, cutting them open, and finding what a ray gets to.
 `page/common.js`   | What the drawing code has in common.
+`page/dialog.js`   | Asks for names of files, and before losing changes.
 `page/app.js`      | The window.
 
 To add a kind of layer, write a function that plots it, and describe it in `LAYERS`, in `layers.py`: where it is shown, its
