@@ -19,10 +19,13 @@ icon: lucide/scroll-text
     Hold ++shift++ to move instead, or choose what dragging does with the new tools in the corner.
 -   **NEW**: Add `stretch` to `plane`, which fills the plot with a range, even if axes then no longer have the same scale. The
     window does this when zooming by dragging, unless proportions are locked.
--   **NEW**: There are tools in 3D as well, to rotate, zoom, or move by dragging. Holding ++shift++ moves. A double-click goes
-    back to the middle.
+-   **NEW**: There are tools in 3D as well, to rotate, orbit, zoom, or move by dragging. Holding ++shift++ moves.
+-   **NEW**: Add `roll` to `camera`, which tilts it. Orbiting does this, as it can go in any direction.
+-   **NEW**: A house in the corner, and a double-click, go back to how the scene was seen when it was opened or last saved. In
+    2D, CIE diagrams, and charts, doing it again shows everything if that was only a part.
+-   **NEW**: Solids can be seen from straight above and below by rotating them in the window.
 -   **NEW**: Add `offset` to `camera`, which is how far away from the middle, or from `focus`, it looks.
--   **NEW**: On touch screens, two fingers zoom and move, and tapping twice shows everything again.
+-   **NEW**: On touch screens, two fingers zoom and move, and tapping twice goes back to the initial view.
 -   **FIX**: The window no longer keeps saying that it is working after something newer was already done.
 -   **FIX**: Names of colors are on the other side of their color if they would be cut off.
 

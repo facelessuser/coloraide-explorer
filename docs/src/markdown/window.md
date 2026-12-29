@@ -12,9 +12,9 @@ The scene is on one side, and everything that can be changed is on the other. Ch
 
 View            | Drag                       | ++shift++ and drag | Scroll | Double-click
 --------------- | -------------------------- | ------------------ | ------ | ------------
-3D              | Rotate                     | Move               | Zoom   | Back to the middle
-2D, CIE, charts | [Zoom](#zooming-in) to it  | Move               | Zoom   | Show everything again
-Color wheels    | [Zoom](#zooming-in) to it  |                    | Zoom   | Show everything again
+3D              | Rotate                     | Move               | Zoom   | Back to the initial view
+2D, CIE, charts | [Zoom](#zooming-in) to it  | Move               | Zoom   | Back to the initial view
+Color wheels    | [Zoom](#zooming-in) to it  |                    | Zoom   | Back to the initial view
 
 After clicking on the scene, the arrow keys rotate or move it, and ++plus++ and ++minus++ zoom. In 3D, hold ++shift++ for the
 arrow keys to move it.
@@ -40,8 +40,11 @@ To change direction, go back to where it started and drag another way. Releasing
 
 There are tools in the corner when pointing at the scene, and they are always there on touch screens:
 
--   **Rotate**, which is only there in 3D, **zoom**, and **move** are what dragging does. Using the one that is on turns it
-    off, so that dragging does nothing. On a touch screen, it then scrolls the page.
+-   **Rotate**, **orbit**, **zoom**, and **move** are what dragging does, the first two only being there in 3D. Using the one
+    that is on turns it off, so that dragging does nothing. On a touch screen, it then scrolls the page.
+
+    Rotating goes around the vertical axis, which stays upright. Orbiting goes in any direction, also over the top, which can
+    tilt it. To have it upright again, choose to rotate.
 
     Holding ++shift++ moves with any of them. If it already moves, it rotates in 3D, and zooms in everything else.
 
@@ -50,10 +53,12 @@ There are tools in the corner when pointing at the scene, and they are always th
     stretched to fill the plot with a range or a box, so distances and angles no longer look as they are. If it is locked,
     they keep their scale, and what is shown the other way follows. Other axes have no proportions to keep, and it is not
     there in 3D.
--   **Show everything again** does the same as a double-click. In 3D, it is still seen from the same side.
+-   The **house** goes back to the initial view, as does a double-click. That is how the scene was seen when it was opened or
+    last saved, and for a new scene, it is the default. Nothing else about the scene changes. If only a part of a plot was
+    saved, doing it again shows everything.
 
-The browser remembers the lock, and the tool for 3D and for everything else. Whether a scene is stretched is saved along with its ranges, as
-[`stretch`](scenes/2d.md#plane).
+The browser remembers the lock, and the tool for 3D and for everything else. Whether a scene is stretched is saved along with
+its ranges, as [`stretch`](scenes/2d.md#plane).
 
 ## Files
 

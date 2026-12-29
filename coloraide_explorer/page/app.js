@@ -5,7 +5,7 @@ import {askName, askSure} from '/dialog.js'
 import {enclose, outline} from '/marquee.js'
 import {Picker} from '/picker.js'
 import {Renderer} from '/renderer.js'
-import {faced} from '/spatial.js'
+import {aim, angles, faced, swing} from '/spatial.js'
 
 const $ = id => document.getElementById(id)
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v))
@@ -336,6 +336,8 @@ function identify(layer) {
 // The file that the scene belongs to, empty if it was never saved, and what the scene was when it was opened or saved
 let current = ''
 let original = ''
+// All of that scene, for where it was seen from
+let initial = null
 
 function grouped(files) {
   // Scenes in a folder of the folder for scenes are below its name. All others come first.
@@ -470,10 +472,22 @@ function essence(scene) {
   // Looking at a scene from another side is not worth a warning
   return JSON.stringify({
     ...scene,
-    camera: {...scene.camera, azimuth: 0, elevation: 0, distance: 0, offset: []},
+    camera: {...scene.camera, azimuth: 0, elevation: 0, roll: 0, distance: 0, offset: []},
     plane: {...scene.plane, x: null, y: null, stretch: false}
   })
 }
+
+function begin(scene) {
+  // From here on, there are only changes if it is not this scene
+  original = essence(scene)
+  initial = structuredClone(scene)
+}
+
+const matches = (a, b, about) => JSON.stringify(about(a)) === JSON.stringify(about(b))
+// Whether ranges, and places to look at, mean the same in both scenes
+const sameAxes = (a, b) => matches(a, b, ({view, space, cut, diagram, plane}) =>
+  [view, space, cut.channel, diagram, plane.polar, plane.opposite, plane.even, Object.keys(plane.fixed)])
+const samePlace = (a, b) => matches(a, b, ({space, camera}) => [space, camera.focus])
 
 function flag(changed) {
   // Show next to the name of the scene whether there is something to save
@@ -577,15 +591,14 @@ function travel(from, to) {
   const next = JSON.parse(present.scene)
 
   // Keep looking at it from the same side, unless that is something that changed along with it
-  const same = about => JSON.stringify(about(next)) === JSON.stringify(about(state))
-  if (same(s => [s.view, s.cut])) {
-    const {azimuth, elevation, distance, offset} = state.camera
-    Object.assign(next.camera, {azimuth, elevation, distance})
-    if (same(s => [s.space, s.camera.focus])) {
+  if (matches(next, state, s => [s.view, s.cut])) {
+    const {azimuth, elevation, roll, distance, offset} = state.camera
+    Object.assign(next.camera, {azimuth, elevation, roll, distance})
+    if (samePlace(next, state)) {
       next.camera.offset = offset
     }
   }
-  if (same(s => [s.view, s.space, s.cut.channel, s.diagram, Object.keys(s.plane.fixed)])) {
+  if (sameAxes(next, state)) {
     const {x, y, stretch} = state.plane
     Object.assign(next.plane, {x, y, stretch})
   }
@@ -1746,19 +1759,21 @@ function load(scene) {
 
 function showCamera() {
   // Show where the camera is in the panel, unless that is about to be made again for another view
-  const {azimuth, elevation, distance, offset} = state.camera
+  const {azimuth, elevation, roll, distance, offset} = state.camera
   const label = [...$('drawing').querySelectorAll('label')].find(l => l.textContent === 'Offset')
   if (label) {
     const boxes = $('drawing').querySelectorAll('input[type="number"]')
-    ;[azimuth, elevation, distance].forEach((v, i) => { boxes[i].value = v })
+    ;[azimuth, elevation, roll, distance].forEach((v, i) => { boxes[i].value = v })
     $(label.htmlFor).value = offset.join('; ')
   }
 }
 
-function turn(azimuth, elevation) {
+function turn(azimuth, elevation, roll = state.camera.roll) {
   const {camera} = state
   camera.azimuth = Math.round((((azimuth % 360) + 360) % 360) * 10) / 10
-  camera.elevation = Math.round(clamp(elevation, -89, 89) * 10) / 10
+  camera.elevation = Math.round(clamp(elevation, -90, 90) * 10) / 10
+  // No tilt is 0, and it can go either way from there
+  camera.roll = Math.round(((((roll + 180) % 360) + 360) % 360 - 180) * 10) / 10
   showCamera()
   moved()
 }
@@ -1780,6 +1795,21 @@ function slide(dx, dy) {
   approach(state.camera.distance, by.map((v, d) => (state.camera.offset[d] ?? 0) - v))
 }
 
+function rotate(x, y) {
+  // Go around the vertical axis by degrees, following a drag even if the camera is tilted
+  const {azimuth, elevation, roll} = state.camera
+  const [c, s] = [Math.cos(roll * Math.PI / 180), Math.sin(roll * Math.PI / 180)]
+  turn(azimuth - x * c - y * s, elevation + y * c - x * s)
+}
+
+function orbit(x, y, from = aim(state.camera)) {
+  // Go around in any direction, which may tilt the camera. Rounding would add up, so this also gives where exactly it is.
+  const to = swing(from, -x, y)
+  const {azimuth, elevation, roll} = angles(to)
+  turn(azimuth, elevation, roll)
+  return to
+}
+
 function faceCut() {
   // Turn toward the inside of the solid
 
@@ -1793,11 +1823,11 @@ function faceCut() {
     const {cuts, turn: whole} = info.spaces[state.space]
     const d = cuts[channel]
     if (d === 2) {
-      turn(state.camera.azimuth, Math.max(35, Math.abs(state.camera.elevation)) * (flip ? -1 : 1))
+      turn(state.camera.azimuth, Math.max(35, Math.abs(state.camera.elevation)) * (flip ? -1 : 1), 0)
       return
     }
     const angle = d < 0 ? (at || 0) / whole * 360 - 90 : d * 90 + 30
-    turn(angle + (flip ? 180 : 0), 20)
+    turn(angle + (flip ? 180 : 0), 20, 0)
     return
   }
   redraw()
@@ -1820,6 +1850,23 @@ const dragged = () => {
   return wanted === 'move' && renderer.is2D && renderer.stage.frame?.whole ? 'none' : wanted
 }
 
+function homeRanges() {
+  // The ranges that the scene was opened or saved with, unless they were for other axes
+  const {x, y, stretch} = sameAxes(initial, state) ? initial.plane : {x: null, y: null, stretch: false}
+  return {x, y, stretch}
+}
+
+function homeCamera() {
+  // Where the scene was seen from. A color to look at is not a part of that.
+  const {azimuth, elevation, roll, distance, offset} = initial.camera
+  return {azimuth, elevation, roll, distance, offset: samePlace(initial, state) ? [...offset] : []}
+}
+
+function atHome() {
+  const [home, now] = renderer.is2D ? [homeRanges(), state.plane] : [homeCamera(), state.camera]
+  return Object.keys(home).every(name => JSON.stringify(home[name]) === JSON.stringify(now[name]))
+}
+
 function showTools() {
   // Tell what dragging does
   $('tools').hidden = !renderer.scene
@@ -1833,42 +1880,53 @@ function showTools() {
   const whole = Boolean(frame?.whole)
   const tool = tools[kind()]
   const other = tool === 'move' ? USUAL[kind()] : 'move'
-  const does = {turn: 'rotate', zoom: flat ? 'zoom' : 'zoom, up to get closer', move: 'move'}
+  const does = {turn: 'rotate', orbit: 'rotate in any direction', zoom: flat ? 'zoom' : 'zoom, up to get closer', move: 'move'}
   for (const button of $('tools').querySelectorAll('[data-tool]')) {
     const {tool: name} = button.dataset
     button.ariaPressed = String(name === now)
+    button.hidden = flat && ['turn', 'orbit'].includes(name)
     button.disabled = name === 'move' && whole
     button.title = button.disabled ? 'A color wheel stays in the middle' :
       `Drag to ${does[name]}${name === tool ? ', click to turn it off' : name === other ? ' (or hold Shift)' : ''}`
   }
-  $('tools').querySelector('[data-tool="turn"]').hidden = flat
   const lock = $('lock')
   lock.hidden = !flat
   lock.disabled = !frame || !tied
   lock.ariaPressed = String(!lock.disabled && locked && Boolean(equal))
   lock.title = whole ? 'A color wheel stays round' : lock.disabled ? 'These axes have no scale in common' :
     lock.ariaPressed === 'true' ? 'Zooming keeps the proportions, click to let it stretch' : 'Keep the proportions'
-  $('everything').disabled = flat ?
-    !state.plane.x && !state.plane.y :
-    !state.camera.offset.length && state.camera.distance === info.camera.distance.default
+  const home = $('home')
+  const arrived = atHome()
+  home.disabled = arrived && !(flat && (state.plane.x || state.plane.y))
+  home.title = `${arrived && !home.disabled ? 'Show everything' : 'Back to the initial view'} (double-click)`
 }
 
-function showEverything() {
+function goHome() {
+  // Look at it like when it was opened or saved. If that is only a part in 2D, doing it again shows everything.
   if (renderer.is2D) {
-    show(null, null)
+    Object.assign(state.plane, atHome() ? {x: null, y: null, stretch: false} : homeRanges())
+    if (!$('cut').contains(document.activeElement)) {
+      buildCut()
+    }
   } else {
-    // It is still seen from the same side
-    approach(info.camera.distance.default, [])
+    Object.assign(state.camera, homeCamera())
+    showCamera()
   }
+  moved()
+  renderer.stage.refit()
 }
 
 function setupTools() {
   tools.flat = ['move', 'none'].find(name => name === kept(TOOL)) || USUAL.flat
-  tools.solid = ['zoom', 'move', 'none'].find(name => name === kept(TOOL_3D)) || USUAL.solid
+  tools.solid = ['orbit', 'zoom', 'move', 'none'].find(name => name === kept(TOOL_3D)) || USUAL.solid
   const pick = e => {
     const {tool: name} = e.currentTarget.dataset
     tools[kind()] = tools[kind()] === name ? 'none' : name
     keep(renderer.is2D ? TOOL : TOOL_3D, tools[kind()])
+    if (name === 'turn' && state.camera.roll) {
+      // This goes around the vertical axis, so have that upright again
+      turn(state.camera.azimuth, state.camera.elevation, 0)
+    }
     showTools()
   }
   for (const button of $('tools').querySelectorAll('[data-tool]')) {
@@ -1885,7 +1943,7 @@ function setupTools() {
     }
     showTools()
   }
-  $('everything').onclick = showEverything
+  $('home').onclick = goHome
   const hold = held => {
     if (shifted !== held) {
       shifted = held
@@ -2052,6 +2110,8 @@ function interact() {
   let from = null
   let chosen = null
   let began = 0
+  // Where exactly the camera is while it orbits
+  let aimed = null
   // All fingers that are down, and for two of them, where their middle was, and how far apart they were
   const fingers = new Map()
   let pair = null
@@ -2126,6 +2186,7 @@ function interact() {
     flat = renderer.is2D
     doing = dragged()
     began = state.camera.distance
+    aimed = null
     pointer = null
     look()
     canvas.setPointerCapture(e.pointerId)
@@ -2172,8 +2233,12 @@ function interact() {
       return
     }
     if (last) {
-      const {azimuth, elevation} = state.camera
-      turn(azimuth - (e.clientX - last[0]) * 0.45, elevation + (e.clientY - last[1]) * 0.45)
+      const by = [e.clientX - last[0], e.clientY - last[1]].map(v => v * 0.45)
+      if (doing === 'orbit') {
+        aimed = orbit(...by, aimed || undefined)
+      } else {
+        rotate(...by)
+      }
       last = [e.clientX, e.clientY]
       return
     }
@@ -2207,7 +2272,7 @@ function interact() {
       const {tied, equal} = renderer.stage
       show(selected.x, selected.y, Boolean(tied && !(equal && locked)))
     } else if (twice) {
-      showEverything()
+      goHome()
     }
   })
   canvas.addEventListener('pointercancel', e => {
@@ -2237,7 +2302,7 @@ function interact() {
     }
   }, {passive: false})
   canvas.addEventListener('dblclick', () => {
-    showEverything()
+    goHome()
   })
   canvas.addEventListener('keydown', e => {
     const turns = {ArrowLeft: [5, 0], ArrowRight: [-5, 0], ArrowUp: [0, 5], ArrowDown: [0, -5]}
@@ -2260,7 +2325,8 @@ function interact() {
       slide(...turns[e.key].map(v => v * 6))
     } else if (e.key in turns) {
       e.preventDefault()
-      turn(state.camera.azimuth + turns[e.key][0], state.camera.elevation + turns[e.key][1])
+      const [x, y] = turns[e.key]
+      ;(tools.solid === 'orbit' ? orbit : rotate)(-x, y)
     } else if (['+', '=', '-'].includes(e.key)) {
       zoom(e.key === '-' ? 1.1 : 1 / 1.1)
     }
@@ -2363,7 +2429,8 @@ async function store(name, agreed) {
       agreed: {...allowed, create: true}
     }
   }
-  original = essence(scene)
+  begin(scene)
+  showTools()
   belongs(saved.path, saved.files)
   remember()
   return {done: `Saved ${saved.file}`}
@@ -2414,7 +2481,7 @@ async function open(name) {
   }
   const {scene, path, files} = found
   const next = scene || structuredClone(info.starter)
-  original = essence(next)
+  begin(next)
   if (path !== current) {
     forget()
   }
@@ -2634,7 +2701,7 @@ async function start() {
     problem = e.message
   }
   const source = opened.scene || info.starter
-  original = essence(source)
+  begin(source)
   belongs(opened.path, opened.files)
   try {
     await load(scene || source)

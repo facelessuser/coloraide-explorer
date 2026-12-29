@@ -194,6 +194,8 @@ SCENES = {
     },
     'ball': BALL,
     'ball-above': {**BALL, 'camera': {**BALL['camera'], 'offset': [0, 0, -0.2]}},
+    'ball-side': {**BALL, 'camera': {**BALL['camera'], 'roll': 90}},
+    'ball-aside': {**BALL, 'camera': {**BALL['camera'], 'roll': 90, 'offset': [0, 0, -0.2]}},
     'ball-many': {**BALL, 'layers': [{**BALL['layers'][0], 'distances': [15, 30]}]},
     'ball-clear': {**BALL, 'layers': [{**BALL['layers'][0], 'opacity': 0.4}]},
     'ball-cut': {**BALL, 'cut': {'channel': 'l', 'at': 0.55}},
@@ -595,6 +597,10 @@ class TestRender(unittest.TestCase):
         # It can be somewhere else than in the middle
         self.assertAlmostEqual(self.share('ball-above', red), whole, delta=whole * 0.1)
         self.assertLess(self.center('ball-above', red)[1], self.center('ball', red)[1] - 20)
+        # Up is to the right if the camera lies on its side
+        before, after = (self.center(name, red) for name in ('ball-side', 'ball-aside'))
+        self.assertGreater(after[0], before[0] + 20)
+        self.assertAlmostEqual(after[1], before[1], delta=3)
         # What is inside of it is hidden
         self.assertAlmostEqual(self.share('ball-many', red), whole, delta=whole * 0.05)
         self.assertLess(self.share('ball-clear', red), whole * 0.01)

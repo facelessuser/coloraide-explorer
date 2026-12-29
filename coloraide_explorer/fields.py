@@ -39,6 +39,7 @@ SCENE: dict[str, Any] = {
 CAMERA = {
     'azimuth': ('number', 35),
     'elevation': ('number', 25),
+    'roll': ('number', 0),
     'distance': ('number', 5.6),
     'focus': ('color', ''),
     # How far away from there the camera looks, along every axis, in the same unit as the distance

@@ -267,13 +267,13 @@ const TESTS = {
     check(state().camera.offset.join() !== offset.join(), 'It should move with the keyboard')
     same(state().camera.azimuth, 21, 'azimuth after moving with the keyboard')
 
-    // Back to the middle, from the same side
-    const reset = {azimuth: 21, elevation: 20, distance: 5.6, focus: '', offset: []}
-    check(!$('everything').disabled, 'It can be reset')
-    $('everything').click()
+    // Back to where it started, which is the default for a new scene
+    const reset = {azimuth: 35, elevation: 25, roll: 0, distance: 5.6, focus: '', offset: []}
+    check(!$('home').disabled, 'It can go back')
+    $('home').click()
     await settle()
-    same(state().camera, reset, 'camera after showing everything')
-    check($('everything').disabled, 'There is nothing left to reset')
+    same(state().camera, reset, 'camera after going back')
+    check($('home').disabled, 'It is already there')
     drag(50, 0)
     $('scene').dispatchEvent(new MouseEvent('dblclick', {bubbles: true}))
     await settle()
@@ -286,6 +286,65 @@ const TESTS = {
     await settle()
     same(state().camera, reset, 'camera without a tool')
     using('turn').click()
+  },
+
+  async 'orbit in any direction'() {
+    const angles = () => [state().camera.azimuth, state().camera.elevation, Math.abs(state().camera.roll)]
+    const place = {azimuth: 30, elevation: 20, distance: 5}
+    await show({camera: {...place, elevation: 0}})
+    using('orbit').click()
+    same([using('orbit').ariaPressed, $('scene').dataset.tool], ['true', 'orbit'], 'tool')
+    // It is no different from rotating if it is level
+    drag(20, 0)
+    await settle()
+    same(angles(), [21, 0, 0], 'angles after going sideways')
+    press('ArrowLeft')
+    press('ArrowUp')
+    await settle()
+    same(angles(), [26, 5, 0], 'angles after using the keyboard')
+
+    // Over the top, where it is upside down
+    await show({camera: place})
+    drag(0, 200)
+    await settle()
+    same(angles(), [210, 70, 180], 'angles after going over the top')
+    same(Number(control('Roll').value), state().camera.roll, 'number in the panel')
+
+    // It ends where it started, no matter in how many steps, but going around tilts it
+    const along = async (...corners) => {
+      let [x, y] = [0, 0]
+      point('pointerdown', x, y)
+      for (const [nx, ny] of corners) {
+        for (let i = 1; i <= 9; i++) {
+          point('pointermove', x + (nx - x) * i / 9, y + (ny - y) * i / 9)
+        }
+        [x, y] = [nx, ny]
+      }
+      point('pointerup', x, y)
+      await settle()
+    }
+    await show({camera: place})
+    await along([137, 91], [0, 0])
+    same(angles(), [30, 20, 0], 'angles after going back')
+    await along([100, 0], [100, 100], [0, 100], [0, 0])
+    check(angles()[2] > 5, 'It should be tilted after going around')
+    scroll(-50)
+    await settle()
+    check(angles()[2] > 5, 'It should still be tilted after zooming')
+    $('home').click()
+    await settle()
+    same(state().camera.roll, 0, 'roll after going back')
+
+    // Rotating is around the vertical axis, so choosing that levels it
+    await show({camera: {...place, roll: 40}})
+    using('turn').click()
+    await settle()
+    same(angles(), [30, 20, 0], 'angles after choosing to rotate')
+    // A scene can still be tilted, and then it follows the pointer
+    await show({camera: {...place, roll: 90}})
+    drag(20, 0)
+    await settle()
+    same(angles(), [30, 11, 90], 'angles of a scene on its side')
   },
 
   async 'look somewhere else'() {
@@ -409,7 +468,7 @@ const TESTS = {
     check(drawn().stage.frame.whole, 'It should be round after selecting a circle')
     near(drawn().stage.frame.reach, reach / 2, 'reach of the circle', reach * 1e-3)
     same(marked(), '', 'selection afterward')
-    $('everything').click()
+    $('home').click()
     await settle()
     scroll(-300)
     await settle()
@@ -448,7 +507,7 @@ const TESTS = {
     await show(scene)
     const {frame} = drawn().stage
     check($('lock').disabled, 'There are no proportions to keep')
-    check($('everything').disabled, 'Everything is shown')
+    check($('home').disabled, 'Everything is shown')
     // How it goes depends on where the pointer is, so it can change until it is released
     point('pointerdown', 0, 0)
     point('pointermove', 3, 2)
@@ -484,7 +543,7 @@ const TESTS = {
     drag(-60, -50)
     await settle()
     check(extent(state().plane.x) < extent(x) / 2, 'It should show less after a box')
-    check(!$('everything').disabled, 'Not everything is shown')
+    check(!$('home').disabled, 'Not everything is shown')
     // There is an end to it, before numbers run out of digits
     for (let i = 0; i < 9; i++) {
       drag(20, 20)
@@ -492,7 +551,7 @@ const TESTS = {
     }
     await settle()
     check(state().plane.x[0] < state().plane.x[1], 'There should still be a range')
-    $('everything').click()
+    $('home').click()
     await settle()
     same([state().plane.x, state().plane.y], [null, null], 'ranges after showing everything')
 
@@ -538,7 +597,7 @@ const TESTS = {
       scroll(-50)
       await settle()
       same(state().plane.stretch, false, 'stretched after moving')
-      $('everything').click()
+      $('home').click()
       await settle()
       drag(100, 0)
       await settle()
@@ -552,7 +611,7 @@ const TESTS = {
       await settle()
       same([$('lock').ariaPressed, state().plane.stretch, state().plane.x], ['true', false, x], 'after locking it')
       near(shape(drawn().stage.frame), 1, 'shape after locking it', 1e-6)
-      $('everything').click()
+      $('home').click()
       await settle()
       drag(100, 0)
       await settle()
@@ -564,7 +623,7 @@ const TESTS = {
       near(shape(drawn().stage.frame), 1, 'shape after zooming again', 1e-6)
       $('lock').click()
       same($('lock').ariaPressed, 'false', 'lock after using it again')
-      $('everything').click()
+      $('home').click()
       await settle()
       same(state().plane.stretch, false, 'stretched after showing everything')
     }
@@ -1743,6 +1802,64 @@ const TESTS = {
     await quiet()
     check(state().background, 'There should be a background')
     same(shown(), 'keys', 'name, as nothing was left out')
+  },
+
+  async 'go back to the initial view'() {
+    careless = true
+    const home = $('home')
+    const save = async scene => {
+      await show(scene)
+      await saveOver('flat')
+      await until(() => !$('status').textContent, 'it stops saying so')
+      await settle()
+    }
+    const camera = {azimuth: 50, elevation: 30, roll: 10, distance: 4, focus: '', offset: [0.2, 0, 0]}
+    await save({space: 'oklab', camera})
+    check(home.disabled, 'It was just saved like this')
+    drag(40, 30)
+    drag(40, 30, {shiftKey: true})
+    scroll(100)
+    set(control('Theme'), 'light')
+    await settle()
+    check(!home.disabled, 'It is seen from somewhere else')
+    home.click()
+    await settle()
+    same([state().camera, state().theme], [camera, 'light'], 'camera, and what else was changed')
+    // This is somewhere else in another space
+    set(control('Space'), 'srgb')
+    await settle()
+    drag(40, 30, {shiftKey: true})
+    await settle()
+    home.click()
+    await settle()
+    same(state().camera, {...camera, offset: []}, 'camera in another space')
+
+    // What is saved may only be a part of it, so it can also show everything
+    const [x, y] = [[-0.1, 0.1], [-0.2, 0.2]]
+    const ranges = () => [state().plane.x, state().plane.y, state().plane.stretch]
+    await save({view: '2d', space: 'oklab', cut: {channel: 'l', at: 0.7}, plane: {x, y, stretch: true}})
+    drag(60, 40)
+    await settle()
+    check(home.title.startsWith('Back'), home.title)
+    home.click()
+    await settle()
+    same(ranges(), [x, y, true], 'ranges')
+    check(home.title.startsWith('Show everything'), home.title)
+    home.click()
+    await settle()
+    same(ranges(), [null, null, false], 'ranges after doing it again')
+    $('scene').dispatchEvent(new MouseEvent('dblclick', {bubbles: true}))
+    await settle()
+    same(ranges(), [x, y, true], 'ranges after a double-click')
+    // These are other axes
+    set(control('Hold'), 'a')
+    await settle()
+    check(home.disabled, 'Everything is shown')
+    drag(60, 40)
+    await settle()
+    home.click()
+    await settle()
+    same(ranges(), [null, null, false], 'ranges of another slice')
   },
 
   async 'reset the range in 2D'() {
