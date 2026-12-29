@@ -12,11 +12,14 @@ The scene is on one side, and everything that can be changed is on the other. Ch
 
 View            | Drag                       | ++shift++ and drag | Scroll | Double-click
 --------------- | -------------------------- | ------------------ | ------ | ------------
-3D              | Rotate                     | Rotate             | Zoom   |
+3D              | Rotate                     | Move               | Zoom   | Back to the middle
 2D, CIE, charts | [Zoom](#zooming-in) to it  | Move               | Zoom   | Show everything again
 Color wheels    | [Zoom](#zooming-in) to it  |                    | Zoom   | Show everything again
 
-After clicking on the scene, the arrow keys rotate or move it, and ++plus++ and ++minus++ zoom.
+After clicking on the scene, the arrow keys rotate or move it, and ++plus++ and ++minus++ zoom. In 3D, hold ++shift++ for the
+arrow keys to move it.
+
+On a touch screen, use two fingers to zoom and move at the same time. Tapping twice is the same as a double-click.
 
 Point at something to see which color it is. In a chart, this shows the values of all the curves.
 
@@ -33,16 +36,23 @@ In everything but 3D, drag over what to see up close. What will be gone fades wh
 To change direction, go back to where it started and drag another way. Releasing it there does nothing, and neither does
 ++escape++, or in a color wheel, releasing it at the edge.
 
+### Tools
+
 There are tools in the corner when pointing at the scene, and they are always there on touch screens:
 
--   **Zoom** and **move** are what dragging does, and ++shift++ is for the other one. Using the one that is on turns it off,
-    so that dragging does nothing. On a touch screen, it then scrolls the page.
+-   **Rotate**, which is only there in 3D, **zoom**, and **move** are what dragging does. Using the one that is on turns it
+    off, so that dragging does nothing. On a touch screen, it then scrolls the page.
+
+    Holding ++shift++ moves with any of them. If it already moves, it rotates in 3D, and zooms in everything else.
+
+    In 3D, zooming gets closer when dragging up, and further away when dragging down.
 -   The **lock** keeps the proportions. Axes that have the same scale, as in a slice through Oklab or in a CIE diagram, are
     stretched to fill the plot with a range or a box, so distances and angles no longer look as they are. If it is locked,
-    they keep their scale, and what is shown the other way follows. Other axes have no proportions to keep.
--   **Show everything again** does the same as a double-click.
+    they keep their scale, and what is shown the other way follows. Other axes have no proportions to keep, and it is not
+    there in 3D.
+-   **Show everything again** does the same as a double-click. In 3D, it is still seen from the same side.
 
-The browser remembers the tool and the lock. Whether a scene is stretched is saved along with its ranges, as
+The browser remembers the lock, and the tool for 3D and for everything else. Whether a scene is stretched is saved along with its ranges, as
 [`stretch`](scenes/2d.md#plane).
 
 ## Files

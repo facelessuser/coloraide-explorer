@@ -228,6 +228,7 @@ const UPSCALE = 'explorer-upscale'
 const FOLDED = 'explorer-folded'
 const SECTIONS = 'explorer-sections'
 const TOOL = 'explorer-tool'
+const TOOL_3D = 'explorer-tool-3d'
 const LOCKED = 'explorer-locked'
 
 function upscale() {
@@ -469,7 +470,7 @@ function essence(scene) {
   // Looking at a scene from another side is not worth a warning
   return JSON.stringify({
     ...scene,
-    camera: {...scene.camera, azimuth: 0, elevation: 0, distance: 0},
+    camera: {...scene.camera, azimuth: 0, elevation: 0, distance: 0, offset: []},
     plane: {...scene.plane, x: null, y: null, stretch: false}
   })
 }
@@ -578,8 +579,11 @@ function travel(from, to) {
   // Keep looking at it from the same side, unless that is something that changed along with it
   const same = about => JSON.stringify(about(next)) === JSON.stringify(about(state))
   if (same(s => [s.view, s.cut])) {
-    const {azimuth, elevation, distance} = state.camera
+    const {azimuth, elevation, distance, offset} = state.camera
     Object.assign(next.camera, {azimuth, elevation, distance})
+    if (same(s => [s.space, s.camera.focus])) {
+      next.camera.offset = offset
+    }
   }
   if (same(s => [s.view, s.space, s.cut.channel, s.diagram, Object.keys(s.plane.fixed)])) {
     const {x, y, stretch} = state.plane
@@ -670,6 +674,7 @@ const hints = {
   color: 'its own colors',
   background: 'from the theme',
   focus: 'the middle',
+  offset: '0; 0; 0',
   through: 'a color',
   x: 'all of it',
   y: 'all of it',
@@ -1497,10 +1502,15 @@ function buildDrawing() {
   $('drawing').replaceChildren(
     ...flat ? [] : controls(state.camera, camera, Object.keys(camera), (name, dragging) => {
       if (name === 'focus') {
+        // Look right at it
+        state.camera.offset = []
+        showCamera()
         refresh({dragging})
         return
       }
-      state.camera.distance = clamp(state.camera.distance, 0.3, 16)
+      const {distance, offset} = state.camera
+      state.camera.distance = clamp(distance, 0.3, 16)
+      state.camera.offset = offset.length ? [0, 1, 2].map(d => offset[d] ?? 0) : []
       turn(state.camera.azimuth, state.camera.elevation)
     }),
     ...controls(
@@ -1581,6 +1591,8 @@ function showAll() {
 
 function leaveSpace() {
   // Values of one space mean nothing in another
+  state.camera.offset = []
+  showCamera()
   state.cut.at = null
   showAll()
   state.plane.fixed = {}
@@ -1732,18 +1744,40 @@ function load(scene) {
 
 // ---- Camera ----
 
+function showCamera() {
+  // Show where the camera is in the panel, unless that is about to be made again for another view
+  const {azimuth, elevation, distance, offset} = state.camera
+  const label = [...$('drawing').querySelectorAll('label')].find(l => l.textContent === 'Offset')
+  if (label) {
+    const boxes = $('drawing').querySelectorAll('input[type="number"]')
+    ;[azimuth, elevation, distance].forEach((v, i) => { boxes[i].value = v })
+    $(label.htmlFor).value = offset.join('; ')
+  }
+}
+
 function turn(azimuth, elevation) {
   const {camera} = state
   camera.azimuth = Math.round((((azimuth % 360) + 360) % 360) * 10) / 10
   camera.elevation = Math.round(clamp(elevation, -89, 89) * 10) / 10
-  const boxes = $('drawing').querySelectorAll('input[type="number"]')
-  ;[camera.azimuth, camera.elevation, camera.distance].forEach((v, i) => { boxes[i].value = v })
+  showCamera()
   moved()
 }
 
-function zoom(factor) {
-  state.camera.distance = Math.round(clamp(state.camera.distance * factor, 0.3, 16) * 100) / 100
+function approach(distance, offset = state.camera.offset) {
+  // Look at something from another distance, or at something else
+  state.camera.distance = Math.round(clamp(distance, 0.3, 16) * 100) / 100
+  state.camera.offset = offset.some(v => v) ? offset.map(v => Math.round(clamp(v, -2, 2) * 1e5) / 1e5) : []
   turn(state.camera.azimuth, state.camera.elevation)
+}
+
+const zoom = factor => approach(state.camera.distance * factor)
+
+function slide(dx, dy) {
+  // Move what the camera looks at by pixels of the drawing. It may have turned or zoomed since that was drawn.
+  sync()
+  renderer.stage.refit()
+  const by = renderer.view.across(dx, dy)
+  approach(state.camera.distance, by.map((v, d) => (state.camera.offset[d] ?? 0) - v))
 }
 
 function faceCut() {
@@ -1769,54 +1803,72 @@ function faceCut() {
   redraw()
 }
 
-// ---- Getting around in 2D ----
+// ---- Tools ----
 
-// What dragging does: `zoom`, `move`, or `none`. Holding Shift does the other.
-let tool = 'zoom'
+// What dragging does in 2D and in 3D, which can be `none`. Holding Shift moves, or if it already does, it does what is usual.
+const USUAL = {flat: 'zoom', solid: 'turn'}
+const tools = {...USUAL}
+const kind = () => renderer.is2D ? 'flat' : 'solid'
 // Whether zooming keeps the same scale for both axes, if they have that
 let locked = false
 let shifted = false
 
 const dragged = () => {
-  const wanted = !shifted ? tool : tool === 'move' ? 'zoom' : 'move'
+  const tool = tools[kind()]
+  const wanted = !shifted ? tool : tool === 'move' ? USUAL[kind()] : 'move'
   // A wheel can't be moved
-  return wanted === 'move' && renderer.stage.frame?.whole ? 'none' : wanted
+  return wanted === 'move' && renderer.is2D && renderer.stage.frame?.whole ? 'none' : wanted
 }
 
 function showTools() {
-  // Tell what dragging does, which there is only a choice for in 2D
-  const flat = Boolean(renderer.scene) && renderer.is2D
-  $('tools').hidden = !flat
-  if (!flat) {
-    delete $('scene').dataset.tool
+  // Tell what dragging does
+  $('tools').hidden = !renderer.scene
+  if (!renderer.scene) {
     return
   }
+  const flat = renderer.is2D
   const now = dragged()
-  $('scene').dataset.tool = now
+  $('scene').dataset.tool = !flat && now === 'zoom' ? 'closer' : now
+  const {frame, tied, equal} = flat ? renderer.stage : {}
+  const whole = Boolean(frame?.whole)
+  const tool = tools[kind()]
+  const other = tool === 'move' ? USUAL[kind()] : 'move'
+  const does = {turn: 'rotate', zoom: flat ? 'zoom' : 'zoom, up to get closer', move: 'move'}
   for (const button of $('tools').querySelectorAll('[data-tool]')) {
-    button.ariaPressed = String(button.dataset.tool === now)
+    const {tool: name} = button.dataset
+    button.ariaPressed = String(name === now)
+    button.disabled = name === 'move' && whole
+    button.title = button.disabled ? 'A color wheel stays in the middle' :
+      `Drag to ${does[name]}${name === tool ? ', click to turn it off' : name === other ? ' (or hold Shift)' : ''}`
   }
-  const [zooms, moves] = $('tools').querySelectorAll('[data-tool]')
-  const {whole} = renderer.stage.frame || {}
-  moves.disabled = Boolean(whole)
-  zooms.title = `Drag to zoom${tool === 'zoom' ? ', click to turn it off' : tool === 'move' ? ' (or hold Shift)' : ''}`
-  moves.title = whole ? 'A color wheel stays in the middle' :
-    `Drag to move${tool === 'move' ? ', click to turn it off' : ' (or hold Shift)'}`
-  const {frame, tied, equal} = renderer.stage
+  $('tools').querySelector('[data-tool="turn"]').hidden = flat
   const lock = $('lock')
+  lock.hidden = !flat
   lock.disabled = !frame || !tied
   lock.ariaPressed = String(!lock.disabled && locked && Boolean(equal))
   lock.title = whole ? 'A color wheel stays round' : lock.disabled ? 'These axes have no scale in common' :
     lock.ariaPressed === 'true' ? 'Zooming keeps the proportions, click to let it stretch' : 'Keep the proportions'
-  $('everything').disabled = !state.plane.x && !state.plane.y
+  $('everything').disabled = flat ?
+    !state.plane.x && !state.plane.y :
+    !state.camera.offset.length && state.camera.distance === info.camera.distance.default
+}
+
+function showEverything() {
+  if (renderer.is2D) {
+    show(null, null)
+  } else {
+    // It is still seen from the same side
+    approach(info.camera.distance.default, [])
+  }
 }
 
 function setupTools() {
-  tool = ['move', 'none'].find(name => name === kept(TOOL)) || 'zoom'
+  tools.flat = ['move', 'none'].find(name => name === kept(TOOL)) || USUAL.flat
+  tools.solid = ['zoom', 'move', 'none'].find(name => name === kept(TOOL_3D)) || USUAL.solid
   const pick = e => {
     const {tool: name} = e.currentTarget.dataset
-    tool = tool === name ? 'none' : name
-    keep(TOOL, tool)
+    tools[kind()] = tools[kind()] === name ? 'none' : name
+    keep(renderer.is2D ? TOOL : TOOL_3D, tools[kind()])
     showTools()
   }
   for (const button of $('tools').querySelectorAll('[data-tool]')) {
@@ -1833,7 +1885,7 @@ function setupTools() {
     }
     showTools()
   }
-  $('everything').onclick = () => show(null, null)
+  $('everything').onclick = showEverything
   const hold = held => {
     if (shifted !== held) {
       shifted = held
@@ -1847,6 +1899,8 @@ function setupTools() {
   $('scene').addEventListener('pointermove', e => hold(e.shiftKey))
   $('scene').addEventListener('pointerdown', e => hold(e.shiftKey))
 }
+
+// ---- Getting around in 2D ----
 
 function round(range) {
   // Leave out digits that make no difference for a range this wide
@@ -1990,17 +2044,40 @@ function look() {
 function interact() {
   const canvas = $('scene')
   let last = null
-  // What the drag that is going on does, by which finger, and for a zoom, where it started and what it selects
+  // What the drag that is going on does, whether that is in 2D, by which finger, and for a zoom, where it started, what it
+  // selects, and how far away the camera was
   let doing = ''
+  let flat = false
   let finger = null
   let from = null
   let chosen = null
+  let began = 0
+  // All fingers that are down, and for two of them, where their middle was, and how far apart they were
+  const fingers = new Map()
+  let pair = null
   // When and where a finger last tapped, and whether what it does now can be a tap
   let tapped = null
   let alone = true
   const place = e => {
     const box = canvas.getBoundingClientRect()
     return [(e.clientX - box.left) / upscale(), (e.clientY - box.top) / upscale()]
+  }
+  const measure = () => {
+    const [[ax, ay], [bx, by]] = fingers.values()
+    return {middle: [(ax + bx) / 2, (ay + by) / 2], apart: Math.max(20, Math.hypot(ax - bx, ay - by))}
+  }
+  const pinch = () => {
+    // Follow two fingers, which can move and zoom at the same time
+    const {middle: [x, y], apart} = measure()
+    const [dx, dy] = [x - pair.middle[0], y - pair.middle[1]]
+    if (flat && renderer.stage.frame) {
+      pan(dx, dy)
+      magnify(pair.apart / apart, x, y)
+    } else if (!flat) {
+      slide(dx, dy)
+      approach(began / apart)
+    }
+    pair = {middle: [x, y], apart}
   }
   const highlight = selected => {
     chosen = selected
@@ -2018,6 +2095,7 @@ function interact() {
   const stop = () => {
     last = null
     doing = ''
+    fingers.clear()
     finger = null
     from = null
     highlight(null)
@@ -2026,9 +2104,15 @@ function interact() {
     if (doing && e.pointerId !== finger) {
       // Another finger doesn't zoom, but nobody wants what the first one selected by accident
       alone = false
-      if (doing === 'zoom') {
+      highlight(null)
+      if (e.pointerType === 'touch' && fingers.size === 1 && doing !== 'none' && flat === renderer.is2D) {
+        canvas.setPointerCapture(e.pointerId)
+        fingers.set(e.pointerId, place(e))
+        doing = 'pinch'
+        pair = measure()
+        began = state.camera.distance * pair.apart
+      } else if (doing === 'zoom') {
         doing = 'none'
-        highlight(null)
       }
       return
     }
@@ -2039,26 +2123,33 @@ function interact() {
     }
     finger = e.pointerId
     alone = true
-    doing = renderer.is2D ? dragged() : 'turn'
+    flat = renderer.is2D
+    doing = dragged()
+    began = state.camera.distance
     pointer = null
     look()
     canvas.setPointerCapture(e.pointerId)
     last = [e.clientX, e.clientY]
     from = place(e)
+    if (e.pointerType === 'touch') {
+      fingers.set(e.pointerId, from)
+    }
   })
   canvas.addEventListener('pointermove', e => {
-    if (doing && e.pointerId !== finger) {
+    if (doing === 'pinch' && fingers.has(e.pointerId) && flat === renderer.is2D) {
+      fingers.set(e.pointerId, place(e))
+      pinch()
       return
     }
-    if (doing === 'none') {
+    if (doing && (e.pointerId !== finger || doing === 'none')) {
       return
     }
-    if (last && (doing === 'turn') === renderer.is2D) {
+    if (doing && flat !== renderer.is2D) {
       // Something else is shown by now
       stop()
       return
     }
-    if (doing === 'zoom') {
+    if (doing === 'zoom' && flat) {
       const {frame, tied, equal} = renderer.stage
       const keeps = equal && (locked || !tied)
       highlight(frame ? enclose(renderer.stage, from, place(e), {
@@ -2068,9 +2159,14 @@ function interact() {
       }) : null)
       return
     }
-    if (last && renderer.is2D) {
-      if (renderer.stage.frame) {
-        pan((e.clientX - last[0]) / upscale(), (e.clientY - last[1]) / upscale())
+    if (doing === 'zoom') {
+      // From where it started, as steps this small would get lost
+      approach(began * Math.exp((place(e)[1] - from[1]) * 0.006))
+      return
+    }
+    if (doing === 'move') {
+      if (!flat || renderer.stage.frame) {
+        ;(flat ? pan : slide)((e.clientX - last[0]) / upscale(), (e.clientY - last[1]) / upscale())
       }
       last = [e.clientX, e.clientY]
       return
@@ -2085,32 +2181,42 @@ function interact() {
     pointer = [e.clientX - box.left, e.clientY - box.top]
     look()
   })
+  const lift = e => {
+    // Once one of two fingers is gone, the other doesn't do anything anymore
+    if (doing === 'pinch' && fingers.has(e.pointerId)) {
+      fingers.delete(e.pointerId)
+      doing = 'none'
+      finger = [...fingers.keys()][0]
+      return true
+    }
+    return e.pointerId !== finger
+  }
   canvas.addEventListener('pointerup', e => {
-    if (e.pointerId !== finger) {
+    if (lift(e)) {
       return
     }
     // Not every browser tells about a double tap
     const at = place(e)
     const close = (p, far) => p && Math.hypot(at[0] - p[0], at[1] - p[1]) * upscale() < far
-    const tap = e.pointerType === 'touch' && alone && renderer.is2D && close(from, 10) && {time: e.timeStamp, at}
+    const tap = e.pointerType === 'touch' && alone && close(from, 10) && {time: e.timeStamp, at}
     const twice = tap && tapped && tap.time - tapped.time < 400 && close(tapped.at, 40)
     tapped = tap && !twice ? tap : null
-    const selected = doing === 'zoom' && renderer.is2D && renderer.stage.frame && chosen
+    const selected = doing === 'zoom' && flat && renderer.is2D && renderer.stage.frame && chosen
     stop()
     if (selected?.kind) {
       const {tied, equal} = renderer.stage
       show(selected.x, selected.y, Boolean(tied && !(equal && locked)))
     } else if (twice) {
-      show(null, null)
+      showEverything()
     }
   })
   canvas.addEventListener('pointercancel', e => {
-    if (e.pointerId === finger) {
+    if (!lift(e)) {
       stop()
     }
   })
   window.addEventListener('keydown', e => {
-    if (e.key === 'Escape' && doing === 'zoom') {
+    if (e.key === 'Escape' && doing === 'zoom' && flat) {
       // The rest of this drag does nothing
       doing = 'none'
       highlight(null)
@@ -2131,10 +2237,7 @@ function interact() {
     }
   }, {passive: false})
   canvas.addEventListener('dblclick', () => {
-    // Show all of it again
-    if (renderer.is2D) {
-      show(null, null)
-    }
+    showEverything()
   })
   canvas.addEventListener('keydown', e => {
     const turns = {ArrowLeft: [5, 0], ArrowRight: [-5, 0], ArrowUp: [0, 5], ArrowDown: [0, -5]}
@@ -2152,7 +2255,10 @@ function interact() {
       }
       return
     }
-    if (e.key in turns) {
+    if (e.key in turns && e.shiftKey) {
+      e.preventDefault()
+      slide(...turns[e.key].map(v => v * 6))
+    } else if (e.key in turns) {
       e.preventDefault()
       turn(state.camera.azimuth + turns[e.key][0], state.camera.elevation + turns[e.key][1])
     } else if (['+', '=', '-'].includes(e.key)) {

@@ -36,7 +36,14 @@ SCENE: dict[str, Any] = {
     'size': ('size', [800, 800]),
     'scale': ('number', 1),
 }
-CAMERA = {'azimuth': ('number', 35), 'elevation': ('number', 25), 'distance': ('number', 5.6), 'focus': ('color', '')}
+CAMERA = {
+    'azimuth': ('number', 35),
+    'elevation': ('number', 25),
+    'distance': ('number', 5.6),
+    'focus': ('color', ''),
+    # How far away from there the camera looks, along every axis, in the same unit as the distance
+    'offset': ('numbers', [])
+}
 CUT = {'channel': ('text', ''), 'at': ('number?', None), 'through': ('color', ''), 'flip': ('bool', False)}
 # How the cut is laid out when it is all there is to see
 PLANE = {

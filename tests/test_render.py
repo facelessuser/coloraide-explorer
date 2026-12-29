@@ -193,6 +193,7 @@ SCENES = {
         'layers': [{'type': 'gamut'}]
     },
     'ball': BALL,
+    'ball-above': {**BALL, 'camera': {**BALL['camera'], 'offset': [0, 0, -0.2]}},
     'ball-many': {**BALL, 'layers': [{**BALL['layers'][0], 'distances': [15, 30]}]},
     'ball-clear': {**BALL, 'layers': [{**BALL['layers'][0], 'opacity': 0.4}]},
     'ball-cut': {**BALL, 'cut': {'channel': 'l', 'at': 0.55}},
@@ -260,6 +261,14 @@ class TestRender(unittest.TestCase):
         """Check if a color is not gray."""
 
         return max(r, g, b) - min(r, g, b) > 40
+
+    def center(self, name, test):
+        """Get the middle of all pixels that pass a test."""
+
+        image = self.images[name]
+        pixels = image.load()
+        found = [(x, y) for x in range(image.width) for y in range(image.height) if test(*pixels[x, y])]
+        return [sum(values) / len(values) for values in zip(*found)]
 
     def test_size(self):
         """Test the size, and that it can be scaled."""
@@ -583,6 +592,9 @@ class TestRender(unittest.TestCase):
 
         whole = self.share('ball', red)
         self.assertGreater(whole, 0.01)
+        # It can be somewhere else than in the middle
+        self.assertAlmostEqual(self.share('ball-above', red), whole, delta=whole * 0.1)
+        self.assertLess(self.center('ball-above', red)[1], self.center('ball', red)[1] - 20)
         # What is inside of it is hidden
         self.assertAlmostEqual(self.share('ball-many', red), whole, delta=whole * 0.05)
         self.assertLess(self.share('ball-clear', red), whole * 0.01)

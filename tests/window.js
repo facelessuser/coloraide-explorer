@@ -195,7 +195,7 @@ function scroll(deltaY) {
   }))
 }
 
-const press = key => $('scene').dispatchEvent(new KeyboardEvent('keydown', {key, cancelable: true}))
+const press = (key, options = {}) => $('scene').dispatchEvent(new KeyboardEvent('keydown', {key, cancelable: true, ...options}))
 
 const errors = () => [...document.querySelectorAll('#layers .error')].map(e => e.textContent)
 
@@ -217,6 +217,160 @@ const TESTS = {
     near(camera.distance, 5 * Math.exp(0.3) / 1.1, 'distance', 0.02)
     same(drawn().scene.camera, camera, 'camera that is drawn')
     same(Number(control('Azimuth').value), camera.azimuth, 'number in the panel')
+  },
+
+  async 'zoom and move with tools in 3D'() {
+    const camera = {azimuth: 30, elevation: 20, distance: 4}
+    await show({camera})
+    const shown = () => ['turn', 'zoom', 'move'].map(name => using(name).ariaPressed)
+    same([shown(), $('scene').dataset.tool], [['true', 'false', 'false'], 'turn'], 'tools')
+    check($('lock').hidden && !using('turn').hidden, 'There are no proportions to lock, but it can rotate')
+
+    // Going up gets closer, and going back undoes that
+    using('zoom').click()
+    same([shown(), $('scene').dataset.tool], [['false', 'true', 'false'], 'closer'], 'tools for zooming')
+    drag(30, -100)
+    await settle()
+    const larger = $('scene').clientWidth / drawn().view.width
+    near(state().camera.distance, 4 * Math.exp(-0.6 / larger), 'distance', 0.011)
+    same([state().camera.azimuth, state().camera.elevation], [30, 20], 'angles after zooming')
+    point('pointerdown', 0, 0)
+    point('pointermove', 0, 90)
+    point('pointermove', 0, 0)
+    point('pointerup', 0, 0)
+    drag(0, 2000)
+    await settle()
+    same(state().camera.distance, 16, 'distance as far away as possible')
+
+    // What is under the pointer follows it
+    const follows = async (move, dx, dy) => {
+      const before = drawn().view.project(drawn().target.to)
+      move()
+      await settle()
+      const after = drawn().view.project(drawn().target.to)
+      near(after[0] - before[0], dx / larger, 'moved across', 0.1)
+      near(after[1] - before[1], dy / larger, 'moved down', 0.1)
+    }
+    await show({camera})
+    await follows(() => drag(40, 30, {shiftKey: true}), 40, 30)
+    same(state().camera.distance, 4, 'distance after moving')
+    same(control('Offset').value, state().camera.offset.join('; '), 'offset in the panel')
+    using('move').click()
+    await follows(() => drag(-60, 20), -60, 20)
+    const {offset} = state().camera
+    // Shift rotates now
+    drag(20, 0, {shiftKey: true})
+    await settle()
+    same([state().camera.azimuth, state().camera.offset], [21, offset], 'camera after rotating with Shift')
+    press('ArrowLeft', {shiftKey: true})
+    await settle()
+    check(state().camera.offset.join() !== offset.join(), 'It should move with the keyboard')
+    same(state().camera.azimuth, 21, 'azimuth after moving with the keyboard')
+
+    // Back to the middle, from the same side
+    const reset = {azimuth: 21, elevation: 20, distance: 5.6, focus: '', offset: []}
+    check(!$('everything').disabled, 'It can be reset')
+    $('everything').click()
+    await settle()
+    same(state().camera, reset, 'camera after showing everything')
+    check($('everything').disabled, 'There is nothing left to reset')
+    drag(50, 0)
+    $('scene').dispatchEvent(new MouseEvent('dblclick', {bubbles: true}))
+    await settle()
+    same(state().camera, reset, 'camera after a double-click')
+
+    // Nothing at all
+    using('move').click()
+    same(shown(), ['false', 'false', 'false'], 'tools after turning it off')
+    drag(50, 50)
+    await settle()
+    same(state().camera, reset, 'camera without a tool')
+    using('turn').click()
+  },
+
+  async 'look somewhere else'() {
+    await show({space: 'oklab', camera: {offset: [0.5, 0, 0.25]}})
+    const {eye} = drawn().view
+    set(control('Offset'), '')
+    await settle()
+    ;[0.5, 0, 0.25].forEach((v, d) => near(eye[d] - drawn().view.eye[d], v, 'where the camera is', 1e-6))
+    set(control('Offset'), '1; 0.5')
+    await settle()
+    same(state().camera.offset, [1, 0.5, 0], 'offset without the last number')
+
+    // Other spaces have something else there, but it is back along with this one
+    set(control('Space'), 'srgb')
+    await settle()
+    same([state().camera.offset, control('Offset').value], [[], ''], 'offset in another space')
+    drag(40, 0, {shiftKey: true})
+    await settle()
+    $('undo').click()
+    await settle()
+    same([state().space, state().camera.offset], ['oklab', [1, 0.5, 0]], 'offset after going back')
+    // A color to look at is in the middle
+    set(control('Focus'), 'red')
+    await settle()
+    same(state().camera.offset, [], 'offset after choosing a color')
+  },
+
+  async 'pinch'() {
+    const [one, two] = [1, 2].map(pointerId => ({pointerId, pointerType: 'touch'}))
+    const pinch = () => {
+      // Twice as far apart, and to the right
+      point('pointerdown', -40, 0, one)
+      point('pointerdown', 40, 0, two)
+      point('pointermove', -60, 0, one)
+      point('pointermove', 100, 0, two)
+    }
+    const rest = () => {
+      // The finger that is left does nothing, until it is used again
+      point('pointerup', -60, 0, one)
+      point('pointermove', 0, 90, two)
+      point('pointerup', 0, 90, two)
+    }
+    await show({camera: {azimuth: 30, elevation: 20, distance: 4}})
+    pinch()
+    await settle()
+    const {camera} = state()
+    near(camera.distance, 2, 'distance', 0.011)
+    same([camera.azimuth, camera.elevation], [30, 20], 'angles')
+    check(camera.offset.length, 'It should have moved')
+    rest()
+    await settle()
+    same(state().camera, camera, 'camera after one finger is gone')
+    drag(20, 0, one)
+    await settle()
+    same(state().camera.azimuth, 21, 'azimuth after rotating again')
+    await wait(500)
+    for (let i = 0; i < 2; i++) {
+      point('pointerdown', 0, 0, one)
+      point('pointerup', 0, 0, one)
+    }
+    await settle()
+    same([state().camera.distance, state().camera.offset], [5.6, []], 'camera after tapping twice')
+
+    await show({view: '2d', space: 'oklab', cut: {channel: 'l', at: 0.7}})
+    const {x, y} = drawn().stage.frame
+    pinch()
+    same(marked(), '', 'selection')
+    await settle()
+    const {plane} = state()
+    near(extent(plane.x), extent(x) / 2, 'range going across', 1e-3)
+    near(extent(plane.y), extent(y) / 2, 'range going up', 1e-3)
+    same(plane.stretch, false, 'stretched')
+    rest()
+    await settle()
+    same(state().plane, plane, 'ranges after one finger is gone')
+
+    // The first one may be the one that stays, and it can also be interrupted
+    pinch()
+    point('pointercancel', 100, 0, two)
+    await settle()
+    const after = state().plane
+    point('pointermove', 50, 50, one)
+    point('pointerup', 50, 50, one)
+    await settle()
+    same(state().plane, after, 'ranges after it was interrupted')
   },
 
   async 'a wheel stays round'() {
@@ -426,15 +580,11 @@ const TESTS = {
 
   async 'choose what dragging does'() {
     const tools = () => ['zoom', 'move'].map(name => using(name).ariaPressed)
+    // Another one is chosen in 3D
     await show({})
-    check($('tools').hidden, 'There is nothing to choose in 3D')
-    const {azimuth} = state().camera
-    drag(20, 0)
-    await settle()
-    check(state().camera.azimuth !== azimuth, 'It should still turn')
-
+    using('move').click()
     await show({view: '2d', space: 'oklab', cut: {channel: 'l', at: 0.7}})
-    check(!$('tools').hidden, 'There should be tools in 2D')
+    check(!$('tools').hidden && using('turn').hidden, 'There should be tools in 2D, but nothing to rotate')
     same([tools(), $('scene').dataset.tool], [['true', 'false'], 'zoom'], 'tools')
     // The other one is used for as long as Shift is held
     const shift = type => window.dispatchEvent(new KeyboardEvent(type, {key: 'Shift'}))
@@ -467,6 +617,9 @@ const TESTS = {
     same(state().plane, plane, 'ranges')
     using('zoom').click()
     same(tools(), ['true', 'false'], 'tools at the end')
+    await show({})
+    same($('scene').dataset.tool, 'move', 'tool in 3D')
+    using('turn').click()
   },
 
   async 'tap twice'() {

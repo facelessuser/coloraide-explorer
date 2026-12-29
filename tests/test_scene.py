@@ -107,6 +107,8 @@ class TestNormalize(util.Case):
         self.fails('not a recognized color', {'background': 'nope'})
         self.fails("'distance' should be at least 0.3", {'camera': {'distance': 0.1}})
         self.fails('not a recognized color', {'camera': {'focus': 'nope'}})
+        self.fails("'offset' should be three numbers", {'camera': {'offset': [0, 1]}})
+        self.fails("'offset' should be a list of numbers", {'camera': {'offset': ['a', 0, 0]}})
         self.fails('Cut: oklch cannot be cut along', {'cut': {'channel': 'a'}})
         self.fails('not a recognized color', {'cut': {'through': 'nope'}})
         self.fails("'layers' should be a list", {'layers': {}})

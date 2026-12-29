@@ -117,7 +117,7 @@ export class Spatial {
       back[0] * right[1] - back[1] * right[0]
     ]
     const {to, was} = renderer.target
-    const target = was ? blend(was, to, renderer.morph) : to
+    const target = (was ? blend(was, to, renderer.morph) : to).map((v, d) => v + (camera.offset[d] ?? 0))
     const eye = back.map((v, d) => v * distance + target[d])
     // Fit the scene to the narrowest side
     const tall = height - renderer.foot
@@ -151,7 +151,9 @@ export class Spatial {
         [eye.map((v, d) => v + (right[d] * nx + up[d] * ny) * distance), back.map(v => -v)] :
         [eye, right.map((v, d) => v * nx + up[d] * ny - back[d])]
     }
-    renderer.view = {width, height, back, right, eye: flat ? back.map(v => v * 1000) : eye, project, ray}
+    // How far to go to move what the camera looks at by pixels
+    const across = (dx, dy) => right.map((v, d) => 2 * distance * (v * dx / width / sx - up[d] * dy / height / sy))
+    renderer.view = {width, height, back, right, across, eye: flat ? back.map(v => v * 1000) : eye, project, ray}
     if (renderer.scene.title && camera.elevation < 0) {
       // The grid is on top, so keep what is written around it out of the title, unless it takes more than a bit
       const highest = Math.min(...this.signs().map(({point}) => project(point))

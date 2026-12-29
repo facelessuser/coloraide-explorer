@@ -103,6 +103,8 @@ def normalize(scene):
     result['camera'] = check('Camera', scene.get('camera', {}), CAMERA)
     if result['camera']['distance'] < 0.3:
         raise SceneError("Camera: 'distance' should be at least 0.3")
+    if len(result['camera']['offset']) not in (0, 3):
+        raise SceneError("Camera: 'offset' should be three numbers, or none")
     if result['camera']['focus']:
         parse(result['camera']['focus'])
 

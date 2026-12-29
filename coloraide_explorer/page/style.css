@@ -56,6 +56,10 @@ body {
   cursor: crosshair;
 }
 
+#scene[data-tool="closer"] {
+  cursor: ns-resize;
+}
+
 /* Then a finger scrolls the page instead, but tapping twice still doesn't zoom the page */
 #scene[data-tool="none"] {
   cursor: default;
