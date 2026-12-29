@@ -378,11 +378,15 @@ function mark() {
 function seek() {
   // Show the scenes that have all the words that were typed, or parts of them, somewhere
   const words = $('search').value.toLowerCase().match(/\S+/g) || []
+  $('found').hidden = $('found').inert = !searching || !words.length
+  if ($('found').hidden) {
+    // What was found stays as it is while it fades away
+    return
+  }
   const found = described.filter(({group, name, title, about}) => {
     const text = [group, name, title, ...about].join('\n').toLowerCase()
     return words.every(w => text.includes(w))
   })
-  $('found').hidden = !searching || !words.length
   $('found').replaceChildren(...found.map(({path, group, name, title, about}) => {
     // Everything that it can be found by is there, so that it is clear why it was
     const details = [title, about.join(', ')].filter(Boolean)

@@ -665,6 +665,30 @@ button:disabled {
   box-shadow: 0 6px 20px rgb(0 0 0 / 40%);
 }
 
+/* These are still there when they aren't shown, as only then can they fade */
+#found[hidden],
+#picker[hidden] {
+  display: grid !important;
+  visibility: hidden;
+  opacity: 0;
+}
+
+/* Otherwise, there would be room to scroll to it */
+#found[hidden] {
+  max-height: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  #found,
+  #picker {
+    transition: opacity 0.2s ease-out, visibility 0.2s ease-out;
+  }
+
+  #found[hidden] {
+    transition: opacity 0.2s ease-out, visibility 0.2s ease-out, max-height 0s 0.2s;
+  }
+}
+
 #picker header {
   display: grid;
   grid-template-columns: 56px minmax(0, 1fr);

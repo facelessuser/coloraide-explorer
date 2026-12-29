@@ -496,6 +496,24 @@ const TESTS = {
     point('pointerdown', 0, 0)
     point('pointerup', 0, 0)
     check(element.hidden, 'It should be closed after using something else')
+
+    // It fades both ways, and can't be used on its way out
+    const look = () => getComputedStyle(element)
+    const gone = () => look().visibility === 'hidden' && look().opacity === '0'
+    await until(gone, 'it is gone')
+    const fades = !matchMedia('(prefers-reduced-motion: reduce)').matches
+    edge.click()
+    if (fades) {
+      check(Number(look().opacity) < 1, 'It should fade in')
+    }
+    await until(() => look().opacity === '1' && look().visibility === 'visible', 'it is there')
+    element.querySelector('select').focus()
+    window.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true, cancelable: true}))
+    check(element.inert && !element.contains(document.activeElement), 'It should not be used anymore')
+    if (fades) {
+      same(look().visibility, 'visible', 'visibility while it fades out')
+    }
+    await until(gone, 'it is gone again')
   },
 
   async 'pick where controls are made again'() {
@@ -1382,6 +1400,26 @@ const TESTS = {
     check(!$('found').hidden, 'They should be back')
     key(box, 'Escape')
     same([box.value, $('found').hidden, results().length > 0], ['', true, true], 'search that is over')
+
+    // They fade both ways, staying as they are on the way out, and then don't take up any room
+    const look = () => getComputedStyle($('found'))
+    const gone = () => look().visibility === 'hidden' && look().opacity === '0' && look().maxHeight === '0px'
+    const fades = !matchMedia('(prefers-reduced-motion: reduce)').matches
+    await until(gone, 'they are gone')
+    type('gamut deep')
+    if (fades) {
+      check(Number(look().opacity) < 1, 'They should fade in')
+    }
+    await until(() => look().opacity === '1' && look().visibility === 'visible', 'they are there')
+    const {height} = $('found').getBoundingClientRect()
+    key(box, 'Escape')
+    check($('found').inert, 'They should not be used anymore')
+    same(names(), ['gamut/deep'], 'results that fade away')
+    if (fades) {
+      same(look().visibility, 'visible', 'visibility while they fade out')
+      near($('found').getBoundingClientRect().height, height, 'height while they fade out')
+    }
+    await until(gone, 'they are gone again')
   },
 
   async 'save an image'() {
