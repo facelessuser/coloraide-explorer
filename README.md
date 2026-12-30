@@ -11,8 +11,9 @@
 
 # ColorAide Explorer
 
-An environment to explore color spaces with [ColorAide](https://github.com/facelessuser/coloraide), and to regenerate what
-is found from the command line. It needs nothing but Python and a browser.
+An environment to explore color spaces with [ColorAide](https://github.com/facelessuser/coloraide), and to regenerate
+what is found from the command line. It needs nothing but Python and a browser. This is a tool designed to help with
+development of ColorAide, but others may find it useful for exploring colors.
 
 ![The window, with an interpolation from blue to yellow in 3D and its controls](https://raw.githubusercontent.com/facelessuser/coloraide-explorer/main/images/screenshot.png)
 
