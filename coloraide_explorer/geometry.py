@@ -16,6 +16,8 @@ from . import chromaticity, filters
 
 # Hue and saturation are lost at the very ends of a solid, so stay a hair away from them
 EPS = 1e-7
+# Spaces with a cube root make a lot out of very little light, so to get to their black, it has to be far closer to it
+DARK = 1e-12
 WHITE = Color.CS_MAP['xyz-d65'].WHITE
 # Luminance of the white that everything is relative to, in cd/m²
 SDR = 203
@@ -244,7 +246,7 @@ def seed(gamut, h, r, l, count):
     """Get the color at a position in a gamut's lattice. All positions are from 0 to 1, `count` being the hues."""
 
     hue = h * 360
-    l = alg.clamp(l, EPS, 1 - EPS)
+    l = alg.clamp(l, DARK, 1 - EPS)
 
     if gamut == 'visible-spectrum':
         x, y = spectrum_outline(count)[round(h * count) % count]

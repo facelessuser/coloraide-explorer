@@ -12,6 +12,7 @@ icon: lucide/scroll-text
 -   **NEW**: The color that the color picker suggests can be used as it is.
 -   **NEW**: Layers cover the values of a color wheel's rings, unless `plane.axis-on-top` is enabled.
 -   **FIX**: Fix spikes on the outside of wheels with `plane.even`, where the edge of the gamut goes almost straight outward.
+-   **FIX**: Slices that are almost black are no longer missing a part in spaces such as Oklch.
 
 ## 0.1.0a10
 

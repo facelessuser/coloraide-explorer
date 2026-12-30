@@ -444,6 +444,16 @@ class TestSample(util.Case):
             for part in geometry.sample({**given, 'filter': None, **options}, start, stop)
         ]
 
+    def test_black(self):
+        """Test that solids go down to black, or the darkest slice, which is at 0.002, would be cut open."""
+
+        for gamut in ('srgb', 'srgb-linear', 'rec2020', 'prophoto-rgb', 'macadam-limits', 'visible-spectrum'):
+            with self.subTest(gamut=gamut):
+                lights = DETAIL['draft'][2]
+                positions = self.sample(0, 72, space='oklch', gamut=gamut)[0]
+                lowest = [positions[i + 2] for i in range(0, len(positions), 3 * (lights + 1))]
+                self.assertLess(max(v for v in lowest if v == v), 0.001)
+
     def test_size(self):
         """Test that there is a point for every place in the lattice, also when it is done in parts."""
 
