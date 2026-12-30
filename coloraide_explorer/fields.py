@@ -51,6 +51,8 @@ PLANE = {
     'polar': ('bool', True),
     'opposite': ('bool', False),
     'even': ('bool', False),
+    # Whether layers don't cover what the rings of a color wheel stand for
+    'axis-on-top': ('bool', False),
     # The channel that is held as well, and its value, if there are four that don't depend on each other
     'fixed': ('options', {}),
     'x': ('range', None),

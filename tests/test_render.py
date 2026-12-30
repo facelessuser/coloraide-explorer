@@ -80,6 +80,12 @@ SCENES = {
             ('-part', [0, 0.1], [0, 0.1])
         )
     },
+    **{
+        f'axis-{name}': {
+            'view': '2d', 'space': 'oklch', 'cut': {'channel': 'l', 'at': 0.7}, 'layers': [GAMUT], 'size': [800, 800],
+            'plane': {'axis-on-top': on_top}
+        } for name, on_top in (('under', False), ('over', True))
+    },
     'cut': {'layers': [GAMUT], 'cut': {'channel': 'h', 'at': 30}},
     'cut-wire': {'space': 'oklab', 'layers': [{**GAMUT, 'style': 'wire'}], 'cut': {'channel': 'l', 'at': 0.6}},
     'cut-face': {
@@ -326,6 +332,19 @@ class TestRender(unittest.TestCase):
         self.assertGreater(colors[0], 0.35)
         self.assertGreater(colors[0], colors[1])
         self.assertGreater(colors[1], colors[2])
+
+    def test_wheel_axis(self):
+        """Test that layers cover what the rings of a color wheel stand for, unless that is on top."""
+
+        def dark(name):
+            # All colors of the slice are bright, but what is around text isn't
+            image = self.images[name]
+            w, h = image.size
+            spots = ((x, y) for x in range(w // 2, w * 7 // 10) for y in range(h // 2, h * 9 // 16))
+            return sum(max(image.getpixel(spot)[:3]) < 80 for spot in spots)
+
+        self.assertEqual(dark('axis-under'), 0)
+        self.assertGreater(dark('axis-over'), 10)
 
     def test_legend(self):
         """Test that legends are on the same color as plots are, unless the background was chosen."""
