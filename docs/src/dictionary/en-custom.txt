@@ -25,6 +25,7 @@ Oklch
 Plotly
 PowerShell
 PyPI
+Pyodide
 RGB
 Reflectance
 SDR

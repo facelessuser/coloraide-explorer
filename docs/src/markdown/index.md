@@ -24,6 +24,13 @@ images from the command line.
 
 All of the math is done by ColorAide, so what is shown is what ColorAide does.
 
+## Try It Online
+
+[Open ColorAide Explorer in your browser](explorer/index.html){target="_blank" rel="noopener"}, without installing
+anything. It is the same window, but Python runs in the browser as well, by means of [Pyodide][pyodide]. That takes a
+moment to start, as it has to be downloaded the first time, and it is slower than the installed one. There are no files
+either, so to keep a scene, copy its JSON, and to bring it back, paste it, or [load it from a link](window.md#links).
+
 ## Installation
 
 ```console

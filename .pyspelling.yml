@@ -3,7 +3,7 @@ jobs: 8
 matrix:
 - name: site
   sources:
-  - site/**/*.html
+  - site/**/*.html|!site/explorer/**
   aspell:
     lang: en
   dictionary:

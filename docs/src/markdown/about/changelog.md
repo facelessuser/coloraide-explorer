@@ -5,6 +5,7 @@ icon: lucide/scroll-text
 
 ## 0.1.0a12
 
+-   **NEW**: The documentation has a version that runs in the browser, without installing anything.
 -   **NEW**: Add `border` to `slice`, which can turn its border off.
 -   **NEW**: Scenes can be loaded from a link, such as one to a gist.
 -   **NEW**: The window also shows the version of ColorAide.

@@ -5,3 +5,4 @@
 [hatch]: https://hatch.pypa.io
 [interpolation]: https://facelessuser.github.io/coloraide/interpolation/
 [issues]: https://github.com/facelessuser/coloraide-explorer/issues
+[pyodide]: https://pyodide.org

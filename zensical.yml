@@ -32,6 +32,7 @@ theme:
 nav:
   - ColorAide Explorer:
       - Introduction: index.md
+      - Try It Online: explorer/index.html
       - The Window: window.md
       - Command Line: cli.md
 
