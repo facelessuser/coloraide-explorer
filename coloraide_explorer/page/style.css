@@ -615,9 +615,37 @@ button:disabled {
   border-radius: 5px;
 }
 
-#actions {
-  display: grid;
-  gap: 8px;
+#with-json {
+  display: flex;
+  gap: 2px;
+}
+
+#shells {
+  inset: auto;
+  width: 170px;
+  margin: 0;
+  padding: 6px;
+  color: var(--text);
+  background: var(--raised);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  box-shadow: 0 6px 20px rgb(0 0 0 / 40%);
+}
+
+#shells p {
+  margin: 2px 8px 6px;
+  color: var(--muted);
+}
+
+#shells button {
+  text-align: left;
+  background: none;
+  border-color: transparent;
+}
+
+#shells button:hover {
+  background: var(--field);
+  border-color: var(--line);
 }
 
 #panel footer {

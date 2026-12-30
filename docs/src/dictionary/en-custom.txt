@@ -23,6 +23,7 @@ Okabe
 Oklab
 Oklch
 Plotly
+PowerShell
 PyPI
 RGB
 Reflectance
@@ -31,6 +32,7 @@ UCS
 WebGL
 XYZ
 Zensical
+Zsh
 accessor
 cd
 chroma

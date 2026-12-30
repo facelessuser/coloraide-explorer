@@ -2700,6 +2700,55 @@ function act(id, action) {
   })
 }
 
+// Commands that draw a scene, for whatever they are pasted into. It is not known what that is, as it doesn't have to be
+// on this computer.
+
+const escaped = c => `\\u${(0x10000 + c.charCodeAt(0)).toString(16).slice(1)}`
+// Not everything passes on more than ASCII as it is
+const plain = (scene, indent) => JSON.stringify(scene, null, indent).replace(/[^\n -~]/g, escaped)
+const SHELLS = {
+  'Bash, Zsh': (command, scene) => `${command} <<'SCENE'\n${plain(scene, 2)}\nSCENE\n`,
+  PowerShell: (command, scene) => `@'\n${plain(scene, 2)}\n'@ | ${command}\n`,
+  'Command Prompt': (command, scene) => {
+    // It only takes a single line, where quotes can't be escaped, and some characters mean something even in quotes
+    const text = plain(scene).replace(/\\["\\]|[%!^&|<>]/g, c => escaped(c.at(-1)))
+    const line = `echo ${text} | ${command}\n`
+    if (line.length > 8000) {
+      throw new Error('This scene is too long for Command Prompt, but PowerShell can take it')
+    }
+    return line
+  }
+}
+
+function offerCommands() {
+  const menu = $('shells')
+  for (const [name, write] of Object.entries(SHELLS)) {
+    const button = element('button', {type: 'button', textContent: name})
+    button.onclick = async () => {
+      menu.hidePopover()
+      try {
+        // What is in the box counts, even if it is not applied
+        const scene = JSON.parse($('json').value)
+        await navigator.clipboard.writeText(write(`coloraide-explorer render - -o ${fileName()}.png`, scene))
+        notice(`Copied a command for ${name}`)
+      } catch (e) {
+        status(e.message)
+      }
+    }
+    menu.append(button)
+  }
+  menu.addEventListener('beforetoggle', () => {
+    // Usually above, as there is little below
+    const {left, top, bottom} = $('copy').getBoundingClientRect()
+    const above = top > 200
+    menu.style.left = `${left}px`
+    menu.style.top = above ? 'auto' : `${bottom + 4}px`
+    menu.style.bottom = above ? `${innerHeight - top + 4}px` : 'auto'
+  })
+  // It would stay where it is
+  $('panel').addEventListener('scroll', () => menu.hidePopover())
+}
+
 // What is about the screen, and not about the scene, is kept by the browser
 
 function kept(name) {
@@ -2915,13 +2964,7 @@ function setup() {
   act('save-image', saveImage)
   act('save-scene', () => current ? save() : saveAs())
   act('save-as', () => saveAs())
-  act('copy', async () => {
-    const text = JSON.stringify(state, null, 2)
-    await navigator.clipboard.writeText(
-      `coloraide-explorer render - -o ${fileName()}.png <<'SCENE'\n${text}\nSCENE\n`
-    )
-    return 'Copied a command that draws this scene'
-  })
+  offerCommands()
   interact()
 }
 

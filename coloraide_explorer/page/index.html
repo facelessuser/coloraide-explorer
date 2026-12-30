@@ -116,11 +116,18 @@
     <details data-name="json">
       <summary>Scene as JSON</summary>
       <textarea id="json" rows="16" spellcheck="false" aria-label="Scene as JSON"></textarea>
-      <button type="button" id="apply">Apply JSON</button>
+      <div id="with-json">
+        <button type="button" id="apply" class="icon" title="Apply JSON" aria-label="Apply JSON">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13.25 6.5a5.5 5.5 0 0 0-10-1.25M2.75 9.5a5.5 5.5 0 0 0 10 1.25M3 2.25v3.25h3.25M13 13.75v-3.25h-3.25"/></svg>
+        </button>
+        <button type="button" id="copy" class="icon" title="Copy command" aria-label="Copy command" popovertarget="shells">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.75 2.75h12.5v10.5h-12.5zM4.5 6l2.25 2-2.25 2M8.5 10.25h3"/></svg>
+        </button>
+        <div id="shells" popover aria-label="Copy command for">
+          <p>Copy command for</p>
+        </div>
+      </div>
     </details>
-    <section id="actions">
-      <button type="button" id="copy">Copy command</button>
-    </section>
     <footer>
       <img src="/logo.svg" alt="" width="32" height="32">
       <div id="version"></div>

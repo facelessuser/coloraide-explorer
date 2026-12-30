@@ -1745,6 +1745,51 @@ const TESTS = {
     same(errors(), [], 'errors')
   },
 
+  async 'copy a command'() {
+    // Everything that could mean something to what it is pasted into
+    const title = 'It\'s "100%" of $HOME `~` \\ \\" %PATH% !x! ^ & | < > é ° 😀\n\'@\nSCENE'
+    await show({})
+    $('json').value = JSON.stringify({...state(), title})
+    const copied = {}
+    let text = ''
+    const {clipboard} = navigator
+    Object.defineProperty(navigator, 'clipboard', {configurable: true, value: {writeText: v => { text = v }}})
+    try {
+      const choose = async button => {
+        $('copy').click()
+        check($('shells').matches(':popover-open'), 'It should offer them')
+        text = ''
+        button.click()
+        await until(() => $('status').textContent, 'it says something')
+        check(!$('shells').matches(':popover-open'), 'It should be gone')
+      }
+      const buttons = [...$('shells').querySelectorAll('button')]
+      for (const button of buttons) {
+        await choose(button)
+        check(text.includes('coloraide-explorer render - -o '), text)
+        copied[button.textContent] = text
+      }
+      same(Object.keys(copied), ['Bash, Zsh', 'PowerShell', 'Command Prompt'], 'shells')
+      // Those are tried by `test_window.py`, but not every computer has all of these shells
+      for (const command of Object.values(copied)) {
+        same(JSON.parse(command.slice(command.indexOf('{'), command.lastIndexOf('}') + 1)).title, title, 'title')
+        check(/^[\n -~]*$/.test(command), 'It should be nothing but ASCII')
+      }
+      check(/^echo [^\n%!^&<>]* \| [^\n|]*\n$/.test(copied['Command Prompt']), copied['Command Prompt'])
+      await post('/copied', {title, copied})
+      $('json').value = JSON.stringify({title: 'x'.repeat(9000)})
+      await choose(buttons[2])
+      same(text, '', 'one that is too long')
+      check($('status').textContent.includes('too long'), $('status').textContent)
+      $('json').value = '{'
+      await choose(buttons[0])
+      same(text, '', 'one that is not JSON')
+    } finally {
+      Object.defineProperty(navigator, 'clipboard', {configurable: true, value: clipboard})
+    }
+    await show({})
+  },
+
   async 'save and open'() {
     const about = () => $('dialog-about').textContent
     const said = text => until(() => $('status').textContent.startsWith(text), `it says ${text}`)

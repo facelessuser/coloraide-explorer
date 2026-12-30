@@ -142,7 +142,7 @@ Every section can be closed, and the browser remembers which ones are.
     ["Upscale"](#large-screens), which is not a part of the scene.
 
 -   **Scene as JSON** is the full scene, including everything that has its default. Edit it, or paste another one, and use
-    "Apply JSON".
+    "Apply JSON", which is the first button below it. The other one is "Copy command", see [Images](#images).
 
 The arrow on the edge of the controls hides them, which leaves more room for the scene, and shows them again. In a narrow
 window, they are below the scene instead, and are always there.
@@ -176,8 +176,18 @@ another one.
 
 ## Images
 
-"Save image", above the list of scenes, creates an image of what is shown, using the `size` and `scale` of the scene. "Copy
-command", at the end of the controls, copies the command that creates it, see [Command Line](cli.md).
+"Save image", above the list of scenes, creates an image of what is shown, using the `size` and `scale` of the scene.
+
+"Copy command", below "Scene as JSON", copies a command that creates the image from that JSON instead, see
+[Command Line](cli.md). It asks what the command is for, as that isn't always the computer that the window is on:
+
+-   **Bash, Zsh** is for macOS and Linux.
+-   **PowerShell** is for Windows, or wherever else it is used.
+-   **Command Prompt** is for the older one of Windows. It can't take commands that are longer than about 8,000 characters,
+    so scenes with many layers need PowerShell.
+
+The scene is a part of the command, so nothing has to be saved first. The `coloraide-explorer` that runs it should not be
+older than the one that it was copied from, as it may not know everything that is in the scene.
 
 ## Large Screens
 

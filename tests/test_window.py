@@ -6,6 +6,9 @@ This needs a browser. Without one it is skipped, except where tests are automate
 import json
 import os
 import re
+import shutil
+import subprocess
+import sys
 import tempfile
 import threading
 import unittest
@@ -45,9 +48,11 @@ class WindowHandler(Handler):
     def answer(self, path, data):
         """Answer a request."""
 
-        if path in ('/progress', '/results'):
+        if path in ('/progress', '/results', '/copied'):
             if path == '/results':
                 self.server.results = data
+            elif path == '/copied':
+                self.server.copied.update(data)
             else:
                 self.server.reached = data
             self.server.heard.set()
@@ -81,12 +86,13 @@ class TestWindow(unittest.TestCase):
         temp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         cls.addClassCleanup(temp.cleanup)
         cls.folder = Path(temp.name) / 'files' / 'scenes'
+        cls.copied = {}
         with ThreadPoolExecutor(1 if os.environ.get('CI') else len(cls.PARTS)) as pool:
-            done = list(pool.map(lambda part: cls.work(Path(temp.name) / part, part), cls.PARTS))
+            done = list(pool.map(lambda part: cls.work(Path(temp.name) / part, part, cls.copied), cls.PARTS))
         cls.results = {name: problem for results in done for name, problem in results.items()}
 
     @staticmethod
-    def work(temp, part):
+    def work(temp, part, copied):
         """Have a browser do a part of it, and get what was wrong with each test."""
 
         folder = temp / 'scenes'
@@ -95,6 +101,7 @@ class TestWindow(unittest.TestCase):
 
         server = Server(folder=folder)
         server.RequestHandlerClass = WindowHandler
+        server.copied = copied
         server.results, server.reached, server.heard = None, 'the start', threading.Event()
         threading.Thread(target=server.serve_forever, daemon=True).start()
         # Large enough to not have the controls below the scene
@@ -120,6 +127,58 @@ class TestWindow(unittest.TestCase):
         for name, problem in self.results.items():
             with self.subTest(name):
                 self.assertEqual(problem, '')
+
+    def test_commands(self):
+        """Test that what was copied hands over the scene as it is, in every shell that there is."""
+
+        shells = [
+            ('Bash, Zsh', name, [name, '-c']) for name in ('bash', 'zsh') if os.name != 'nt' and shutil.which(name)
+        ]
+        shells.extend(
+            ('PowerShell', name, [name, '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File'])
+            for name in ('pwsh', 'powershell') if shutil.which(name)
+        )
+        if os.name == 'nt':
+            shells.append(('Command Prompt', 'cmd', []))
+        self.assertTrue(shells)
+
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp)
+            # It only has to tell what it was given
+            told = folder / 'told.json'
+            script = folder / 'tell.py'
+            script.write_text(
+                'import json, sys\n'
+                f'with open({str(told)!r}, "w") as f:\n'
+                '    json.dump([sys.argv[1:], json.loads(sys.stdin.read())], f)\n',
+                'utf-8'
+            )
+            if os.name == 'nt':
+                (folder / 'coloraide-explorer.bat').write_text(f'@"{sys.executable}" "{script}" %*\n', 'utf-8')
+            else:
+                program = folder / 'coloraide-explorer'
+                program.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{script}" "$@"\n', 'utf-8')
+                program.chmod(0o755)
+            env = {**os.environ, 'PATH': f'{folder}{os.pathsep}{os.environ["PATH"]}'}
+
+            for label, name, start in shells:
+                with self.subTest(name):
+                    told.unlink(missing_ok=True)
+                    command = self.copied['copied'][label]
+                    if label == 'PowerShell':
+                        path = folder / 'command.ps1'
+                        path.write_text(command, 'utf-8')
+                        command = str(path)
+                    done = subprocess.run(
+                        [*start, command] if start else command.strip(),
+                        shell=not start, env=env, cwd=folder, capture_output=True, timeout=60
+                    )
+                    self.assertTrue(told.exists(), done)
+                    args, scene = json.loads(told.read_text('utf-8'))
+                    self.assertEqual(['render', '-', '-o'], args[:3])
+                    self.assertTrue(args[3].endswith('.png'), args)
+                    self.assertEqual(self.copied['title'], scene['title'])
+                    self.assertIn('layers', scene)
 
     def test_files(self):
         """Test what was saved."""
