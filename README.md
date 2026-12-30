@@ -15,6 +15,12 @@ An environment to explore color spaces with [ColorAide](https://github.com/facel
 what is found from the command line. It needs nothing but Python and a browser. This is a tool designed to help with
 development of ColorAide, but others may find it useful for exploring colors.
 
+> [!note]
+> You can try an online version [here](https://facelessuser.github.io/coloraide-explorer/explorer/index.html) that uses
+> [Pyodide](https://pyodide.org/en/stable/). It provides most functionality except for local file handling. ColorAide
+> Explorer will have much better performance if run locally as it won't need to run Python in a browser, but it provides
+> quick access, and an easy way to try it out.
+
 ![The window, with an interpolation from blue to yellow in 3D and its controls](https://raw.githubusercontent.com/facelessuser/coloraide-explorer/main/images/screenshot.png)
 
 ```
