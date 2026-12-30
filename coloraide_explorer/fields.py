@@ -69,6 +69,8 @@ DIAGRAM = {
     'border': ('bool', True),
     'wavelengths': ('bool', True)
 }
+# What every layer has, the title being what it is called in the window, and in legends
+COMMON: dict[str, Any] = {'visible': ('bool', True), 'title': ('text', '')}
 # What everything is looked at through
 FILTER: dict[str, Any] = {'name': ('choice', '', 'filters'), 'amount': ('number?', None), 'options': ('options', {})}
 # How there is to tone map, which older versions of ColorAide can't do

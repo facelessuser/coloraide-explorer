@@ -137,6 +137,8 @@ def name_rows(scene):
         extra = [
             ', '.join(f'{k}: {v}' for k, v in layer[n].items()) if n == 'options' else layer[n] for n in differ
         ]
+        if layer['title'] and len(layers) > 1:
+            extra = [layer['title']]
         for method in layer['methods']:
             # Colors stay with a method when other layers are hidden
             names[i, method] = count, ', '.join([method, *(e for e in extra if e)])
@@ -288,10 +290,15 @@ def name_tones(scene, kind):
         # Colors stay with what they are for when other layers are hidden
         names[key] = len(names), ', '.join(filter(None, parts))
 
+    # In a chart, a title says what is different. Everywhere else, it is points that are named, and not layers.
+    titled = kind != 'tone-map' and len(layers) > 1
     for i, layer in layers:
         extra = [words(layer, n) for n in differ]
+        only = [words(layer, n) for n in differ if n in ('color', 'white')]
+        if titled and layer['title']:
+            extra = only = [layer['title']]
         if layer.get('fitted'):
-            add((i, None, None), 'only fit', *(words(layer, n) for n in differ if n in ('color', 'white')))
+            add((i, None, None), 'only fit', *only)
         for method in layer['methods']:
             for apply in layer.get('apply', [None]):
                 own = [method] if several['methods'] or not several['apply'] else []
@@ -566,10 +573,13 @@ def plot_easing(layer, scene):
 
 
 def name_easings(scene):
-    """Name easings, which is all there is to tell them apart."""
+    """Name easings by their title, or what they are, which is all there is to tell them apart."""
 
     layers = [(i, layer) for i, layer in enumerate(scene['layers']) if layer['type'] == 'easing']
-    return {i: (n if len(layers) > 1 else None, layer['easing'].strip()) for n, (i, layer) in enumerate(layers)}
+    return {
+        i: (n if len(layers) > 1 else None, layer['title'] or layer['easing'].strip())
+        for n, (i, layer) in enumerate(layers)
+    }
 
 
 def name_contrasts(scene):
@@ -579,7 +589,10 @@ def name_contrasts(scene):
     differ = [n for n in ('color', 'background') if any(la[n] != layers[0][1][n] for _, la in layers)]
     # Colors stay with a layer when others are hidden
     return {
-        i: (n, ' on '.join(layer[name] for name in differ) or 'background') for n, (i, layer) in enumerate(layers)
+        i: (
+            n,
+            (len(layers) > 1 and layer['title']) or ' on '.join(layer[name] for name in differ) or 'background'
+        ) for n, (i, layer) in enumerate(layers)
     }
 
 
@@ -616,7 +629,11 @@ def tell_apart(scene):
     ] or ['method']
     # Colors stay with a layer when others are hidden
     return {
-        i: (n, ', '.join(filter(None, (words(layer, name) for name in differ))) or f'interpolation {n + 1}')
+        i: (
+            n,
+            layer['title'] or ', '.join(filter(None, (words(layer, name) for name in differ))) or
+            f'interpolation {n + 1}'
+        )
         for n, (i, layer) in enumerate(layers)
     }
 

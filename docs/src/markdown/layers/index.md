@@ -45,12 +45,17 @@ These work the same on every layer that has them.
 Field       | Default | Description
 ----------- | ------- | -----------
 `visible`   | `true`  | Whether the layer is shown.
+`title`     | `""`    | What the layer is called in the window, and in legends.
 `thickness` | `1`     | How many times thicker than usual lines are, on top of the `thickness` of the scene.
 `casing`    | `false` | A thin border around lines that keeps them apart from what is behind them.
 `stroke`    | `""`    | A color for all the lines.
 `edge`      | `""`    | A color for the edge of all the points.
 
--   `visible` is on every layer.
+-   `visible` and `title` are on every layer.
+
+-   `title` is in the legend of gamuts in CIE diagrams, and of `easing`. With several layers of the same type, it is also in
+    those of `delta-e`, `interpolate`, and `contrast`, and for `gamut-sweep`, `tone-curve`, and `tone-sweep`, it comes after
+    the method. Without it, layers are named by what they are, or by what is different about them.
 
 -   `thickness` is on every layer that has lines. Marks and grids don't change.
 

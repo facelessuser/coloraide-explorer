@@ -70,7 +70,7 @@ class TestNormalize(util.Case):
         """Test that layers are filled in."""
 
         layer = scene.normalize({'layers': [{'type': 'gamut'}]})['layers'][0]
-        self.assertEqual(set(layer), {'type', 'visible', *LAYERS['gamut'].fields})
+        self.assertEqual(set(layer), {'type', 'visible', 'title', *LAYERS['gamut'].fields})
         self.assertTrue(layer['visible'])
 
     def test_stable(self):
@@ -624,6 +624,47 @@ class TestPlot(util.Case):
                 with self.subTest(space=space, view=view):
                     p = self.plot({'type': 'colors', 'colors': ['orange']}, space=space, view=view)['plots'][0]
                     self.assertEqual(len(p['marks']), 1)
+
+    def test_titles(self):
+        """Test that legends use the title of a layer, and what it is, or what is different, without one."""
+
+        p = self.plot(
+            {'type': 'gamut', 'gamut': 'rec2020', 'title': 'TV', 'peak': 1000},
+            {'type': 'gamut', 'title': 'Old', 'lightness': [50, 70]},
+            {'type': 'gamut'},
+            view='cie'
+        )['plots']
+        self.assertEqual([r['label'] for q in p for r in q['regions']], ['TV', 'Old L*=50', 'Old L*=70', 'srgb'])
+        p = self.plot(
+            {'type': 'delta-e', 'title': 'Strict'}, {'type': 'delta-e', 'method': '76'}, view='2d', cut={'channel': 'l'}
+        )['plots']
+        self.assertEqual([k['label'] for q in p for k in q['keys']], ['Strict', 'ΔE 76'])
+
+        easings = [{'type': 'easing', 'easing': 'linear', 'title': 'Steady'}, {'type': 'easing', 'easing': 'ease'}]
+        chart = self.plot(*easings, view='easing')['chart']
+        self.assertEqual([k['label'] for k in chart['keys']], ['Steady', 'ease'])
+        self.assertEqual(self.plot(easings[0], view='easing')['chart']['name'], 'Steady')
+
+        # These have nothing to tell apart if there is only one
+        for view, expected, layers in (
+            ('channels', ['Mine', 'oklab'], [
+                {'type': 'interpolate', 'colors': ['red', 'blue'], 'space': 'srgb'},
+                {'type': 'interpolate', 'colors': ['red', 'blue'], 'space': 'oklab'}
+            ]),
+            ('contrast', ['text', 'Mine', 'black'], [
+                {'type': 'contrast', 'background': 'white'}, {'type': 'contrast', 'background': 'black'}
+            ]),
+            ('mapping', ['original', 'clip, Mine', 'clip, display-p3'], [
+                {'type': 'gamut-sweep', 'methods': ['clip'], 'gamut': 'srgb'},
+                {'type': 'gamut-sweep', 'methods': ['clip'], 'gamut': 'display-p3'}
+            ])
+        ):
+            with self.subTest(view=view):
+                layers[0]['title'] = 'Mine'
+                strips = self.plot(*layers, view=view)['chart']['strips']
+                self.assertEqual([s['label'] for s in strips], expected)
+                strips = self.plot(layers[0], view=view)['chart']['strips']
+                self.assertFalse(any('Mine' in s['label'] for s in strips))
 
     def test_hidden(self):
         """Test that a hidden layer has nothing."""
@@ -1588,6 +1629,26 @@ class TestCharts(util.Case):
         )
 
     @unittest.skipUnless(TONES, 'ColorAide cannot tone map')
+    def test_tone_titles(self):
+        """Test that a title says what is different in charts, but isn't on points."""
+
+        own = [{'source': 4000, 'title': 'Mine'}, {}]
+        for view, kind, given in (
+            ('tone-curve', 'tone-curve', {}), ('tone-mapping', 'tone-sweep', {'apply': ['max'], 'fitted': True})
+        ):
+            with self.subTest(view=view):
+                layers = [{'type': kind, 'methods': ['bt2390'], **given, **o} for o in own]
+                chart = self.plot(*layers, view=view)['chart']
+                labels = {e['label'] for e in chart['keys'] or chart['strips']}
+                self.assertIn('bt2390, Mine', labels)
+                self.assertIn('bt2390, source 1000', labels)
+                self.assertEqual('only fit, Mine' in labels, kind == 'tone-sweep')
+                chart = self.plot(layers[0], view=view)['chart']
+                self.assertFalse(any('Mine' in e['label'] for e in [*chart['keys'], *chart['strips']]))
+        points = self.plot(*({'type': 'tone-map', **o} for o in own))['plots']
+        self.assertFalse(any('Mine' in m['label'] for p in points for m in p['marks']))
+
+    @unittest.skipUnless(TONES, 'ColorAide cannot tone map')
     def test_tone_wrong(self):
         """Test what can't be tone mapped."""
 
@@ -1756,6 +1817,7 @@ class TestLayer(util.Case):
             )
             self.fails("does not have 'x'", {'layers': [{'type': 'made-up', 'x': 1}]})
             self.assertTrue(scene.takes_text(['layers', '0'], layer, 'mark'))
+            self.assertTrue(scene.takes_text(['layers', '0'], layer, 'title'))
 
     def test_traits(self):
         """Test what layers get for what they have."""

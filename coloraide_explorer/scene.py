@@ -9,8 +9,8 @@ from typing import Any
 from .charts import graph
 from .color import Color
 from .fields import (
-    CAMERA, CHARTS, CHOICES, CUT, DETAIL, DIAGRAM, FILTER, PLANE, SCENE, SPACES, SPACELESS, TITLES, SceneError, check,
-    is_number, parse
+    CAMERA, CHARTS, CHOICES, COMMON, CUT, DETAIL, DIAGRAM, FILTER, PLANE, SCENE, SPACES, SPACELESS, TITLES, SceneError,
+    check, is_number, parse
 )
 from .geometry import PALETTE, STEPS, laid, locate, place, shade, tell
 from .layers import LAYERS
@@ -144,7 +144,7 @@ def normalize(scene):
         kind = layer.get('type') if isinstance(layer, dict) else None
         if kind not in LAYERS:
             raise SceneError(f"Layer {i}: 'type' cannot be {kind!r}, only: {', '.join(LAYERS)}")
-        fields = {'visible': ('bool', True), **LAYERS[kind].fields}
+        fields = {**COMMON, **LAYERS[kind].fields}
         given = {k: v for k, v in layer.items() if k != 'type'}
         checked = check(f'Layer {i} ({kind})', given, fields)
         if kind == 'slice':
@@ -197,7 +197,7 @@ def takes_text(parents, target, name):
     if not parents:
         fields = SCENE
     elif parents[0] == 'layers':
-        fields = LAYERS[target['type']].fields if target.get('type') in LAYERS else {}
+        fields = {**COMMON, **LAYERS[target['type']].fields} if target.get('type') in LAYERS else {}
     else:
         parts: dict[str, Any] = {'camera': CAMERA, 'cut': CUT, 'plane': PLANE, 'diagram': DIAGRAM, 'filter': FILTER}
         fields = parts.get(parents[0], {})

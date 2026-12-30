@@ -120,8 +120,11 @@ Every section can be closed, and the browser remembers which ones are.
 
 -   **Layers** is what is drawn. Each can be hidden, duplicated, or removed, with the buttons next to its name. A
     duplicate is right below the original. Some of them report what they found, such as the difference between a color
-    and what it was mapped to. Use the name of a layer to close it, after which there is a summary next to it. Layers
-    are open again when another scene is opened.
+    and what it was mapped to. Use the name of a layer to close it. Layers are open again when
+    another scene is opened.
+
+    A layer goes by its type, and what it is about. To call it something else, select it twice, or use the pencil. ++enter++ keeps the new title, and ++escape++ the old one. Without a title, it goes by its type again.
+    Layers that would look the same are numbered.
 
     Drag the dots in front of a layer to change the order, or select them and use the up and down arrow keys.
     ++escape++ puts a layer that is dragged back. Layers that are not shown in the current view are only counted below

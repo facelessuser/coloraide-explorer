@@ -51,7 +51,7 @@ class TestDocs(unittest.TestCase):
         self.assertEqual({k: v for k, v in found.items() if k not in MISSING}, {})
         self.assertEqual(
             tables('layers/index.md')['common-fields'],
-            {'visible': True, 'thickness': 1, 'casing': False, 'stroke': '', 'edge': ''}
+            {'visible': True, 'title': '', 'thickness': 1, 'casing': False, 'stroke': '', 'edge': ''}
         )
 
     def test_overview(self):

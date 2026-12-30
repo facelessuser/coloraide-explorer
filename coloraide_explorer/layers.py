@@ -80,7 +80,7 @@ def plot_gamut(layer, scene):
         'regions': [
             {
                 **chromaticity.region(layer['gamut'], lightness, *looks),
-                'label': layer['gamut'] + ('' if peak is None else f' {peak:g} cd/m²') + label,
+                'label': (layer['title'] or layer['gamut'] + ('' if peak is None else f' {peak:g} cd/m²')) + label,
                 'color': tint,
                 'style': layer['style'],
                 'opacity': layer['opacity']
@@ -449,7 +449,7 @@ def plot_delta_e(layer, scene):
                 labels.append({'text': f'{distance:g}', 'point': top})
     # It is only used once all layers are known, but has to be a color
     shade(layer, 'color', scene)
-    keys = [{'label': f'ΔE {method}', 'color': None}] if layer['labels'] else []
+    keys = [{'label': layer['title'] or f'ΔE {method}', 'color': None}] if layer['labels'] else []
     return {'marks': marks, 'lines': lines, 'labels': labels, 'report': report, 'keys': keys}
 
 
