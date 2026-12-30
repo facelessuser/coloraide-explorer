@@ -155,6 +155,8 @@ Click where a color is typed, or on what is shown next to it, to pick one instea
 ++escape++ closes the color picker again. In a list, it is about the color that was clicked, and typing `;` at the end adds
 another one.
 
+-   If there is no color yet, one is suggested. "Use this color" takes it as it is, and moving a slider
+    changes it first.
 -   Colors can be picked in every color space, each with its own channels. Selecting another space shows the same color in
     it, and only changes what is typed once one of its channels is changed.
 -   Behind every slider is what its channel leads to. Just like the preview, this is what `fit` makes of colors that

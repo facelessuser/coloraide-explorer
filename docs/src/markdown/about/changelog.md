@@ -9,6 +9,7 @@ icon: lucide/scroll-text
 -   **NEW**: The layers of a new scene go with the view until they are changed.
 -   **NEW**: Layers that are not shown in the current view are out of the way, and can be removed all at once.
 -   **NEW**: When a scene gets a name, layers that are not shown in the current view can be left out.
+-   **NEW**: The color that the color picker suggests can be used as it is.
 
 ## 0.1.0a10
 
