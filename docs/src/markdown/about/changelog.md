@@ -3,6 +3,10 @@ icon: lucide/scroll-text
 ---
 # Changelog
 
+## 0.1.0a11
+
+-   **NEW**: Add a logo.
+
 ## 0.1.0a10
 
 -   **NEW**: Add the layer and view `contrast`, which compare what contrast methods make of text on a background.

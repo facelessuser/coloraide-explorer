@@ -31,6 +31,7 @@ PAGE = {
     '/dialog.js': ('dialog.js', 'text/javascript'),
     '/marquee.js': ('marquee.js', 'text/javascript'),
     '/common.js': ('common.js', 'text/javascript'),
+    '/logo.svg': ('logo.svg', 'image/svg+xml'),
 }
 # Large enough for an image of any size that is likely to be asked for
 LIMIT = 512 * 1024 * 1024
