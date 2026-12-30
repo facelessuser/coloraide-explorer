@@ -8,7 +8,8 @@ icon: lucide/scroll-text
 -   **NEW**: Add a logo.
 -   **NEW**: The layers of a new scene go with the view until they are changed.
 -   **NEW**: Layers that are not shown in the current view are out of the way, and can be removed all at once.
--   **NEW**: When a scene gets a name, layers that are not shown in the current view can be left out.
+-   **NEW**: Saving asks whether to leave out layers that are not shown in the current view, unless it was already decided to
+    keep them.
 -   **NEW**: The color that the color picker suggests can be used as it is.
 -   **NEW**: Layers cover the values of a color wheel's rings, unless `plane.axis-on-top` is enabled.
 -   **NEW**: Layers can have a `title`, which is what they are called in the window, and in legends.

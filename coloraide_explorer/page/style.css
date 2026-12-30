@@ -1045,37 +1045,6 @@ body.widening {
   font-size: 12px;
 }
 
-#dialog-option:not([hidden]) {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  gap: 2px 10px;
-  align-items: center;
-  margin-top: 16px;
-  padding: 10px 12px;
-  color: var(--text);
-  background: var(--bg);
-  border: 1px solid var(--muted);
-  border-left-width: 4px;
-  border-radius: 6px;
-  cursor: pointer;
-}
-
-#dialog #dialog-check {
-  width: 18px;
-  height: 18px;
-  margin: 0;
-}
-
-#dialog-choice {
-  font-weight: 600;
-}
-
-#dialog-note {
-  grid-column: 2;
-  color: var(--muted);
-  font-size: 12px;
-}
-
 #dialog-problem {
   font-weight: 600;
 }

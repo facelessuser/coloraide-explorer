@@ -69,10 +69,10 @@ until it is saved. A dot in front of the name means that there are changes that 
 As long as the layers of a new scene are the ones that it started with, changing the view also changes them to what that view
 is about, such as `easing` for an easing chart. Once any of them is changed, added, or removed, they are left alone.
 
-If there are layers that are not shown in the current view when a scene gets a name, there is an option to leave them out of
-the file. This can be undone in the window, layers that are hidden are always kept, and the browser remembers if the option
-was turned off. If no layer is shown in the current view, the option is always off at first, as it would leave out all of
-them. Saving to the same file again never leaves out anything.
+If there are layers that are not shown in the current view, saving asks whether to keep them or leave them out of the file.
+"Save scene as…" always does, and so does saving a scene for the first time. After that, "Save scene" only asks if the view
+was changed, or if any of them was not there the last time. Otherwise, it was already decided to keep them. Layers that are
+hidden are always kept, and leaving out layers can be undone in the window.
 
 "Reset", the round arrow next to the list, goes back to how the scene was saved, including where it is seen from, and a
 new scene starts over. It asks first if anything else than where it is seen from was changed.
