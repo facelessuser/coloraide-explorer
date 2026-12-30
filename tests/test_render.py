@@ -72,6 +72,12 @@ SCENES = {
     },
     'empty': {},
     **{
+        f'border{suffix}': {
+            'space': 'oklab', 'walls': False, 'camera': {'azimuth': 45, 'elevation': 60},
+            'layers': [{'type': 'slice', 'at': 0.6, 'color': 'blue', 'thickness': 4, 'border': border}]
+        } for suffix, border in (('', True), ('-off', False))
+    },
+    **{
         f'wheel{suffix}': {
             'view': '2d', 'space': 'oklch', 'cut': {'channel': 'l', 'at': 0.7}, 'layers': [GAMUT],
             'plane': {'x': x, 'y': y}
@@ -494,6 +500,15 @@ class TestRender(unittest.TestCase):
         shown = self.share('slice', self.vivid)
         self.assertGreater(shown, 0.1)
         self.assertGreater(self.share('slice', lambda *rgb: self.vivid(*rgb) and right(*rgb)), shown * 0.9)
+
+    def test_slice_border(self):
+        """Test that the border of a slice can be turned off, which leaves all of what it is around."""
+
+        def bright(*rgb):
+            return min(rgb) > 225
+
+        self.assertGreater(self.share('border', bright), self.share('border-off', bright) + 0.005)
+        self.assertGreater(self.share('border-off', self.vivid), self.share('border', self.vivid))
 
     def test_inks(self):
         """Test that a slice of CMYK has all of the ink that it holds, and none of what it doesn't have."""

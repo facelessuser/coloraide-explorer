@@ -478,6 +478,15 @@ class TestSample(util.Case):
         self.assertTrue(any(map(math.isnan, self.sample()[0])))
         self.assertFalse(any(map(math.isnan, self.sample(full=True)[0])))
 
+    def test_extremes(self):
+        """Test that only what is infinite or not a number is missing, no matter how large anything else is."""
+
+        for value, kept in ((1e7, True), (-1e30, True), (1e39, False), (math.inf, False), (math.nan, False)):
+            with self.subTest(value=value), mock.patch.object(geometry, 'point', return_value=[value, 0, 0, 1, 1, 1]):
+                positions, _ = self.sample(full=True)
+                self.assertEqual(all(map(math.isfinite, positions)), kept)
+                self.assertEqual(all(map(math.isnan, positions)), not kept)
+
     def test_gamuts(self):
         """Test that every gamut has something to show."""
 

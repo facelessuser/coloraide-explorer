@@ -3,6 +3,13 @@ icon: lucide/scroll-text
 ---
 # Changelog
 
+## 0.1.0a12
+
+-   **NEW**: Add `border` to `slice`, which can turn its border off.
+-   **NEW**: Gamuts are always shown in full. Colors that are far away from all others are no longer cut off, only those that
+    are infinite or not a number are missing.
+-   **FIX**: Slices and gamuts that are cut open are no longer ragged if some of their colors are far away from all others.
+
 ## 0.1.0a11
 
 -   **NEW**: Add a logo.

@@ -18,6 +18,8 @@ from . import chromaticity, filters
 EPS = 1e-7
 # Spaces with a cube root make a lot out of very little light, so to get to their black, it has to be far closer to it
 DARK = 1e-12
+# Positions are sent as 32 bit floats, anything beyond what those can hold is as good as infinite
+LARGEST = 3.4e38
 WHITE = Color.CS_MAP['xyz-d65'].WHITE
 # Luminance of the white that everything is relative to, in cd/m²
 SDR = 203
@@ -318,7 +320,7 @@ def sample(options, start, stop):
             values = point(color, options)
         except (ValueError, ArithmeticError):
             return nothing
-        return values if all(abs(v) < 1e6 for v in values) else nothing
+        return values if all(abs(v) <= LARGEST for v in values) else nothing
 
     # The axis is the same for every hue
     axis = None if shell else [resolve(0, 0, l) for l in range(lights + 1)]

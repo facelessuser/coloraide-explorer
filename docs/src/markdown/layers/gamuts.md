@@ -61,4 +61,5 @@ Field     | Default  | Description
 `through` | `""`     | Color to cut through, instead of `at`.
 `opacity` | `1`      | How opaque it is, from 0 to 1.
 `color`   | `""`     | A single color to draw it in.
+`border`  | `true`   | Whether it has a border.
 `within`  | `""`     | Another gamut to bring it into. Only what is outside of it moves.

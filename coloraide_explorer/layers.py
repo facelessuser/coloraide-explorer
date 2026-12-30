@@ -779,6 +779,7 @@ LAYERS.update({
             'through': ('color', ''),
             'opacity': ('unit', 1),
             'color': ('shade', ''),
+            'border': ('bool', True),
             'within': ('choice', '', 'limits'),
         },
         solid=True
