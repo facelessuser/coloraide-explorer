@@ -6,13 +6,25 @@ from .fields import DETAIL
 from .layers import LAYERS
 
 
-class Alone:
-    """Sample solids and slices right here. The page already remembers the most recent."""
+class Share:
+    """Sample only a part of solids and slices, right here, for when someone else puts all parts together."""
+
+    def __init__(self, part=0, parts=1):
+        """Initialize with which part it is, and how many there are."""
+
+        self.part = part
+        self.parts = parts
+        # How many bytes there are before the colors
+        self.split = 0
 
     def get(self, options, work=geometry.sample, count=0):
-        """Get the positions, followed by the colors, of a solid, or of what else there is a certain count of."""
+        """Get the positions, followed by the colors, of a part of what there is a certain count of."""
 
-        return b''.join(work(options, 0, count or DETAIL[options['detail']][0]))
+        count = count or DETAIL[options['detail']][0]
+        start, stop = (count * i // self.parts for i in (self.part, self.part + 1))
+        positions, colors = work(options, start, stop)
+        self.split = len(positions)
+        return positions + colors
 
 
 def info():
