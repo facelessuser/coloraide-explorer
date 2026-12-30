@@ -58,7 +58,12 @@ class WindowHandler(Handler):
 
 @unittest.skipUnless(os.environ.get('CI') or util.has_browser(), 'There is no browser to test with')
 class TestWindow(unittest.TestCase):
-    """Test the window. It is done in a few parts at the same time, each with a browser and files of its own."""
+    """
+    Test the window. It is done in a few parts, each with a browser and files of its own.
+
+    They are done at the same time, except where tests are automated. Without a graphics card, several browsers are too
+    much, and are so slow that nothing is done in time.
+    """
 
     PARTS = ('first', 'second', 'files')
 
@@ -76,7 +81,7 @@ class TestWindow(unittest.TestCase):
         temp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         cls.addClassCleanup(temp.cleanup)
         cls.folder = Path(temp.name) / 'files' / 'scenes'
-        with ThreadPoolExecutor() as pool:
+        with ThreadPoolExecutor(1 if os.environ.get('CI') else len(cls.PARTS)) as pool:
             done = list(pool.map(lambda part: cls.work(Path(temp.name) / part, part), cls.PARTS))
         cls.results = {name: problem for results in done for name, problem in results.items()}
 
