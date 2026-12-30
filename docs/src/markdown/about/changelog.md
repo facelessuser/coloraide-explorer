@@ -15,6 +15,7 @@ icon: lucide/scroll-text
 -   **NEW**: Layers can have a `title`, which is what they are called in the window, and in legends.
 -   **NEW**: Layers always say what they are about in the window, and are numbered if they would look the same.
 -   **NEW**: The controls can be made wider by dragging their edge.
+-   **NEW**: Saving scenes and images is at the top of the controls, next to undo and redo.
 -   **FIX**: Fix spikes on the outside of wheels with `plane.even`, where the edge of the gamut goes almost straight outward.
 -   **FIX**: The list of easings always has all of them, no matter which one is already there.
 -   **FIX**: Slices that are almost black are no longer missing a part in spaces such as Oklch.

@@ -1762,6 +1762,10 @@ const TESTS = {
     await until(() => !$('status').textContent, 'it stops saying so')
     check(!$('status').matches('.fading'), 'What comes next should be there right away')
     check(names().includes('first'), 'It should be listed')
+    // Icons have to say what they do, and to which file
+    const told = [...$('steps').querySelectorAll('button')].map(b => b.title.replace(/ \(.*\)$/, ''))
+    same(told, ['Save to first.json', 'Save scene as…', 'Save image', 'Undo', 'Redo'], 'what the buttons do')
+    check([...$('steps').querySelectorAll('button')].every(b => b.ariaLabel), 'They should have a name')
 
     set(control('Space'), 'srgb')
     await settle()

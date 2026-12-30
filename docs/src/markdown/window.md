@@ -62,9 +62,11 @@ its ranges, as [`stretch`](scenes/2d.md#plane).
 
 ## Files
 
-Scenes work like files in an editor. Whatever is opened, from the command line or from the list, is what "Save scene"
-writes to. "Save scene as…" creates another file, and from then on, that is the one being worked on. A new scene has no file
-until it is saved. A dot in front of the name means that there are changes that are not saved.
+Scenes work like files in an editor. The buttons above the list are "Save scene", "Save scene as…", and
+["Save image"](#images), followed by those for [undo](#undo). Whatever is opened, from the command line or from the list, is
+what "Save scene" writes to, and hovering over it tells which file that is. "Save scene as…" creates another file, and from
+then on, that is the one being worked on. A new scene has no file until it is saved. A dot in front of the name means that
+there are changes that are not saved.
 
 As long as the layers of a new scene are the ones that it started with, changing the view also changes them to what that view
 is about, such as `easing` for an easing chart. Once any of them is changed, added, or removed, they are left alone.
@@ -94,7 +96,7 @@ is back after returning to the search.
 
 ## Undo
 
-The arrows above the list are "Undo", which takes back the last change, and "Redo", which brings it back. Moving a
+The arrows above the list of scenes are "Undo", which takes back the last change, and "Redo", which brings it back. Moving a
 slider is a single change, no matter how far it goes. Rotating, moving, and zooming are not changes, so the scene stays
 where it is seen from, unless a change was about that, such as cutting a solid open somewhere else.
 
@@ -174,8 +176,8 @@ another one.
 
 ## Images
 
-"Save image" creates an image of what is shown, using the `size` and `scale` of the scene. "Copy command" copies the command
-that creates it, see [Command Line](cli.md).
+"Save image", above the list of scenes, creates an image of what is shown, using the `size` and `scale` of the scene. "Copy
+command", at the end of the controls, copies the command that creates it, see [Command Line](cli.md).
 
 ## Large Screens
 

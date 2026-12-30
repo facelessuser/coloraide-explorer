@@ -362,6 +362,10 @@ function grouped(files) {
   return options
 }
 
+// What to press for something, as it is written on this computer
+const apple = /Mac|iP/.test(navigator.platform)
+const shortcut = (key, shift) => apple ? `${shift ? '⇧' : ''}⌘${key}` : `Ctrl+${shift ? 'Shift+' : ''}${key}`
+
 function belongs(path, files = info.files) {
   current = path
   info.files = files
@@ -370,8 +374,7 @@ function belongs(path, files = info.files) {
   )
   $('open').value = path
   $('open').title = path
-  $('save-scene').textContent = path ? `Save to ${baseName(path)}` : 'Save scene as…'
-  $('save-as').hidden = !path
+  $('save-scene').title = `${path ? `Save to ${baseName(path)}` : 'Save scene'} (${shortcut('S')})`
   mark()
 }
 
@@ -2801,12 +2804,9 @@ const typing = () => typed.box === document.activeElement && typed.box.value !==
 
 function shortcuts() {
   // Do what everyone is used to
-  const apple = /Mac|iP/.test(navigator.platform)
-  const named = (key, shift) => apple ? `${shift ? '⇧' : ''}⌘${key}` : `Ctrl+${shift ? 'Shift+' : ''}${key}`
-  $('undo').title = `Undo (${named('Z')})`
-  $('redo').title = `Redo (${named('Z', true)})`
-  $('save-scene').title = named('S')
-  $('save-as').title = named('S', true)
+  $('undo').title = `Undo (${shortcut('Z')})`
+  $('redo').title = `Redo (${shortcut('Z', true)})`
+  $('save-as').title = `Save scene as… (${shortcut('S', true)})`
 
   const note = e => {
     typed = e.target.matches('input:is([type="text"], [type="number"])') ? {box: e.target, value: e.target.value} : {}

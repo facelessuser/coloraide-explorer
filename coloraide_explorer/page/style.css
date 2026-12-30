@@ -322,6 +322,12 @@ details:not([open]):has(.error) > summary::after {
   gap: 2px;
 }
 
+#steps .gap {
+  width: 1px;
+  margin: 6px 5px;
+  background: var(--line);
+}
+
 .fields {
   display: grid;
   grid-template-columns: minmax(84px, auto) minmax(0, 1fr);
