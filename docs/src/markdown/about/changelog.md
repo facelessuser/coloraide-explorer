@@ -11,6 +11,7 @@ icon: lucide/scroll-text
 -   **NEW**: When a scene gets a name, layers that are not shown in the current view can be left out.
 -   **NEW**: The color that the color picker suggests can be used as it is.
 -   **NEW**: Layers cover the values of a color wheel's rings, unless `plane.axis-on-top` is enabled.
+-   **FIX**: Fix spikes on the outside of wheels with `plane.even`, where the edge of the gamut goes almost straight outward.
 
 ## 0.1.0a10
 
