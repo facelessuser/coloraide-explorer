@@ -8,12 +8,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from itertools import pairwise
 from pathlib import Path
 from urllib.parse import urlsplit
-from .__meta__ import __version__
-from . import chromaticity, filters, geometry
+from . import answers, geometry
 from . import scene as scenes
-from .color import Color
 from .fields import DETAIL, SPACELESS, SceneError
-from .layers import LAYERS
 
 HERE = Path(__file__).parent
 # Belongs to whoever is using this, so unless they say otherwise, it is wherever they are working
@@ -30,6 +27,7 @@ PAGE = {
     '/picker.js': ('picker.js', 'text/javascript'),
     '/dialog.js': ('dialog.js', 'text/javascript'),
     '/marquee.js': ('marquee.js', 'text/javascript'),
+    '/backend.js': ('backend.js', 'text/javascript'),
     '/common.js': ('common.js', 'text/javascript'),
     '/logo.svg': ('logo.svg', 'image/svg+xml'),
 }
@@ -272,8 +270,7 @@ class Handler(BaseHTTPRequestHandler):
         elif path == '/info':
             files = self.server.files
             self.respond({
-                **scenes.info(), 'files': files.list(), 'first': files.first, 'folder': str(files.folder),
-                'version': __version__
+                **answers.info(), 'files': files.list(), 'first': files.first, 'folder': str(files.folder)
             })
         else:
             self.respond({'error': 'Not found'}, status=404)
@@ -306,51 +303,9 @@ class Handler(BaseHTTPRequestHandler):
         """Answer a request that came with data."""
 
         server = self.server
-        if path == '/plot':
-            self.respond(scenes.plot(scenes.normalize(data)))
-        elif path == '/complete':
-            self.respond(scenes.normalize(data))
-        elif path == '/model':
-            scene = scenes.normalize(data['scene'])
-            layer = scene['layers'][data['layer']]
-            surfaces = LAYERS[layer['type']].surfaces
-            if surfaces:
-                options = surfaces(layer, scene)
-                count = options['grid'][0] * len(options['surfaces'])
-                body = server.models.get(options, geometry.sample_surfaces, count) if count else b''
-                self.respond(body, 'application/octet-stream')
-                return
-            options = {k: scene[k] for k in (*geometry.SHOWN, 'detail')}
-            options.update(
-                gamut=layer['gamut'], within=layer['within'], peak=layer.get('peak'), full=bool(data['full'])
-            )
-            if scene['view'] == '2d':
-                options['lay'] = geometry.laid(scene)
-            self.respond(server.models.get(options), 'application/octet-stream')
-        elif path == '/mapped':
-            scene = scenes.normalize(data['scene'])
-            if data.get('quick'):
-                scene['detail'] = 'draft'
-            options = geometry.lattice(scene['layers'][data['layer']], scene)
-            self.respond(
-                server.models.get(options, geometry.sample_mapped, options['grid'][1] + 1), 'application/octet-stream'
-            )
-        elif path == '/probe':
-            if data.get('light'):
-                white = chromaticity.WHITES[data['white']]
-                most = max(data['light'])
-                c = Color(chromaticity.LINEAR[data['display']], [max(0, v / most) for v in data['light']])
-                rgb = c.convert(data['display']).coords(nans=False)
-                self.respond({
-                    'text': chromaticity.describe(data['light'], white, data['display']),
-                    'rgb': filters.look(rgb, data['display'], data['filter'])
-                })
-            else:
-                self.respond({'text': geometry.probe(data['space'], data['point'], data.get('layout'))})
-        elif path == '/preview':
-            self.respond(scenes.preview(data['colors'], data['scene']))
-        elif path == '/pick':
-            self.respond(scenes.pick(data))
+        found = answers.answer(path, data, server.models)
+        if found is not None:
+            self.respond(found, 'application/octet-stream' if isinstance(found, bytes) else 'application/json')
         elif path == '/open':
             self.respond(server.files.open(data['name'], data['current']))
         elif path == '/describe':
