@@ -679,8 +679,6 @@ const parsed = {
   options: [v => Object.keys(v).length ? JSON.stringify(v) : '', text => text.trim() ? JSON.parse(text) : {}]
 }
 
-let lists = 0
-
 // Charts with several panels, which have nothing in common going up
 const stacked = ['channels', 'mapping', 'contrast', 'tone-mapping']
 
@@ -723,6 +721,21 @@ function weigh(colors, weights, apply) {
     }
     return [element('span', {textContent: colors[i], title: colors[i]}), range, text]
   }))
+}
+
+function suggest(box, values) {
+  // Anything can be typed, but there is something to start from. Browsers have suggestions of their own, but only show
+  // those that contain what is already there.
+
+  const select = element('select', {ariaLabel: 'Suggestions', title: 'Suggestions'}, ...values.map(v => new Option(v, v)))
+  const follow = () => { select.selectedIndex = values.indexOf(box.value.trim()) }
+  select.onchange = () => {
+    box.value = select.value
+    box.dispatchEvent(new Event('change'))
+  }
+  box.addEventListener('change', follow)
+  follow()
+  return element('div', {className: 'suggest'}, box, select)
 }
 
 // Whether a color is changed by something that is still being dragged
@@ -956,12 +969,6 @@ function widget(name, {kind, choices}, target, apply) {
   }
   const [write, read] = parsed[kind]
   const box = element('input', {type: 'text', value: write(value), spellcheck: false, autocomplete: 'off'})
-  if (kind === 'easing') {
-    // Anything goes, but there is something to start from
-    const list = element('datalist', {id: `easings-${++lists}`}, ...info.choices.easings.map(e => new Option(e, e)))
-    box.setAttribute('list', list.id)
-    box.append(list)
-  }
   const hint = target.type === 'interpolate' && name === 'range' ? '-0.5; 1.5' : hints[name]
   box.placeholder = hint || {colors: 'red; blue', options: '{"name": value}', numbers: 'none'}[kind] || ''
   box.onchange = event => {
@@ -974,7 +981,7 @@ function widget(name, {kind, choices}, target, apply) {
   if (kind === 'color' || kind === 'colors') {
     return tint(box, kind === 'colors')
   }
-  return box
+  return kind === 'easing' ? suggest(box, info.choices.easings) : box
 }
 
 function controls(target, fields, names, change, called = {}) {
