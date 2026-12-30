@@ -7,6 +7,7 @@ from array import array
 from itertools import combinations
 from pathlib import Path
 from unittest import mock
+import coloraide
 from coloraide.contrast import ColorContrast
 from coloraide.everything import ColorAll as Color
 from coloraide_explorer import charts, geometry, scene
@@ -1862,6 +1863,7 @@ class TestInfo(util.Case):
 
         info = scene.info()
         json.dumps(info, allow_nan=False)
+        self.assertEqual(info['coloraide'], coloraide.__version__)
         self.assertEqual([*info['layers']], [*LAYERS])
         for fields in (info['fields'], *info['layers'].values()):
             for name, field in fields.items():

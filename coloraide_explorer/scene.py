@@ -6,6 +6,7 @@ A scene is plain JSON. Everything it can contain is declared in `fields`, and it
 import math
 from itertools import cycle
 from typing import Any
+import coloraide
 from .charts import graph
 from .color import Color
 from .fields import (
@@ -412,6 +413,7 @@ def info():
         }
 
     return {
+        'coloraide': coloraide.__version__,
         'spaces': SPACES,
         'choices': CHOICES,
         'channels': CHANNELS,

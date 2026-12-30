@@ -100,7 +100,8 @@ The arrows above the list of scenes are "Undo", which takes back the last change
 slider is a single change, no matter how far it goes. Rotating, moving, and zooming are not changes, so the scene stays
 where it is seen from, unless a change was about that, such as cutting a solid open somewhere else.
 
-"Reset" and "Apply JSON" can be undone as well. Opening another scene, or reloading the page, starts over.
+"Reset", "Apply JSON", and "Load JSON from a link" can be undone as well. Opening another scene, or reloading the page,
+starts over.
 
 ## Keyboard
 
@@ -142,7 +143,8 @@ Every section can be closed, and the browser remembers which ones are.
     ["Upscale"](#large-screens), which is not a part of the scene.
 
 -   **Scene as JSON** is the full scene, including everything that has its default. Edit it, or paste another one, and use
-    "Apply JSON", which is the first button below it. The other one is "Copy command", see [Images](#images).
+    "Apply JSON", which is the first button below it. "Load JSON from a link" does the same with JSON that is somewhere else,
+    see [Links](#links), and "Copy command" is for [images](#images).
 
 The arrow on the edge of the controls hides them, which leaves more room for the scene, and shows them again. In a narrow
 window, they are below the scene instead, and are always there.
@@ -173,6 +175,16 @@ another one.
     what it really is then, while the slider stays at its end, or at the same angle for a hue. Moving any of the sliders
     brings all channels into range.
 -   A channel that is undefined has no number. Clear a number to make it undefined.
+
+## Links
+
+"Load JSON from a link", below "Scene as JSON", replaces the scene with one that is somewhere else, the same way as pasting
+its JSON and applying it. Nothing is saved until you do so.
+
+-   A link to a gist, or to a file on GitHub, can be the one of the page that shows it. If a gist has several files, this is
+    the first one. For any other, use the link of its "Raw" button.
+-   Anything else has to be a link to just the JSON. As it is your browser that reads it, the site has to let other pages do
+    that, which not all of them do.
 
 ## Images
 

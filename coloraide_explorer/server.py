@@ -28,6 +28,7 @@ PAGE = {
     '/dialog.js': ('dialog.js', 'text/javascript'),
     '/marquee.js': ('marquee.js', 'text/javascript'),
     '/backend.js': ('backend.js', 'text/javascript'),
+    '/link.js': ('link.js', 'text/javascript'),
     '/common.js': ('common.js', 'text/javascript'),
     '/logo.svg': ('logo.svg', 'image/svg+xml'),
 }
