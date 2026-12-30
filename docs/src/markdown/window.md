@@ -145,6 +145,9 @@ Every section can be closed, and the browser remembers which ones are.
 The arrow on the edge of the controls hides them, which leaves more room for the scene, and shows them again. In a narrow
 window, they are below the scene instead, and are always there.
 
+Drag that edge to make the controls wider, up to 60% of the window, or select it and use the left and right arrow keys.
+Double-click it to go back to the usual width. The browser remembers how wide they are.
+
 What every value does is described in [Scenes](scenes/index.md) and [Layers](layers/index.md).
 
 A color that is only there to tell things apart, such as that of an outline, has "Per theme" next to it. Turn it on to have
