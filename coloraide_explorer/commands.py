@@ -120,7 +120,9 @@ def load(source, settings=()):
     """Load a scene from a file, or from standard input."""
 
     try:
-        scene = json.loads(sys.stdin.read() if str(source) == '-' else Path(source).read_text('utf-8'))
+        data = sys.stdin.buffer.read() if str(source) == '-' else Path(source).read_bytes()
+        # Windows PowerShell can put a byte order mark in front of what it passes on, and so do some editors
+        scene = json.loads(data.decode('utf-8-sig'))
         for setting in settings:
             change(scene, setting)
         return normalize(scene)

@@ -3,6 +3,7 @@ Test the window, by having a browser work its controls. What it does is in `wind
 
 This needs a browser. Without one it is skipped, except where tests are automated, as nobody would notice there.
 """
+import io
 import json
 import os
 import re
@@ -17,6 +18,7 @@ from pathlib import Path
 from unittest import mock
 from coloraide_explorer import commands
 from coloraide_explorer.layers import LAYERS
+from coloraide_explorer.scene import SceneError
 from coloraide_explorer.server import Handler, Server
 from . import util
 
@@ -150,7 +152,7 @@ class TestWindow(unittest.TestCase):
             script.write_text(
                 'import json, sys\n'
                 f'with open({str(told)!r}, "w") as f:\n'
-                '    json.dump([sys.argv[1:], json.loads(sys.stdin.read())], f)\n',
+                '    json.dump([sys.argv[1:], sys.stdin.buffer.read().hex()], f)\n',
                 'utf-8'
             )
             if os.name == 'nt':
@@ -174,7 +176,13 @@ class TestWindow(unittest.TestCase):
                         shell=not start, env=env, cwd=folder, capture_output=True, timeout=60
                     )
                     self.assertTrue(told.exists(), done)
-                    args, scene = json.loads(told.read_text('utf-8'))
+                    args, given = json.loads(told.read_text('utf-8'))
+                    data = bytes.fromhex(given)
+                    try:
+                        with mock.patch('sys.stdin', io.TextIOWrapper(io.BytesIO(data))):
+                            scene = commands.load('-')
+                    except SceneError as e:
+                        self.fail(f'{e}: {data[:60]!r}, {done}')
                     self.assertEqual(['render', '-', '-o'], args[:3])
                     self.assertTrue(args[3].endswith('.png'), args)
                     self.assertEqual(self.copied['title'], scene['title'])

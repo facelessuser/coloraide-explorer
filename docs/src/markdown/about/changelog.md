@@ -17,6 +17,7 @@ icon: lucide/scroll-text
 -   **NEW**: The controls can be made wider by dragging their edge.
 -   **NEW**: Saving scenes and images is at the top of the controls, next to undo and redo.
 -   **NEW**: "Copy command" is below "Scene as JSON", and has commands for PowerShell and Command Prompt as well.
+-   **FIX**: Scenes can start with a byte order mark, which Windows PowerShell can add to what is piped into `render`.
 -   **FIX**: Fix spikes on the outside of wheels with `plane.even`, where the edge of the gamut goes almost straight outward.
 -   **FIX**: The list of easings always has all of them, no matter which one is already there.
 -   **FIX**: Slices that are almost black are no longer missing a part in spaces such as Oklch.

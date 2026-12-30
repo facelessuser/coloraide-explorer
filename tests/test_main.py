@@ -329,8 +329,13 @@ class TestMain(util.FolderCase):
     def test_standard_input(self):
         """Test reading a scene from standard input."""
 
-        with mock.patch('sys.stdin', io.StringIO('{"space": "oklab"}')):
-            self.assertEqual(commands.load('-', ['theme=light'])['space'], 'oklab')
+        text = '{"space": "oklab", "title": "é"}'
+        for encoding in ('utf-8', 'utf-8-sig'):
+            # Whatever the computer usually uses makes no difference
+            given = io.TextIOWrapper(io.BytesIO(text.encode(encoding)), 'cp1252')
+            with self.subTest(encoding), mock.patch('sys.stdin', given):
+                scene = commands.load('-', ['theme=light'])
+                self.assertEqual((scene['space'], scene['title'], scene['theme']), ('oklab', 'é', 'light'))
 
     def test_find_browser(self):
         """Test that the one that was asked for is used."""
