@@ -6,6 +6,9 @@ icon: lucide/scroll-text
 ## 0.1.0a11
 
 -   **NEW**: Add a logo.
+-   **NEW**: The layers of a new scene go with the view until they are changed.
+-   **NEW**: Layers that are not shown in the current view are out of the way, and can be removed all at once.
+-   **NEW**: When a scene gets a name, layers that are not shown in the current view can be left out.
 
 ## 0.1.0a10
 

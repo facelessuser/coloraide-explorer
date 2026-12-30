@@ -5,7 +5,7 @@ import threading
 from pathlib import Path
 from coloraide_explorer import __version__, geometry, scene
 from coloraide_explorer.color import Color
-from coloraide_explorer.fields import DETAIL, SceneError
+from coloraide_explorer.fields import DETAIL, LAYERS, SceneError
 from coloraide_explorer.scene import CHANNELS, pick
 from coloraide_explorer.server import PAGE, Files, Jobs, Server
 from . import util
@@ -261,6 +261,14 @@ class TestServer(util.FolderCase):
         # What a new scene starts with already is
         starter = scene.info()['starter']
         self.assertEqual(self.ask('/complete', starter), starter)
+        for view, layers in scene.info()['starters'].items():
+            with self.subTest(view=view):
+                result = self.ask('/complete', {'view': view, 'layers': layers})
+                self.assertEqual(result['layers'], layers)
+                # There is something to see
+                plots = scene.plot(result)['plots']
+                self.assertTrue(all(view in LAYERS[layer['type']].views for layer in layers))
+                self.assertFalse([p['error'] for p in plots if p.get('error')])
         self.ask('/nope', {}, 404)
         self.ask('/job', {}, 404)
 

@@ -66,6 +66,14 @@ Scenes work like files in an editor. Whatever is opened, from the command line o
 writes to. "Save scene as…" creates another file, and from then on, that is the one being worked on. A new scene has no file
 until it is saved. A dot in front of the name means that there are changes that are not saved.
 
+As long as the layers of a new scene are the ones that it started with, changing the view also changes them to what that view
+is about, such as `easing` for an easing chart. Once any of them is changed, added, or removed, they are left alone.
+
+If there are layers that are not shown in the current view when a scene gets a name, there is an option to leave them out of
+the file. This can be undone in the window, layers that are hidden are always kept, and the browser remembers if the option
+was turned off. If no layer is shown in the current view, the option is always off at first, as it would leave out all of
+them. Saving to the same file again never leaves out anything.
+
 "Reset", the round arrow next to the list, goes back to how the scene was saved, including where it is seen from, and a
 new scene starts over. It asks first if anything else than where it is seen from was changed.
 
@@ -115,9 +123,13 @@ Every section can be closed, and the browser remembers which ones are.
     and what it was mapped to. Use the name of a layer to close it, after which there is a summary next to it. Layers
     are open again when another scene is opened.
 
-    Drag the dots in front of a layer to change the order, or select them and use the up and down arrow keys. ++escape++
-    puts a layer that is dragged back. In 2D and CIE diagrams, later layers are on top of earlier ones, but areas are always
-    below lines, and lines below points. In 3D, it depends on what is in front.
+    Drag the dots in front of a layer to change the order, or select them and use the up and down arrow keys.
+    ++escape++ puts a layer that is dragged back. Layers that are not shown in the current view are only counted below
+    all others. Open that to see which ones, or use the button next to it to remove all of them. They are back in
+    place in a view that shows them.
+
+    In 2D and CIE diagrams, later layers are on top of earlier ones, but areas are always below lines, and lines below
+    points. In 3D, it depends on what is in front.
 
 -   **Cut open** is where solids are cut in 3D. In 2D, this is the slice that is shown.
 

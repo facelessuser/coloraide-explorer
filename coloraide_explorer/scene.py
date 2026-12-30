@@ -430,6 +430,11 @@ def info():
         'charts': CHARTS,
         'spaceless': SPACELESS,
         'starter': normalize(STARTER),
+        # The layers that a new scene has in each view, which for charts is what they are about
+        'starters': {
+            view: normalize({'layers': [{'type': CHARTS[view]}]} if view in CHARTS else STARTER)['layers']
+            for view in TITLES
+        },
         'layers': {name: fields(layer.fields) for name, layer in LAYERS.items()},
         # What the window has to know about layers
         'traits': {

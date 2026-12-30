@@ -9,6 +9,7 @@ import re
 import tempfile
 import threading
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest import mock
 from coloraide_explorer import commands
@@ -57,7 +58,9 @@ class WindowHandler(Handler):
 
 @unittest.skipUnless(os.environ.get('CI') or util.has_browser(), 'There is no browser to test with')
 class TestWindow(unittest.TestCase):
-    """Test the window. All of it is done in one go, as starting a browser is slow."""
+    """Test the window. It is done in a few parts at the same time, each with a browser and files of its own."""
+
+    PARTS = ('first', 'second', 'files')
 
     # What is wrong with a scene can be anywhere in it
     maxDiff = None
@@ -72,17 +75,26 @@ class TestWindow(unittest.TestCase):
         cls.addClassCleanup(layers.stop)
         temp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         cls.addClassCleanup(temp.cleanup)
-        cls.folder = Path(temp.name) / 'scenes'
-        cls.folder.mkdir()
-        (cls.folder / 'taken.json').write_text('{"title": "taken"}', 'utf-8')
+        cls.folder = Path(temp.name) / 'files' / 'scenes'
+        with ThreadPoolExecutor() as pool:
+            done = list(pool.map(lambda part: cls.work(Path(temp.name) / part, part), cls.PARTS))
+        cls.results = {name: problem for results in done for name, problem in results.items()}
 
-        server = Server(folder=cls.folder)
+    @staticmethod
+    def work(temp, part):
+        """Have a browser do a part of it, and get what was wrong with each test."""
+
+        folder = temp / 'scenes'
+        folder.mkdir(parents=True)
+        (folder / 'taken.json').write_text('{"title": "taken"}', 'utf-8')
+
+        server = Server(folder=folder)
         server.RequestHandlerClass = WindowHandler
         server.results, server.reached, server.heard = None, 'the start', threading.Event()
         threading.Thread(target=server.serve_forever, daemon=True).start()
         # Large enough to not have the controls below the scene
-        browser, profile = commands.find_browser(), os.path.join(temp.name, 'profile')
-        process = commands.launch(browser, profile, server.url, size=(1000, 700))
+        browser, profile = commands.find_browser(), str(temp / 'profile')
+        process = commands.launch(browser, profile, f'{server.url}?part={part}', size=(1000, 700))
         try:
             while server.results is None:
                 if not server.heard.wait(PATIENCE):
@@ -92,7 +104,7 @@ class TestWindow(unittest.TestCase):
             commands.stop(process)
             server.shutdown()
             server.server_close()
-        cls.results = server.results
+        return server.results
 
     def test_controls(self):
         """Test everything that the script tries."""
@@ -108,7 +120,7 @@ class TestWindow(unittest.TestCase):
         """Test what was saved."""
 
         saved = {path.stem: json.loads(path.read_text('utf-8')) for path in self.folder.glob('*.json')}
-        self.assertEqual({'first', 'second', 'taken', 'flat', 'keys'}, set(saved))
+        self.assertEqual({'first', 'second', 'taken', 'flat', 'keys', 'starter', 'lean', 'full', 'empty'}, set(saved))
         self.assertEqual(('oklab', 'srgb'), (saved['first']['space'], saved['second']['space']))
         self.assertTrue((self.folder / 'gamut' / 'deep.json').is_file())
         # It was not replaced, as nobody agreed to that
