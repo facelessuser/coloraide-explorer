@@ -120,6 +120,11 @@ def normalize(scene):
 
     if cut['through']:
         parse(cut['through'])
+    span = cut['range']
+    if span and span[0] > span[1] and lay['cuts'].get(cut['channel'], -1) >= 0:
+        raise SceneError(
+            f"Cut: 'range' should go from the lowest to the highest value of {cut['channel']}, only hues go around"
+        )
     if result['view'] == '2d' and not cut['channel']:
         # There is always something to lay flat
         cut['channel'] = next(iter(cuts))

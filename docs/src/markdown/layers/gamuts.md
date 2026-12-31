@@ -66,8 +66,9 @@ Field     | Default  | Description
 
 ## Volume
 
-`volume` shows a part of a gamut, which is everything that is between two values of a channel. Just like a `slice`, it is not
-affected by the `cut` of the scene, and there can be several. Inside of the same gamut with a low `opacity`, it shows what is
+`volume` shows a part of a gamut, which is what is left after cutting it. It works the same way as the
+[`cut`](../scenes/index.md#cut) of the scene, but where that one applies to every `gamut`, each `volume` has its own, and just
+like a `slice`, is not affected by the one of the scene. Inside of the same gamut with a low `opacity`, it shows what is
 on the inside, and how far the gamut goes.
 
 ![Half of sRGB inside of all of it](../images/diagrams/volume-3d.png#only-dark)
@@ -81,8 +82,11 @@ on the inside, and how far the gamut goes.
 Field     | Default  | Description
 --------- | -------- | -----------
 `gamut`   | `"srgb"` | Gamut to show.
-`channel` | `""`     | Channel that is limited. Without one, it is what goes up, such as lightness.
-`range`   | `null`   | Where it starts and ends, in the units of the channel, `null` being half of it.
+`channel` | `""`     | Channel to cut along. Without one, it is what goes up, such as lightness.
+`at`      | `null`   | Where to cut, in the units of the channel, `null` leaving half of it.
+`through` | `""`     | Color to cut through, instead of `at`.
+`range`   | `null`   | Where it starts and ends, instead of cutting only once.
+`flip`    | `false`  | Show the other side, or with a `range`, everything but what is in between.
 `opacity` | `1`      | How opaque it is, from 0 to 1.
 `color`   | `""`     | A single color to draw it in.
 `border`  | `true`   | Whether there is a border where it is cut.

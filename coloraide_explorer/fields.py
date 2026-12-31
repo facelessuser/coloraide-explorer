@@ -45,7 +45,14 @@ CAMERA = {
     # How far away from there the camera looks, along every axis, in the same unit as the distance
     'offset': ('numbers', [])
 }
-CUT = {'channel': ('text', ''), 'at': ('number?', None), 'through': ('color', ''), 'flip': ('bool', False)}
+CUT = {
+    'channel': ('text', ''),
+    'at': ('number?', None),
+    'through': ('color', ''),
+    # What is left in 3D, instead of only one side of a single cut
+    'range': ('span', None),
+    'flip': ('bool', False)
+}
 # How the cut is laid out when it is all there is to see
 PLANE = {
     'polar': ('bool', True),

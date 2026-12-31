@@ -112,6 +112,11 @@ class TestNormalize(util.Case):
         self.fails("'offset' should be a list of numbers", {'camera': {'offset': ['a', 0, 0]}})
         self.fails('Cut: oklch cannot be cut along', {'cut': {'channel': 'a'}})
         self.fails('not a recognized color', {'cut': {'through': 'nope'}})
+        self.fails("'range' should be null, or a list", {'cut': {'channel': 'l', 'range': [0.5, 0.5]}})
+        self.fails('from the lowest to the highest value of l', {'cut': {'channel': 'l', 'range': [0.5, 0.2]}})
+        # Only hues go around
+        cut = {'channel': 'h', 'range': [330, 90]}
+        self.assertEqual(scene.normalize({'cut': cut})['cut']['range'], [330, 90])
         self.fails("'layers' should be a list", {'layers': {}})
         self.fails("Layer 1: 'type' cannot be 'nope'", {'layers': [{'type': 'nope'}]})
         self.fails("Layer 1: 'type' cannot be None", {'layers': [1]})
@@ -664,10 +669,12 @@ class TestPlot(util.Case):
         def find(space='oklch', **options):
             return self.plot({'type': 'volume', **options}, space=space)['plots'][0]
 
-        self.assertEqual(find()['slice'], {'channel': 'l', 'range': None})
-        self.assertEqual(find(range=[0.2, 0.5])['slice'], {'channel': 'l', 'range': [0.2, 0.5]})
+        self.assertEqual(find()['slice'], {'channel': 'l', 'at': None, 'range': None, 'flip': False})
+        self.assertEqual(find(at=0.3, flip=True)['slice'], {'channel': 'l', 'at': 0.3, 'range': None, 'flip': True})
+        self.assertAlmostEqual(find(through='blue')['slice']['at'], 0.452, places=3)
+        self.assertEqual(find(range=[0.2, 0.5])['slice']['range'], [0.2, 0.5])
         # Only hues go around
-        self.assertEqual(find(channel='h', range=[330, 90])['slice'], {'channel': 'h', 'range': [330, 90]})
+        self.assertEqual(find(channel='h', range=[330, 90])['slice']['range'], [330, 90])
         self.assertEqual(find('oklab', channel='hue', range=[330, 90])['slice']['range'], [330, 90])
         plots = scene.plot(scene.normalize({'layers': [{'type': 'volume', 'range': [0.5, 0.2]}]}))['plots']
         self.assertIn('from the lowest to the highest value of l', plots[0]['error'])

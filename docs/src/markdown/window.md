@@ -140,7 +140,7 @@ Every section can be closed, and the browser remembers which ones are.
     In 2D and CIE diagrams, later layers are on top of earlier ones, but areas are always below lines, and lines below
     points. In 3D, it depends on what is in front.
 
--   **Cut open** is where solids are cut in 3D. In 2D, this is the slice that is shown.
+-   **Cut open** is where solids are cut in 3D, which "Range" turns into two cuts. In 2D, this is the slice that is shown.
 
 -   **Drawing** is how it is drawn, such as the size of images and the thickness of lines. Below the line is
     ["Upscale"](#large-screens), which is not a part of the scene.

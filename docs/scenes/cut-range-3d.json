@@ -1,0 +1,11 @@
+{
+  "title": "A Wedge Out of Three Gamuts",
+  "space": "oklch",
+  "camera": {"azimuth": 30, "elevation": 25},
+  "cut": {"channel": "h", "range": [330, 90], "flip": true},
+  "layers": [
+    {"type": "gamut", "gamut": "srgb"},
+    {"type": "gamut", "gamut": "display-p3", "opacity": 0.3},
+    {"type": "gamut", "gamut": "rec2020", "style": "wire"}
+  ]
+}

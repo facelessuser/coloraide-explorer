@@ -103,12 +103,20 @@ def plot_slice(layer, scene):
 
 
 def plot_volume(layer, scene):
-    """Volumes are cut out of a gamut as well, only that there is something left between two cuts."""
+    """Volumes are what a cut leaves of a gamut, which works the same way as the cut of the scene."""
 
-    channel, span = layer['channel'], layer['range']
+    channel, through, span = layer['channel'], layer['through'], layer['range']
     if span and span[0] > span[1] and SPACES[scene['space']]['cuts'][channel] >= 0:
         raise SceneError(f"'range' should go from the lowest to the highest value of {channel}, only hues go around")
-    return {'tint': shade(layer, 'color', scene), 'slice': {'channel': channel, 'range': span}}
+    return {
+        'tint': shade(layer, 'color', scene),
+        'slice': {
+            'channel': channel,
+            'at': reach(channel, through, scene['space']) if through else layer['at'],
+            'range': span,
+            'flip': layer['flip']
+        }
+    }
 
 
 def plot_colors(layer, scene):
@@ -798,7 +806,10 @@ LAYERS.update({
         {
             'gamut': ('choice', 'srgb', 'gamuts'),
             'channel': ('text', ''),
+            'at': ('number?', None),
+            'through': ('color', ''),
             'range': ('span', None),
+            'flip': ('bool', False),
             'opacity': ('unit', 1),
             'color': ('shade', ''),
             'border': ('bool', True),

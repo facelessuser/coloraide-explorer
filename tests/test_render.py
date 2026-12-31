@@ -104,6 +104,43 @@ SCENES = {
             ('bottom-none', -60, {})
         )
     },
+    # What a cut leaves is what a volume that is cut the same way has
+    **{
+        f'range-{name}-{kind}': {'space': space, **options}
+        for name, space, cut in (
+            ('once', 'oklch', {'channel': 'l', 'at': 0.6}),
+            ('once-flip', 'oklch', {'channel': 'l', 'at': 0.6, 'flip': True}),
+            ('through', 'oklch', {'channel': 'h', 'through': 'blue'}),
+            ('light', 'oklch', {'channel': 'l', 'range': [0.4, 0.7]}),
+            ('light-flip', 'oklch', {'channel': 'l', 'range': [0.4, 0.7], 'flip': True}),
+            ('wedge', 'oklch', {'channel': 'h', 'range': [350, 80]}),
+            ('wedge-flip', 'oklch', {'channel': 'h', 'range': [350, 80], 'flip': True}),
+            ('axis', 'oklab', {'channel': 'a', 'range': [-0.05, 0.1]}),
+            ('axis-flip', 'oklab', {'channel': 'a', 'range': [-0.05, 0.1], 'flip': True})
+        ) for kind, options in (
+            ('cut', {'cut': cut, 'layers': [GAMUT]}),
+            ('volume', {'layers': [{'type': 'volume', 'border': False, **cut}]})
+        )
+    },
+    # Something that is flipped is the same as everything else
+    'range-light-two': {'space': 'oklch', 'layers': [
+        {'type': 'volume', 'channel': 'l', 'range': part, 'border': False} for part in ([-1, 0.4], [0.7, 2])
+    ]},
+    'range-wedge-two': {'space': 'oklch', 'layers': [
+        {'type': 'volume', 'channel': 'h', 'range': [80, 350], 'border': False}
+    ]},
+    **{
+        f'range-{name}': {
+            'space': 'oklch', 'layers': [GAMUT, {**GAMUT, 'style': 'wire', 'gamut': 'rec2020'}], 'cut': cut
+        }
+        for name, cut in (
+            ('half', {'channel': 'h', 'range': [30, 210]}), ('half-at', {'channel': 'h', 'at': 30}),
+            ('low', {'channel': 'l', 'range': [-1, 0.6]}), ('low-at', {'channel': 'l', 'at': 0.6}),
+            ('low-flip', {'channel': 'l', 'range': [-1, 0.6], 'flip': True}),
+            ('low-at-flip', {'channel': 'l', 'at': 0.6, 'flip': True}),
+            ('all', {'channel': 'l', 'range': [-1, 2]}), ('all-at', {})
+        )
+    },
     # Two parts that together are all of a gamut
     **{
         f'parts-{name}': {
@@ -524,6 +561,28 @@ class TestRender(unittest.TestCase):
         for name, none in (('top', 'top-none'), ('top-close', 'top-none'), ('bottom', 'bottom-none')):
             with self.subTest(name=name):
                 self.assertEqual(self.images[f'end-{name}'].tobytes(), self.images[f'end-{none}'].tobytes())
+
+    def test_cut_range(self):
+        """Test that a cut can leave what is in a range, or everything else, just like volumes do."""
+
+        for name, other in (
+            *((n, f'{n}-volume') for n in (
+                'once', 'once-flip', 'through', 'light', 'light-flip', 'wedge', 'wedge-flip', 'axis', 'axis-flip'
+            )),
+            ('light-flip', 'light-two'), ('wedge-flip', 'wedge-two')
+        ):
+            with self.subTest(name=name, other=other):
+                cut, volume = (self.images[f'range-{n}'].tobytes() for n in (f'{name}-cut', other))
+                self.assertGreater(self.share(f'range-{name}-cut', self.vivid), 0.01)
+                # Only edges can be slightly different
+                self.assertLess(sum(abs(a - b) > 24 for a, b in zip(cut, volume)) / len(cut), 0.001)
+
+    def test_cut_range_same(self):
+        """Test that ranges that come down to a single cut, or none, look the same as one."""
+
+        for name, same in (('half', 'half-at'), ('low', 'low-at'), ('low-flip', 'low-at-flip'), ('all', 'all-at')):
+            with self.subTest(name=name):
+                self.assertEqual(self.images[f'range-{name}'].tobytes(), self.images[f'range-{same}'].tobytes())
 
     def test_volume_parts(self):
         """Test that volumes have everything that is in their range, and nothing else."""
