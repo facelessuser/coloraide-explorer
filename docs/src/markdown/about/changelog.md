@@ -9,6 +9,9 @@ icon: lucide/scroll-text
 -   **NEW**: The cut of a scene can have a `range` in 3D, which leaves only what is in it, or with `flip`, takes it away.
 -   **NEW**: The cut of a scene also cuts slices and volumes if `all` is set, which is "Cut all" in the window.
 -   **NEW**: Layers are added at the top of all layers in the window, instead of having to go past them.
+-   **NEW**: Plots in 3D end where the colors do instead of at a whole step of the grid, so that there is always the same
+    room around them.
+-   **NEW**: In 3D, every ring of a wheel has its number, and the name of the channel is next to the last one.
 -   **NEW**: A button next to the tools in 3D keeps rotating the scene.
 -   **FIX**: Gamuts in spaces such as HSL no longer end in a tip at black and white, which could be seen when cutting there.
 -   **FIX**: A cut at the very end of a channel, where there is nothing to remove, no longer covers gamuts with a lid.

@@ -138,6 +138,9 @@ SCENES = {
         {'type': 'slice', 'color': 'blue', 'opacity': 0.4, 'at': 0.6},
         {'type': 'volume', 'color': 'red', 'range': [0.2, 0.4], 'border': False, 'opacity': 0.7}
     ]},
+    # What is barely more saturated than it should be, which shouldn't make everything else a lot smaller
+    'fill-hsv': {'space': 'hsv', 'layers': [GAMUT]},
+    'fill-okhsv': {'space': 'okhsv', 'detail': 'normal', 'layers': [GAMUT]},
     # Something that is below a face that can be seen through
     **{
         f'behind-{name}': {
@@ -605,6 +608,11 @@ class TestRender(unittest.TestCase):
                 self.assertGreater(self.share(f'range-{name}-cut', self.vivid), 0.01)
                 # Only edges can be slightly different
                 self.assertLess(sum(abs(a - b) > 24 for a, b in zip(cut, volume)) / len(cut), 0.001)
+
+    def test_fill(self):
+        """Test that a gamut fills the plot, even if it is slightly larger than a whole step of the grid."""
+
+        self.assertGreater(self.share('fill-okhsv', self.vivid), self.share('fill-hsv', self.vivid) * 0.9)
 
     def test_cut_below(self):
         """Test that faces that can be seen through don't hide what is behind them."""
