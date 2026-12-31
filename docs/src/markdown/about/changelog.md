@@ -3,13 +3,16 @@ icon: lucide/scroll-text
 ---
 # Changelog
 
+## 0.1.0b1
+
+-   **NEW**: A button next to the tools in 3D keeps rotating the scene.
+
 ## 0.1.0a12
 
 -   **NEW**: The documentation has a version that runs in the browser, without installing anything.
 -   **NEW**: Add `border` to `slice`, which can turn its border off.
 -   **NEW**: Scenes can be loaded from a link, such as one to a gist.
 -   **NEW**: The window also shows the version of ColorAide.
--   **NEW**: A button next to the tools in 3D keeps rotating the scene.
 -   **NEW**: Gamuts are always shown in full. Colors that are far away from all others are no longer cut off, only those that
     are infinite or not a number are missing.
 -   **FIX**: Slices and gamuts that are cut open are no longer ragged if some of their colors are far away from all others.
