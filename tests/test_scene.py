@@ -4,7 +4,7 @@ import math
 import statistics
 import unittest
 from array import array
-from itertools import combinations
+from itertools import combinations, pairwise
 from pathlib import Path
 from unittest import mock
 import coloraide
@@ -491,6 +491,23 @@ class TestSample(util.Case):
                         self.assertEqual(len(rim), 72)
                         self.assertTrue(all(abs(math.hypot(x, y) / high - 1) < 0.01 for x, y, _ in rim))
                         self.assertTrue(all(abs(z / high - end) < 0.001 for *_, z in rim))
+
+    def test_white(self):
+        """Test that white is all around HWB, as if it was all in one place, it would be drawn over all other colors."""
+
+        _, radii, lights = DETAIL['draft']
+        for gamut in ('srgb', 'srgb-linear'):
+            positions = self.sample(0, 72, space='hwb', gamut=gamut)[0]
+            for r in (0, 1, radii):
+                with self.subTest(gamut=gamut, r=r):
+                    first = (r * (lights + 1) + lights) * 3
+                    rim = [positions[i:i + 3] for i in range(first, len(positions), (radii + 1) * (lights + 1) * 3)]
+                    self.assertEqual(len(rim), 72)
+                    self.assertTrue(all(abs(math.hypot(x, y) - 1) < 0.001 and abs(z) < 0.001 for x, y, z in rim))
+                    hues = sorted(math.degrees(math.atan2(y, x)) % 360 for x, y, _ in rim)
+                    self.assertLess(max(b - a for a, b in pairwise([*hues, hues[0] + 360])), 10)
+                    # How close to white a color still has a hue depends on the version of ColorAide
+                    self.assertTrue(all(math.hypot(x, y) < 1 - 1e-6 for x, y, _ in rim))
 
     def test_size(self):
         """Test that there is a point for every place in the lattice, also when it is done in parts."""

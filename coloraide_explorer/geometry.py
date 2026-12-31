@@ -319,6 +319,9 @@ def sample(options, start, stop):
     bounds = [Color.CS_MAP[space].channels[i] for i in lay['order']]
 
     def resolve(h, r, l):
+        if shell and l in (0, lights):
+            # White has no hue, so all of it would end up in one place, and be drawn over what is on that side
+            r, l = radii, alg.clamp(l / lights, FAINT, 1 - FAINT) * lights
         r = max(r / radii, 1e-4) if shell else r / radii
         if whole:
             # Channels that have nothing to do with each other form a cube, whatever the gamut

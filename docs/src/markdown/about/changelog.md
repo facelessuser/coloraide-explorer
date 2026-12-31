@@ -13,6 +13,7 @@ icon: lucide/scroll-text
 -   **FIX**: Gamuts in spaces such as HSL no longer end in a tip at black and white, which could be seen when cutting there.
 -   **FIX**: A cut at the very end of a channel, where there is nothing to remove, no longer covers gamuts with a lid.
 -   **FIX**: Slices, and faces of a cut, that can be seen through no longer hide what is behind them.
+-   **FIX**: The bottom of gamuts in HWB no longer has white all over its colors with versions of ColorAide after 8.20.
 -   **FIX**: Gamuts are more exact next to their edges. Slices through dark blue in OkLCh could have a spike.
 -   **FIX**: Gamuts no longer stick out of their own circle here and there if the hues of a wheel are `even`.
 
