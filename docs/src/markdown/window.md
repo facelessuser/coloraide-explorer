@@ -124,7 +124,7 @@ Every section can be closed, and the browser remembers which ones are.
 
 -   **Scene** has the title, the view, the color space, and more of what is the same for all layers.
 
--   **Layers** is what is drawn. Each can be hidden, duplicated, or removed, with the buttons next to its name. A
+-   **Layers** is what is drawn. What is added at the top goes below all others. Each can be hidden, duplicated, or removed, with the buttons next to its name. A
     duplicate is right below the original. Some of them report what they found, such as the difference between a color
     and what it was mapped to. Use the name of a layer to close it. Layers are open again when
     another scene is opened.
@@ -140,7 +140,8 @@ Every section can be closed, and the browser remembers which ones are.
     In 2D and CIE diagrams, later layers are on top of earlier ones, but areas are always below lines, and lines below
     points. In 3D, it depends on what is in front.
 
--   **Cut open** is where solids are cut in 3D, which "Range" turns into two cuts. In 2D, this is the slice that is shown.
+-   **Cut open** is where solids are cut in 3D, which "Range" turns into two cuts. Slices and volumes
+    have their own, unless "Cut all" is used. In 2D, this is the slice that is shown.
 
 -   **Drawing** is how it is drawn, such as the size of images and the thickness of lines. Below the line is
     ["Upscale"](#large-screens), which is not a part of the scene.

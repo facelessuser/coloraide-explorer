@@ -42,8 +42,9 @@ white.
 
 ## Slice
 
-`slice` shows a gamut only where it is cut. It is not affected by the `cut` of the scene, and there can be several, so it can
-be inside of a `gamut` that is still whole, but is a `wire` or has a low `opacity`.
+`slice` shows a gamut only where it is cut. It is not affected by the [`cut`](../scenes/index.md#cut) of the scene,
+unless that has `all`, and there can be several, so it can be inside of a `gamut` that is still whole, but is a `wire` or
+has a low `opacity`.
 
 ![Two slices of sRGB inside of Display P3](../images/diagrams/slices-3d.png#only-dark)
 ![Two slices of sRGB inside of Display P3](../images/diagrams/slices-3d-light.png#only-light)
@@ -68,7 +69,7 @@ Field     | Default  | Description
 
 `volume` shows a part of a gamut, which is what is left after cutting it. It works the same way as the
 [`cut`](../scenes/index.md#cut) of the scene, but where that one applies to every `gamut`, each `volume` has its own, and just
-like a `slice`, is not affected by the one of the scene. Inside of the same gamut with a low `opacity`, it shows what is
+like a `slice`, is only affected by the one of the scene if that has `all`. Inside of the same gamut with a low `opacity`, it shows what is
 on the inside, and how far the gamut goes.
 
 ![Half of sRGB inside of all of it](../images/diagrams/volume-3d.png#only-dark)

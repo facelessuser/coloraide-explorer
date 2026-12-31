@@ -51,7 +51,9 @@ CUT = {
     'through': ('color', ''),
     # What is left in 3D, instead of only one side of a single cut
     'range': ('span', None),
-    'flip': ('bool', False)
+    'flip': ('bool', False),
+    # Whether slices and volumes are cut as well
+    'all': ('bool', False)
 }
 # How the cut is laid out when it is all there is to see
 PLANE = {

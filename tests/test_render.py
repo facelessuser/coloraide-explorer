@@ -122,6 +122,35 @@ SCENES = {
             ('volume', {'layers': [{'type': 'volume', 'border': False, **cut}]})
         )
     },
+    # Cutting what is already cut is the same the other way around
+    **{
+        f'range-all-{flip}-{name}': {'space': 'oklch', 'cut': {**cut, 'all': True}, 'layers': [
+            {'type': 'volume', 'border': False, **volume}
+        ]} for flip in (False, True) for name, cut, volume in (
+            ('one', {'channel': 'l', 'range': [0.4, 0.8]}, {'channel': 'h', 'range': [330, 90], 'flip': flip}),
+            ('other', {'channel': 'h', 'range': [330, 90], 'flip': flip}, {'channel': 'l', 'range': [0.4, 0.8]})
+        )
+    },
+    'range-all-left': {'space': 'oklch', 'cut': {'channel': 'h', 'range': [330, 90]}, 'layers': [
+        {'type': 'volume', 'border': False, 'channel': 'l', 'range': [0.4, 0.8]}
+    ]},
+    'behind-slice': {'space': 'oklch', 'shading': False, 'camera': {'elevation': 60}, 'layers': [
+        {'type': 'slice', 'color': 'blue', 'opacity': 0.4, 'at': 0.6},
+        {'type': 'volume', 'color': 'red', 'range': [0.2, 0.4], 'border': False, 'opacity': 0.7}
+    ]},
+    # Something that is below a face that can be seen through
+    **{
+        f'behind-{name}': {
+            'space': 'oklch', 'shading': False, 'camera': {'elevation': 60}, 'cut': {'channel': 'l', 'at': 0.6},
+            'layers': [
+                {'type': 'gamut', 'color': 'blue', 'opacity': 0.2}, *volumes
+            ]
+        } for name, volumes in (
+            ('nothing', []),
+            *((n, [{'type': 'volume', 'color': 'red', 'range': [0.2, 0.4], 'border': False, 'opacity': opacity}])
+              for n, opacity in (('solid', 1), ('clear', 0.7)))
+        )
+    },
     # Something that is flipped is the same as everything else
     'range-light-two': {'space': 'oklch', 'layers': [
         {'type': 'volume', 'channel': 'l', 'range': part, 'border': False} for part in ([-1, 0.4], [0.7, 2])
@@ -576,6 +605,27 @@ class TestRender(unittest.TestCase):
                 self.assertGreater(self.share(f'range-{name}-cut', self.vivid), 0.01)
                 # Only edges can be slightly different
                 self.assertLess(sum(abs(a - b) > 24 for a, b in zip(cut, volume)) / len(cut), 0.001)
+
+    def test_cut_below(self):
+        """Test that faces that can be seen through don't hide what is behind them."""
+
+        def reddish(r, g, b):
+            return r > 70 and r > g * 2
+
+        self.assertLess(self.share('behind-nothing', reddish), 0.001)
+        for name in ('solid', 'clear', 'slice'):
+            with self.subTest(name=name):
+                self.assertGreater(self.share(f'behind-{name}', reddish), 0.01)
+
+    def test_cut_all(self):
+        """Test that volumes are only cut by the scene if asked to, and that it doesn't matter what is cut first."""
+
+        for flip in (False, True):
+            with self.subTest(flip=flip):
+                one, other = (self.images[f'range-all-{flip}-{name}'].tobytes() for name in ('one', 'other'))
+                self.assertGreater(self.share(f'range-all-{flip}-one', self.vivid), 0.005)
+                self.assertLess(sum(abs(a - b) > 24 for a, b in zip(one, other)) / len(one), 0.001)
+                self.assertNotEqual(other, self.images['range-all-left'].tobytes())
 
     def test_cut_range_same(self):
         """Test that ranges that come down to a single cut, or none, look the same as one."""

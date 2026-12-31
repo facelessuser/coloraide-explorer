@@ -1681,6 +1681,16 @@ function buildCut() {
     cut.flip = flip.checked
     faceCut()
   }
+  const last = [element('label', {htmlFor: 'cut-flip', textContent: 'Flip'}), flip]
+  if (state.layers.some(l => ['slice', 'volume'].includes(l.type))) {
+    // Others are always cut
+    const every = element('input', {type: 'checkbox', checked: cut.all, id: 'cut-all'})
+    every.onchange = () => {
+      cut.all = every.checked
+      moved()
+    }
+    last.push(element('label', {htmlFor: 'cut-all', textContent: 'Cut all'}), every)
+  }
   if (cut.channel && !flat) {
     const ranged = element('input', {type: 'checkbox', checked: Boolean(cut.range), id: 'cut-range'})
     ranged.onchange = () => {
@@ -1693,7 +1703,7 @@ function buildCut() {
     parts.push(element('label', {htmlFor: 'cut-range', textContent: 'Range'}), ranged)
   }
   if (cut.channel && !flat && cut.range) {
-    parts.push(...rangeCut(), element('label', {htmlFor: 'cut-flip', textContent: 'Flip'}), flip)
+    parts.push(...rangeCut(), ...last)
   } else if (cut.channel) {
     const [lo, hi] = cutRange()
     const step = Number(((hi - lo) / 500).toPrecision(2))
@@ -1787,7 +1797,7 @@ function buildCut() {
         moved()
       }, {'axis-on-top': 'Axis on top'}))
     } else {
-      parts.push(element('label', {htmlFor: 'cut-flip', textContent: 'Flip'}), flip)
+      parts.push(...last)
     }
   }
   $('cut').replaceChildren(...parts)
@@ -3187,6 +3197,9 @@ function setup() {
       state.layers.push({type, visible: true, title: '', ...Object.fromEntries(fields)})
       fillSlices(state)
       buildLayers()
+      // It is below all others, which may be out of sight. There may not be enough room for more than its name.
+      const added = $('layers').lastElementChild
+      ;[added, added.querySelector('header')].forEach(part => part.scrollIntoView({block: 'nearest'}))
       refresh()
     }
   }

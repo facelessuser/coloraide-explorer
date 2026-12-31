@@ -68,6 +68,7 @@ Field     | Default | Description
 `through` | `""`    | Color to cut through, instead of `at`.
 `range`   | `null`  | Where what is left in 3D starts and ends, instead of cutting only once. 2D still uses `at` or `through`.
 `flip`    | `false` | Take away the other side, or with a `range`, what is in between.
+`all`     | `false` | Whether `slice` and `volume` layers are cut as well, on top of their own cuts.
 
 Hues go around, so a `range` of `[330, 90]` leaves everything from 330° to 90°, by way of 0°, and if it is flipped, that is
 what is taken away. All other channels start with the lowest value.
