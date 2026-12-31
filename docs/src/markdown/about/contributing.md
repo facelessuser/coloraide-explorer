@@ -108,6 +108,28 @@ Command                       | Description
 `hatch run dev.py3.14:types`  | Check types.
 `hatch run dev.py3.14:lint`   | Check the Python code.
 `npm run lint`                | Check the code of the page, after `npm install`.
+`hatch run dev.py3.14:web`    | Build the version that runs in the browser, and check that it starts. See [below](#trying-the-version-in-the-browser).
+
+### Trying the Version in the Browser
+
+The [version that needs no installation](../index.md#try-it-online) runs Python in the browser with [Pyodide][pyodide].
+To try it with local changes, build it first, which also checks that it starts, and then serve it:
+
+```console
+$ hatch run dev.py3.14:web
+$ python3 -m http.server 8799 --bind 127.0.0.1 --directory build/web
+```
+
+It is then at `http://127.0.0.1:8799/`, until the server is stopped with ++ctrl+c++. After changing something, build it
+again and reload the page, the server can keep running. If the page is still the old one, reload it without the cache of
+the browser.
+
+Pyodide itself is downloaded, so this needs a connection to the internet. ColorAide is the one that is installed in the
+environment of Hatch, not a local copy of its repository.
+
+`docs:serve` builds this version as well, as a part of the documentation.
+
+### Files
 
 In `coloraide_explorer`:
 

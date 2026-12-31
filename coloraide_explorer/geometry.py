@@ -8,7 +8,7 @@ from typing import Any
 from coloraide import algebra as alg
 from coloraide import util
 from coloraide.gamut import pointer
-from coloraide.spaces import RGBish
+from coloraide.spaces import HSLish, HSVish, RGBish
 from coloraide.spectrum import wavelength_to_color
 from .color import Color
 from .fields import DETAIL, LAYERS, SPACES, parse
@@ -16,6 +16,8 @@ from . import chromaticity, filters
 
 # Hue and saturation are lost at the very ends of a solid, so stay a hair away from them
 EPS = 1e-7
+# How far black and white have to be for a color to still have a saturation. Any closer, and it counts as achromatic.
+FAINT = 1e-5
 # Spaces with a cube root make a lot out of very little light, so to get to their black, it has to be far closer to it
 DARK = 1e-12
 # Positions are sent as 32 bit floats, anything beyond what those can hold is as good as infinite
@@ -299,6 +301,8 @@ def sample(options, start, stop):
     nothing = [math.nan] * 6
     lay = laid(options)
     whole = lay.get('flat') == 'free'
+    # Whether there are colors that are as saturated as can be all the way to black or white
+    saturated = isinstance(Color.CS_MAP[space], (HSLish, HSVish))
     bounds = [Color.CS_MAP[space].channels[i] for i in lay['order']]
 
     def resolve(h, r, l):
@@ -320,6 +324,9 @@ def sample(options, start, stop):
             values = point(color, options)
         except (ValueError, ArithmeticError):
             return nothing
+        if saturated and r and l in (0, lights) and not any(values[:2]):
+            # Otherwise, it would end in a tip
+            return resolve(h, r * radii, alg.clamp(l / lights, FAINT, 1 - FAINT) * lights)
         return values if all(abs(v) <= LARGEST for v in values) else nothing
 
     # The axis is the same for every hue

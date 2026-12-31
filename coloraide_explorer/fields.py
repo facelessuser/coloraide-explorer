@@ -294,6 +294,11 @@ KINDS = {
         lambda v: v is None or (isinstance(v, list) and len(v) == 2 and all(is_number(n) for n in v) and v[0] < v[1]),
         'null, or a list with the lowest and the highest value'
     ),
+    # Hues can go past where they start over, so only what they are used for knows which way is up
+    'span': (
+        lambda v: v is None or (isinstance(v, list) and len(v) == 2 and all(is_number(n) for n in v) and v[0] != v[1]),
+        'null, or a list with two different values'
+    ),
     'unit': (lambda v: is_number(v) and 0 <= v <= 1, 'a number from 0 to 1'),
     'unit?': (lambda v: v is None or (is_number(v) and 0 <= v <= 1), 'a number from 0 to 1, or null'),
     'weights': (

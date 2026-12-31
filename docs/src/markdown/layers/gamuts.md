@@ -63,3 +63,29 @@ Field     | Default  | Description
 `color`   | `""`     | A single color to draw it in.
 `border`  | `true`   | Whether it has a border.
 `within`  | `""`     | Another gamut to bring it into. Only what is outside of it moves.
+
+## Volume
+
+`volume` shows a part of a gamut, which is everything that is between two values of a channel. Just like a `slice`, it is not
+affected by the `cut` of the scene, and there can be several. Inside of the same gamut with a low `opacity`, it shows what is
+on the inside, and how far the gamut goes.
+
+![Half of sRGB inside of all of it](../images/diagrams/volume-3d.png#only-dark)
+![Half of sRGB inside of all of it](../images/diagrams/volume-3d-light.png#only-light)
+
+```json
+--8<-- "volume-3d.json"
+```
+
+
+Field     | Default  | Description
+--------- | -------- | -----------
+`gamut`   | `"srgb"` | Gamut to show.
+`channel` | `""`     | Channel that is limited. Without one, it is what goes up, such as lightness.
+`range`   | `null`   | Where it starts and ends, in the units of the channel, `null` being half of it.
+`opacity` | `1`      | How opaque it is, from 0 to 1.
+`color`   | `""`     | A single color to draw it in.
+`border`  | `true`   | Whether there is a border where it is cut.
+`within`  | `""`     | Another gamut to bring it into. Only what is outside of it moves.
+
+Hues go around, so `[330, 90]` is everything from 330° to 90°, by way of 0°. All other channels start with the lowest value.

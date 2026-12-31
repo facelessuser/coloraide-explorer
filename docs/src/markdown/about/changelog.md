@@ -5,7 +5,10 @@ icon: lucide/scroll-text
 
 ## 0.1.0b1
 
+-   **NEW**: Add the `volume` layer, which shows everything in a gamut that is between two values of a channel.
 -   **NEW**: A button next to the tools in 3D keeps rotating the scene.
+-   **FIX**: Gamuts in spaces such as HSL no longer end in a tip at black and white, which could be seen when cutting there.
+-   **FIX**: A cut at the very end of a channel, where there is nothing to remove, no longer covers gamuts with a lid.
 
 ## 0.1.0a12
 

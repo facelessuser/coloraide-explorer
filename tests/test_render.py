@@ -92,6 +92,48 @@ SCENES = {
             'plane': {'axis-on-top': on_top}
         } for name, on_top in (('under', False), ('over', True))
     },
+    # Cuts at both ends that don't have anything to remove
+    **{
+        f'end-{name}': {
+            'space': 'hsl', 'cut': cut, 'camera': {'elevation': elevation}, 'layers': [
+                {'type': 'volume', 'channel': 'h', 'border': False}, {'type': 'gamut', 'opacity': 0.2}
+            ]
+        } for name, elevation, cut in (
+            ('top', 60, {'channel': 'l', 'at': 1}), ('top-close', 60, {'channel': 'l', 'at': 0.998}),
+            ('top-none', 60, {}), ('bottom', -60, {'channel': 'l', 'at': 0, 'flip': True}),
+            ('bottom-none', -60, {})
+        )
+    },
+    # Two parts that together are all of a gamut
+    **{
+        f'parts-{name}': {
+            'space': space, 'shading': False, 'walls': False, 'layers': [
+                {'type': 'volume', 'channel': channel, 'range': part, 'color': color, 'border': False}
+                for part, color in zip(parts, ('red', 'blue'))
+            ]
+        } for name, space, channel, parts in (
+            ('light', 'oklch', 'l', ([-1, 0.6], [0.6, 2])),
+            ('half', 'oklch', 'h', ([0, 180], [180, 360])),
+            ('wedge', 'oklch', 'h', ([350, 80], [80, 350])),
+            ('hue', 'oklab', 'hue', ([350, 80], [80, 350])),
+            ('axis', 'oklab', 'a', ([-1, 0.05], [0.05, 1]))
+        )
+    },
+    **{
+        f'parts-whole-{space}': {
+            'space': space, 'shading': False, 'walls': False, 'layers': [{'type': 'gamut', 'color': 'red'}]
+        } for space in ('oklch', 'oklab')
+    },
+    **{
+        f'volume{suffix}': {
+            'space': 'oklch', 'shading': False, 'walls': False, 'camera': {'azimuth': 0}, 'layers': [
+                {'type': 'gamut', 'opacity': 0.2, 'color': 'blue'},
+                {'type': 'volume', 'channel': 'h', 'range': [90, 270], 'color': 'red', **options}
+            ]
+        } for suffix, options in (
+            ('', {}), ('-borderless', {'border': False}), ('-clear', {'opacity': 0.3, 'border': False})
+        )
+    },
     'cut': {'layers': [GAMUT], 'cut': {'channel': 'h', 'at': 30}},
     'cut-wire': {'space': 'oklab', 'layers': [{**GAMUT, 'style': 'wire'}], 'cut': {'channel': 'l', 'at': 0.6}},
     'cut-face': {
@@ -475,6 +517,46 @@ class TestRender(unittest.TestCase):
         self.assertGreater(one, whole * 1.5)
         self.assertGreater(several, one * 1.05)
         self.assertGreater(self.share('inside-cut', self.vivid), 0.02)
+
+    def test_cut_nothing(self):
+        """Test that a cut that has nothing to remove makes no difference."""
+
+        for name, none in (('top', 'top-none'), ('top-close', 'top-none'), ('bottom', 'bottom-none')):
+            with self.subTest(name=name):
+                self.assertEqual(self.images[f'end-{name}'].tobytes(), self.images[f'end-{none}'].tobytes())
+
+    def test_volume_parts(self):
+        """Test that volumes have everything that is in their range, and nothing else."""
+
+        def red(r, g, b):
+            return r > 200 and max(g, b) < 60
+
+        def blue(r, g, b):
+            return b > 200 and max(r, g) < 60
+
+        for name, space in (
+            ('light', 'oklch'), ('half', 'oklch'), ('wedge', 'oklch'), ('hue', 'oklab'), ('axis', 'oklab')
+        ):
+            with self.subTest(name=name):
+                parts = [self.share(f'parts-{name}', test) for test in (red, blue)]
+                self.assertGreater(min(parts), 0.005)
+                self.assertAlmostEqual(sum(parts) / self.share(f'parts-whole-{space}', red), 1, delta=0.03)
+
+    def test_volume(self):
+        """Test that a volume can be in the gamut that it is a part of, have a border, and be seen through."""
+
+        def bright(*rgb):
+            # Slightly blue as well
+            return min(rgb) > 180
+
+        def red(limit):
+            return lambda r, g, b: r - max(g, b) > limit
+
+        # What is in front of it is only blue enough to tint it
+        self.assertGreater(self.share('volume', red(100)), 0.03)
+        self.assertGreater(self.share('volume', bright), self.share('volume-borderless', bright) + 0.002)
+        self.assertLess(self.share('volume-clear', red(100)), self.share('volume', red(100)) * 0.1)
+        self.assertGreater(self.share('volume-clear', red(20)), self.share('volume', red(100)) * 0.5)
 
     def test_solid(self):
         """Test that a gamut has all kinds of colors, and that there are none without it."""

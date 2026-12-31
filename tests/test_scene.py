@@ -455,6 +455,22 @@ class TestSample(util.Case):
                 lowest = [positions[i + 2] for i in range(0, len(positions), 3 * (lights + 1))]
                 self.assertLess(max(v for v in lowest if v == v), 0.001)
 
+    def test_saturated(self):
+        """Test that solids don't end in a tip if colors are just as saturated all the way to black and white."""
+
+        _, radii, lights = DETAIL['draft']
+        for space, ends in (('hsl', (0, 1)), ('hsluv', (0, 1)), ('okhsl', (0, 1)), ('hsv', (0,))):
+            for gamut in ('srgb', 'srgb-linear'):
+                positions = self.sample(0, 72, space=space, gamut=gamut)[0]
+                high = 100 if space == 'hsluv' else 1
+                for end in ends:
+                    with self.subTest(space=space, gamut=gamut, end=end):
+                        first = (radii * (lights + 1) + end * lights) * 3
+                        rim = [positions[i:i + 3] for i in range(first, len(positions), (radii + 1) * (lights + 1) * 3)]
+                        self.assertEqual(len(rim), 72)
+                        self.assertTrue(all(abs(math.hypot(x, y) / high - 1) < 0.01 for x, y, _ in rim))
+                        self.assertTrue(all(abs(z / high - end) < 0.001 for *_, z in rim))
+
     def test_size(self):
         """Test that there is a point for every place in the lattice, also when it is done in parts."""
 
@@ -600,7 +616,7 @@ class TestPlot(util.Case):
                     p = result['plots'][0]
                     curves = result['chart'] and result['chart']['curves']
                     drawn = bool(p['marks'] or p['lines'] or p['regions'] or curves)
-                    if (name == 'gamut' and view in ('3d', '2d')) or (name == 'slice' and view == '3d'):
+                    if (name == 'gamut' and view in ('3d', '2d')) or (name in ('slice', 'volume') and view == '3d'):
                         # Solids are sampled separately
                         self.assertEqual(p['report'], [])
                     elif (name, view) == ('mapped', '2d'):
@@ -625,6 +641,24 @@ class TestPlot(util.Case):
             with self.subTest(channel=channel):
                 self.assertAlmostEqual(find(channel=channel, at=0, through='orange')['at'], color[channel])
         self.fails("Layer 1 (slice): oklch cannot be cut along 'c'", {'layers': [{'type': 'slice', 'channel': 'c'}]})
+
+    def test_volume(self):
+        """Test that volumes know what they are between."""
+
+        def find(space='oklch', **options):
+            return self.plot({'type': 'volume', **options}, space=space)['plots'][0]
+
+        self.assertEqual(find()['slice'], {'channel': 'l', 'range': None})
+        self.assertEqual(find(range=[0.2, 0.5])['slice'], {'channel': 'l', 'range': [0.2, 0.5]})
+        # Only hues go around
+        self.assertEqual(find(channel='h', range=[330, 90])['slice'], {'channel': 'h', 'range': [330, 90]})
+        self.assertEqual(find('oklab', channel='hue', range=[330, 90])['slice']['range'], [330, 90])
+        plots = scene.plot(scene.normalize({'layers': [{'type': 'volume', 'range': [0.5, 0.2]}]}))['plots']
+        self.assertIn('from the lowest to the highest value of l', plots[0]['error'])
+        for wrong in ([0.5, 0.5], [0.5], ['a', 1], 0.5):
+            with self.subTest(range=wrong):
+                self.fails("'range' should be null, or a list", {'layers': [{'type': 'volume', 'range': wrong}]})
+        self.fails("Layer 1 (volume): oklch cannot be cut along 'c'", {'layers': [{'type': 'volume', 'channel': 'c'}]})
 
     def test_every_space(self):
         """Test that things can be placed in every space."""

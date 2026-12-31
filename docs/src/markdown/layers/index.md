@@ -16,6 +16,7 @@ Layer                                                                | Views    
 -------------------------------------------------------------------- | ---------------- | -----
 [`gamut`](gamuts.md#gamut)                                           | 3D, 2D, CIE      | A gamut.
 [`slice`](gamuts.md#slice)                                           | 3D               | A gamut, only where it is cut.
+[`volume`](gamuts.md#volume)                                         | 3D               | A gamut, only what is between two values of a channel.
 [`colors`](colors.md#colors)                                         | 3D, 2D, CIE      | Colors.
 [`interpolate`](colors.md#interpolate)                               | 3D, 2D, CIE, `channels` | The way from color to color.
 [`mix`](colors.md#mix)                                               | 3D, 2D, CIE      | A weighted mix of colors.
@@ -78,7 +79,7 @@ Field       | Default | Description
 ## Transparency
 
 Colors can be transparent, but everything is drawn as if they weren't. To see through a layer, use its `opacity`, which
-`gamut`, `slice`, `mapped`, and `delta-e` have.
+`gamut`, `slice`, `volume`, `mapped`, and `delta-e` have.
 
 -   In `interpolate`, `mix`, and `average`, it does count for the result. The more transparent a color is, the less it adds
     to what is in between. One that is fully transparent adds nothing at all, so a path stays where the other color is, and
@@ -90,7 +91,8 @@ Colors can be transparent, but everything is drawn as if they weren't. To see th
 
 ## Colors for Each Theme
 
-`stroke`, `edge`, and the `color` of `gamut`, `slice`, and `delta-e`, are either a color, or an object with one for each theme:
+`stroke`, `edge`, and the `color` of `gamut`, `slice`, `volume`, and `delta-e`, are either a color, or an object with one for
+each theme:
 
 ```json
 {"type": "gamut", "color": {"dark": "#a0a0a0", "light": "#606060"}}

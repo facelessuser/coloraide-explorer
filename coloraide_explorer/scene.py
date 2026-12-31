@@ -148,13 +148,13 @@ def normalize(scene):
         fields = {**COMMON, **LAYERS[kind].fields}
         given = {k: v for k, v in layer.items() if k != 'type'}
         checked = check(f'Layer {i} ({kind})', given, fields)
-        if kind == 'slice':
+        if kind in ('slice', 'volume'):
             cuts = SPACES[result['space']]['cuts']
             # The first is across what goes up, such as lightness
             checked['channel'] = channel = checked['channel'] or next(iter(cuts), '')
             if cuts and channel not in cuts:
                 raise SceneError(
-                    f"Layer {i} (slice): {result['space']} cannot be cut along '{channel}', only: {', '.join(cuts)}"
+                    f"Layer {i} ({kind}): {result['space']} cannot be cut along '{channel}', only: {', '.join(cuts)}"
                 )
         result['layers'].append({'type': kind, **checked})
     return result

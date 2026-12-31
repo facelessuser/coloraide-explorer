@@ -1,0 +1,9 @@
+{
+  "title": "Half of sRGB, and All of It",
+  "space": "oklch",
+  "camera": {"azimuth": -30, "elevation": 25},
+  "layers": [
+    {"type": "gamut", "gamut": "srgb", "opacity": 0.2},
+    {"type": "volume", "gamut": "srgb", "channel": "h", "range": [90, 270]}
+  ]
+}

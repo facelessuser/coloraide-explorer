@@ -102,6 +102,15 @@ def plot_slice(layer, scene):
     }
 
 
+def plot_volume(layer, scene):
+    """Volumes are cut out of a gamut as well, only that there is something left between two cuts."""
+
+    channel, span = layer['channel'], layer['range']
+    if span and span[0] > span[1] and SPACES[scene['space']]['cuts'][channel] >= 0:
+        raise SceneError(f"'range' should go from the lowest to the highest value of {channel}, only hues go around")
+    return {'tint': shade(layer, 'color', scene), 'slice': {'channel': channel, 'range': span}}
+
+
 def plot_colors(layer, scene):
     """Plot colors."""
 
@@ -777,6 +786,19 @@ LAYERS.update({
             'channel': ('text', ''),
             'at': ('number?', None),
             'through': ('color', ''),
+            'opacity': ('unit', 1),
+            'color': ('shade', ''),
+            'border': ('bool', True),
+            'within': ('choice', '', 'limits'),
+        },
+        solid=True
+    ),
+    'volume': Layer(
+        plot_volume, ['3d'],
+        {
+            'gamut': ('choice', 'srgb', 'gamuts'),
+            'channel': ('text', ''),
+            'range': ('span', None),
             'opacity': ('unit', 1),
             'color': ('shade', ''),
             'border': ('bool', True),
