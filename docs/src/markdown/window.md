@@ -49,6 +49,9 @@ There are tools in the corner when pointing at the scene, and they are always th
     Holding ++shift++ moves with any of them. If it already moves, it rotates in 3D, and zooms in everything else.
 
     In 3D, zooming gets closer when dragging up, and further away when dragging down.
+-   **Play** keeps rotating it around the vertical axis in 3D, until it is used again. It stops where it is by then. It waits
+    while holding on to the scene, which can still be dragged and zoomed, and also stops when going back to the initial view,
+    saving an image, or showing something that is not 3D. This is only for looking at it, so it is not a part of the scene.
 -   The **lock** keeps the proportions. Axes that have the same scale, as in a slice through Oklab or in a CIE diagram, are
     stretched to fill the plot with a range or a box, so distances and angles no longer look as they are. If it is locked,
     they keep their scale, and what is shown the other way follows. Other axes have no proportions to keep, and it is not
