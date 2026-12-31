@@ -246,6 +246,19 @@ def spectrum_outline(count):
     return outline
 
 
+def gather(hue):
+    """
+    Move a hue closer to the nearest corner of a cube, which is every 60 degrees, if it is no more than 15 away.
+
+    In spaces such as Oklab, surfaces can bend a lot right next to their edges, and more so for dark colors. What is
+    halfway between two corners is a lot more even, and wires, which are 15 degrees apart, stay where they are.
+    """
+
+    corner = round(hue / 60) * 60
+    away = abs(hue - corner) / 15
+    return hue if away >= 1 else corner + math.copysign(15 * away ** 1.5, hue - corner)
+
+
 def seed(gamut, h, r, l, count):
     """Get the color at a position in a gamut's lattice. All positions are from 0 to 1, `count` being the hues."""
 
@@ -271,7 +284,7 @@ def seed(gamut, h, r, l, count):
         return Color(gamut, [hue, r * cs.channels[1].high, l * cs.channels[2].high])
 
     # Any cube shaped gamut can be walked with HSL
-    rgb = Color.CS_MAP['hsl'].to_base([hue, r, l])
+    rgb = Color.CS_MAP['hsl'].to_base([gather(hue), r, l])
     if not isinstance(cs, RGBish):
         rgb = [alg.lerp(c.low, c.high, v) for c, v in zip(cs.channels, rgb)]
     return Color(gamut, rgb)

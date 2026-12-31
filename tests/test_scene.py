@@ -455,6 +455,22 @@ class TestSample(util.Case):
                 lowest = [positions[i + 2] for i in range(0, len(positions), 3 * (lights + 1))]
                 self.assertLess(max(v for v in lowest if v == v), 0.001)
 
+    def test_edge(self):
+        """Test that the fold next to blue is found in all rows, or a slice through it has a spike in some."""
+
+        blue = Color('blue').convert('oklch')['h']
+        hues, radii, lights = DETAIL['normal']
+        start = hues * 2 // 3
+        for gamut in ('srgb', 'srgb-linear'):
+            positions = self.sample(start - 1, start + 1, space='oklch', gamut=gamut, detail='normal')[0]
+            for l in range(1, lights // 2):
+                with self.subTest(gamut=gamut, row=l):
+                    places = [((n * (radii + 1) + radii) * (lights + 1) + l) * 3 for n in range(2)]
+                    beside, at = [math.degrees(math.atan2(positions[i + 1], positions[i])) % 360 for i in places]
+                    self.assertAlmostEqual(at, blue, 3)
+                    # Hues go up at first on the way to cyan
+                    self.assertGreater(beside, blue + 0.02)
+
     def test_saturated(self):
         """Test that solids don't end in a tip if colors are just as saturated all the way to black and white."""
 

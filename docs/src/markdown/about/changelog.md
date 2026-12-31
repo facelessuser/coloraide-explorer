@@ -9,6 +9,8 @@ icon: lucide/scroll-text
 -   **NEW**: A button next to the tools in 3D keeps rotating the scene.
 -   **FIX**: Gamuts in spaces such as HSL no longer end in a tip at black and white, which could be seen when cutting there.
 -   **FIX**: A cut at the very end of a channel, where there is nothing to remove, no longer covers gamuts with a lid.
+-   **FIX**: Gamuts are more exact next to their edges. Slices through dark blue in OkLCh could have a spike.
+-   **FIX**: Gamuts no longer stick out of their own circle here and there if the hues of a wheel are `even`.
 
 ## 0.1.0a12
 
