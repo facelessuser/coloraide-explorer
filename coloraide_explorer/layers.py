@@ -44,16 +44,25 @@ def dim(luminance):
     return Color('xyz-d65', [0, luminance, 0]).convert('lab-d65')['lightness']
 
 
+def check_peak(peak, space):
+    """Check if a gamut can have a white with this luminance."""
+
+    if peak is None:
+        return
+    if peak <= 0:
+        raise SceneError(f"'peak' should be more than 0, not {peak:g}")
+    if space and SPACES[space].get('flat') == 'free':
+        raise SceneError(f"{space} only has what its channels can make, which can't be any brighter")
+
+
 def plot_gamut(layer, scene):
     """Solids are sampled separately, all that is needed is their color, if they were given one."""
 
     tint = shade(layer, 'color', scene)
     peak = layer['peak']
-    if peak is not None and peak <= 0:
-        raise SceneError(f"'peak' should be more than 0, not {peak:g}")
+    # CIE diagrams don't depend on the space
+    check_peak(peak, '' if scene['view'] == 'cie' else scene['space'])
     if scene['view'] != 'cie':
-        if peak is not None and SPACES[scene['space']].get('flat') == 'free':
-            raise SceneError(f"{scene['space']} only has what its channels can make, which can't be any brighter")
         for name in (layer['gamut'], layer['within']):
             if name and SPACES[scene['space']].get('flat') == 'free' and not holds(name, scene['space']):
                 raise SceneError(f"Only gamuts that have all of {scene['space']} can be shown in it, not {name}")
@@ -93,6 +102,7 @@ def plot_slice(layer, scene):
     """Slices are cut out of a gamut that is sampled separately, all that is needed is where, and their color."""
 
     through = layer['through']
+    check_peak(layer['peak'], scene['space'])
     return {
         'tint': shade(layer, 'color', scene),
         'slice': {
@@ -106,6 +116,7 @@ def plot_volume(layer, scene):
     """Volumes are what a cut leaves of a gamut, which works the same way as the cut of the scene."""
 
     channel, through, span = layer['channel'], layer['through'], layer['range']
+    check_peak(layer['peak'], scene['space'])
     if span and span[0] > span[1] and SPACES[scene['space']]['cuts'][channel] >= 0:
         raise SceneError(f"'range' should go from the lowest to the highest value of {channel}, only hues go around")
     return {
@@ -798,6 +809,7 @@ LAYERS.update({
             'color': ('shade', ''),
             'border': ('bool', True),
             'within': ('choice', '', 'limits'),
+            'peak': ('number?', None),
         },
         solid=True
     ),
@@ -814,6 +826,7 @@ LAYERS.update({
             'color': ('shade', ''),
             'border': ('bool', True),
             'within': ('choice', '', 'limits'),
+            'peak': ('number?', None),
         },
         solid=True
     ),

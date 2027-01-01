@@ -122,6 +122,19 @@ SCENES = {
             ('volume', {'layers': [{'type': 'volume', 'border': False, **cut}]})
         )
     },
+    # The same for what is brighter than SDR, which slices go up to as well
+    **{
+        f'bright-{name}': {'space': 'oklch', **options} for name, options in (
+            ('cut', {'cut': {'channel': 'l', 'range': [0.5, 1.2]}, 'layers': [{**GAMUT, 'peak': 1000}]}),
+            ('volume', {'layers': [
+                {'type': 'volume', 'border': False, 'channel': 'l', 'range': [0.5, 1.2], 'peak': 1000}
+            ]}),
+            *((f'slice-{peak}', {'layers': [
+                {**GAMUT, 'style': 'wire', 'color': 'white', 'peak': 1000},
+                {'type': 'slice', 'channel': 'l', 'at': 1.1, 'color': 'red', 'peak': peak}
+            ]}) for peak in (None, 1000))
+        )
+    },
     # Cutting what is already cut is the same the other way around
     **{
         f'range-all-{flip}-{name}': {'space': 'oklch', 'cut': {**cut, 'all': True}, 'layers': [
@@ -608,6 +621,18 @@ class TestRender(unittest.TestCase):
                 self.assertGreater(self.share(f'range-{name}-cut', self.vivid), 0.01)
                 # Only edges can be slightly different
                 self.assertLess(sum(abs(a - b) > 24 for a, b in zip(cut, volume)) / len(cut), 0.001)
+
+    def test_peak(self):
+        """Test that slices and volumes can be as bright as the gamut that they are a part of."""
+
+        def red(r, g, b):
+            return r > 100 and max(g, b) < 60
+
+        cut, volume = (self.images[f'bright-{n}'].tobytes() for n in ('cut', 'volume'))
+        self.assertGreater(self.share('bright-cut', self.vivid), 0.01)
+        self.assertLess(sum(abs(a - b) > 24 for a, b in zip(cut, volume)) / len(cut), 0.001)
+        self.assertGreater(self.share('bright-slice-1000', red), 0.01)
+        self.assertLess(self.share('bright-slice-None', red), 0.001)
 
     def test_fill(self):
         """Test that a gamut fills the plot, even if it is slightly larger than a whole step of the grid."""

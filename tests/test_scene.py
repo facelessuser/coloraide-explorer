@@ -604,6 +604,11 @@ class TestSample(util.Case):
                 layers = [{'type': 'gamut', 'gamut': 'prophoto-rgb', 'peak': peak}]
                 plots = scene.plot(scene.normalize({'view': '2d', 'space': space, 'layers': layers}))['plots']
                 self.assertIn(text, plots[0]['error'])
+        for kind in ('slice', 'volume'):
+            with self.subTest(kind=kind):
+                layers = [{'type': kind, 'peak': 0}]
+                plots = scene.plot(scene.normalize({'space': 'oklch', 'layers': layers}))['plots']
+                self.assertIn('more than 0', plots[0]['error'])
 
     def test_within(self):
         """Test that a solid can be brought into another gamut, leaving what already was inside as it is."""

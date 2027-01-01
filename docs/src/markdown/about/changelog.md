@@ -3,6 +3,10 @@ icon: lucide/scroll-text
 ---
 # Changelog
 
+## 0.1.0b2
+
+-   **NEW**: Slices and volumes can have a `peak`, just like gamuts.
+
 ## 0.1.0b1
 
 -   **NEW**: Add the `volume` layer, which shows what is left of a single gamut after cutting it.

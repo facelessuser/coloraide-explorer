@@ -64,6 +64,7 @@ Field     | Default  | Description
 `color`   | `""`     | A single color to draw it in.
 `border`  | `true`   | Whether it has a border.
 `within`  | `""`     | Another gamut to bring it into. Only what is outside of it moves.
+`peak`    | `null`   | Luminance of its white in cd/m², the same as for a [`gamut`](#gamut).
 
 ## Volume
 
@@ -92,5 +93,6 @@ Field     | Default  | Description
 `color`   | `""`     | A single color to draw it in.
 `border`  | `true`   | Whether there is a border where it is cut.
 `within`  | `""`     | Another gamut to bring it into. Only what is outside of it moves.
+`peak`    | `null`   | Luminance of its white in cd/m², the same as for a [`gamut`](#gamut).
 
 Hues go around, so `[330, 90]` is everything from 330° to 90°, by way of 0°. All other channels start with the lowest value.
