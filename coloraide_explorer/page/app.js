@@ -266,7 +266,7 @@ function sync(scene = renderer.scene, at = scene?.cut.at) {
     scene.cut = {...cut, at: cut.through || cut.at === null ? at : cut.at}
   }
   if (scene === renderer.scene) {
-    const movable = layers.filter(l => ['slice', 'volume'].includes(l.type) && (!l.through || l.range))
+    const movable = layers.filter(l => l.type === 'area' || (['slice', 'volume'].includes(l.type) && (!l.through || l.range)))
     movable.forEach(l => renderer.slide(identify(l), l))
   }
 }
@@ -1137,6 +1137,73 @@ function tieRange(layer, names, made, change = null) {
   }
 }
 
+function shownChannels() {
+  // The channels that a slice shows, what is across being first
+
+  const {names, slices, kind, flat} = info.spaces[state.space]
+  const {cut: {channel}, plane} = state
+  if (flat === 'free') {
+    return names.filter(n => n !== channel && !(n in plane.fixed))
+  }
+  if (flat) {
+    // One of the channels is what the others leave
+    return channel === names[0] ? names.slice(1, 3) : [names[channel === names[1] ? 2 : 1], names[0]]
+  }
+  return slices[channel] < 0 ? [kind === 'polar' ? names[1] : 'chroma', names[2]] : names.filter(n => n !== channel)
+}
+
+function limitArea(layer, rebuild) {
+  // Create what limits an area to a range of each of the channels that are shown
+
+  return shownChannels().flatMap(channel => {
+    const box = element('input', {type: 'checkbox', checked: Boolean(layer.ranges[channel]), id: `field-${counter++}`})
+    const change = range => {
+      layer.ranges = {...layer.ranges, [channel]: range}
+      if (!range) {
+        delete layer.ranges[channel]
+      }
+    }
+    box.onchange = () => {
+      // Half of it, so that there is something to drag on both ends
+      const [lo, hi] = cutRange(channel)
+      change(box.checked && [0.25, 0.75].map(t => Number((lo + (hi - lo) * t).toPrecision(4))))
+      rebuild()
+      refresh({animate: false})
+    }
+    const made = [element('label', {htmlFor: box.id, textContent: `Limit ${channel}`}), box]
+    if (box.checked) {
+      // To what creates the controls, each is a layer with a single range
+      const part = {
+        type: 'area',
+        channel,
+        get range() { return layer.ranges[channel] },
+        set range(range) { change(range) }
+      }
+      const pair = controls(part, {range: {kind: 'span'}}, ['range'], () => {
+        if (!part.range) {
+          rebuild()
+        }
+        refresh({animate: false})
+      }, {range: 'Between'})
+      const fill = tieRange(part, ['range'], pair, () => {
+        if (renderer.solids.some(s => s.key === identify(layer))) {
+          moved()
+        } else {
+          // There was something wrong with it
+          refresh({animate: false, dragging: true})
+        }
+      })
+      sliders.push(() => {
+        if (part.range) {
+          fill('range')
+        }
+      })
+      made.push(...pair)
+    }
+    return made
+  })
+}
+
 function ranging(layer, rebuild) {
   // Create what turns the cut of a volume into two, and back
   const box = element('input', {type: 'checkbox', checked: Boolean(layer.range), id: `field-${counter++}`})
@@ -1459,6 +1526,8 @@ function buildLayers() {
     const fields = info.layers[layer.type]
     const names = Object.keys(fields).filter(
       name => suits(`${layer.type}.${name}`) && (name !== 'face' || layer.style === 'wire') &&
+        // Each channel has a range of its own
+        name !== 'ranges' &&
         // A volume is cut either once or twice
         (layer.type !== 'volume' || !(layer.range ? ['at', 'through'] : ['range']).includes(name))
     )
@@ -1487,6 +1556,8 @@ function buildLayers() {
     } else if (layer.type === 'volume' && names.length) {
       changed = (layer.range ? tieRange : tie)(layer, names, made)
       made.splice(names.indexOf('channel') * 2 + 2, 0, ...ranging(layer, rebuild))
+    } else if (layer.type === 'area' && names.length) {
+      made.splice(names.indexOf('gamut') * 2 + 2, 0, ...limitArea(layer, rebuild))
     }
     box.append(
       element('header', {}, handle, visible, toggle, pencil, duplicate, remove),
@@ -1507,6 +1578,10 @@ function cutRange(channel = state.cut.channel) {
   }
   const d = slices[channel]
   const {fit} = renderer
+  if (d === undefined) {
+    // The chroma of spaces that have no channel for it
+    return [0, fit ? Math.max(...[...fit.lo.slice(0, 2), ...fit.hi.slice(0, 2)].map(Math.abs)) : 1]
+  }
   if (fit && kind === 'polar' && d === 1) {
     return [0, fit.hi[0]]
   }
@@ -1538,6 +1613,13 @@ function buildAxes() {
   $('cut').replaceChildren(...controls(state.plane, info.plane, stacked.includes(state.view) ? ['x'] : ['x', 'y'], moved))
 }
 
+function limitAreas() {
+  // What areas can be limited to depends on the channels that are shown
+  if (state.layers.some(l => l.type === 'area')) {
+    buildLayers()
+  }
+}
+
 function holdAnother(free, limits, release) {
   // The controls for what a slice has to hold as well if there are four channels
 
@@ -1552,6 +1634,7 @@ function holdAnother(free, limits, release) {
   select.onchange = () => {
     plane.fixed = {[select.value]: 0}
     showAll()
+    limitAreas()
     refresh()
     buildCut()
   }
@@ -1671,6 +1754,7 @@ function buildCut() {
       plane.fixed = {}
     }
     fillSlices(state)
+    limitAreas()
     refresh()
     buildCut()
     faceCut()
@@ -1909,6 +1993,7 @@ function leaveSpace() {
       l.channel = ''
     }
   })
+  state.layers.filter(l => l.type === 'area').forEach(l => { l.ranges = {} })
 }
 
 function buildFilters() {
@@ -2005,7 +2090,7 @@ async function refresh({animate = true, dragging = false} = {}) {
     if (id !== latest) {
       return
     }
-    // The camera, the cut, slices, and volumes can be moved while waiting
+    // The camera, the cut, slices, volumes, and areas can be moved while waiting
     sync(ready.scene, ready.at)
     renderer.update(ready)
     sliders.forEach(follow => follow())

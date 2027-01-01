@@ -96,3 +96,33 @@ Field     | Default  | Description
 `peak`    | `null`   | Luminance of its white in cd/m², the same as for a [`gamut`](#gamut).
 
 Hues go around, so `[330, 90]` is everything from 330° to 90°, by way of 0°. All other channels start with the lowest value.
+
+## Area
+
+`area` shows a part of a gamut in 2D, which is what is between some values of the channels that the slice shows. It is always
+on top of every `gamut`, so one that is gray, or has a low `opacity`, shows where the area is.
+
+![A part of a slice through sRGB](../images/diagrams/area-2d.png#only-dark)
+![A part of a slice through sRGB](../images/diagrams/area-2d-light.png#only-light)
+
+```json
+--8<-- "area-2d.json"
+```
+
+
+Field       | Default  | Description
+----------- | -------- | -----------
+`gamut`     | `"srgb"` | Gamut to show.
+`ranges`    | `{}`     | Where it starts and ends, for any of the channels.
+`flip`      | `false`  | Show everything but what is in between.
+`opacity`   | `1`      | How opaque it is, from 0 to 1.
+`color`     | `""`     | A single color to draw it in.
+`border`    | `true`   | Whether it has a border.
+`within`    | `""`     | Another gamut to bring it into. Only what is outside of it moves.
+`peak`      | `null`   | Luminance of its white in cd/m², the same as for a [`gamut`](#gamut).
+
+-   Channels without a range are not limited, and ranges of channels that the slice doesn't show make no difference. They do
+    once it holds another channel, and shows them.
+-   On a color wheel, a range of hues is a wedge, and one of chroma is a ring. As with a `volume`, hues go around.
+-   In spaces like Oklab, a slice through hue is limited by `chroma`, even if there is no such channel.
+-   If both sides of a slice through hue are shown, a range of chroma is on both of them.

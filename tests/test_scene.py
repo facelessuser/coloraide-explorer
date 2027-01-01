@@ -604,10 +604,10 @@ class TestSample(util.Case):
                 layers = [{'type': 'gamut', 'gamut': 'prophoto-rgb', 'peak': peak}]
                 plots = scene.plot(scene.normalize({'view': '2d', 'space': space, 'layers': layers}))['plots']
                 self.assertIn(text, plots[0]['error'])
-        for kind in ('slice', 'volume'):
+        for kind, view in (('slice', '3d'), ('volume', '3d'), ('area', '2d')):
             with self.subTest(kind=kind):
                 layers = [{'type': kind, 'peak': 0}]
-                plots = scene.plot(scene.normalize({'space': 'oklch', 'layers': layers}))['plots']
+                plots = scene.plot(scene.normalize({'view': view, 'space': 'oklch', 'layers': layers}))['plots']
                 self.assertIn('more than 0', plots[0]['error'])
 
     def test_within(self):
@@ -659,7 +659,9 @@ class TestPlot(util.Case):
                     p = result['plots'][0]
                     curves = result['chart'] and result['chart']['curves']
                     drawn = bool(p['marks'] or p['lines'] or p['regions'] or curves)
-                    if (name == 'gamut' and view in ('3d', '2d')) or (name in ('slice', 'volume') and view == '3d'):
+                    if (name == 'gamut' and view in ('3d', '2d')) or (
+                        name in ('slice', 'volume') and view == '3d'
+                    ) or (name, view) == ('area', '2d'):
                         # Solids are sampled separately
                         self.assertEqual(p['report'], [])
                     elif (name, view) == ('mapped', '2d'):
@@ -704,6 +706,30 @@ class TestPlot(util.Case):
             with self.subTest(range=wrong):
                 self.fails("'range' should be null, or a list", {'layers': [{'type': 'volume', 'range': wrong}]})
         self.fails("Layer 1 (volume): oklch cannot be cut along 'c'", {'layers': [{'type': 'volume', 'channel': 'c'}]})
+
+    def test_area(self):
+        """Test what areas can be limited by."""
+
+        def find(space, ranges):
+            given = {'view': '2d', 'space': space, 'layers': [{'type': 'area', 'ranges': ranges}]}
+            return scene.plot(scene.normalize(given))['plots'][0].get('error')
+
+        for space, ranges in (
+            ('oklch', {}), ('oklch', {'l': [0.2, 0.5], 'c': [0, 0.1], 'h': [330, 90]}), ('oklch', {'c': None}),
+            ('oklab', {'chroma': [0.1, 0.2], 'a': [-0.1, 0.1]}), ('cmyk', {'k': [0, 0.5]}), ('srgb', {'r': [0, 0.5]})
+        ):
+            with self.subTest(space=space, ranges=ranges):
+                self.assertIsNone(find(space, ranges))
+        for space, ranges, text in (
+            ('oklch', {'x': [0, 1]}, "cannot have 'x', only: h, c, l"),
+            ('oklch', {'chroma': [0, 1]}, "cannot have 'chroma'"),
+            ('oklch', {'l': [0.5, 0.2]}, 'The range of l should go from the lowest to the highest value'),
+            ('oklab', {'chroma': [0.5, 0.2]}, 'The range of chroma should go from the lowest'),
+            ('oklch', {'l': [0.5]}, 'The range of l should be null, or a list'),
+            ('oklch', {'l': 0.5}, 'The range of l should be null, or a list')
+        ):
+            with self.subTest(space=space, ranges=ranges):
+                self.assertIn(text, find(space, ranges) or '')
 
     def test_every_space(self):
         """Test that things can be placed in every space."""

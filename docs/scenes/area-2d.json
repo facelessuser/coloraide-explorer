@@ -1,0 +1,10 @@
+{
+  "title": "A Part of sRGB",
+  "view": "2d",
+  "space": "oklch",
+  "cut": {"channel": "h", "at": 30},
+  "layers": [
+    {"type": "gamut", "gamut": "srgb", "color": "gray", "opacity": 0.3},
+    {"type": "area", "gamut": "srgb", "ranges": {"c": [0.08, 0.16], "l": [0.45, 0.7]}}
+  ]
+}

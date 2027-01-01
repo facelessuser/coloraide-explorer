@@ -7,6 +7,7 @@ needs a browser. Without one it is skipped, except where tests are automated, as
 import json
 import math
 import os
+import statistics
 import subprocess
 import sys
 import tempfile
@@ -31,6 +32,18 @@ BALL = {
     ]
 }
 LINE = {'type': 'interpolate', 'colors': ['cyan', 'red'], 'thickness': 3}
+# Every way that there is to lay out a slice, as each has its own way to tell what is in an area
+AREAS = [
+    ('box', 'oklch', 'h', 30, {'c': [0.08, 0.16], 'l': [0.4, 0.7]}, {}),
+    ('both', 'oklch', 'h', 30, {'c': [0.05, 0.12], 'l': [0.3, 0.8]}, {'opposite': True}),
+    ('wedge', 'oklch', 'l', 0.6, {'c': [0.06, 0.14], 'h': [330, 90]}, {}),
+    ('wide', 'oklch', 'l', 0.6, {'c': [0.06, 0.14], 'h': [30, 330]}, {}),
+    ('even', 'oklch', 'l', 0.6, {'c': [0.06, 0.14], 'h': [330, 90]}, {'even': True}),
+    ('unrolled', 'oklch', 'l', 0.6, {'c': [0.06, 0.14], 'h': [330, 90]}, {'polar': False}),
+    ('tube', 'oklch', 'c', 0.1, {'l': [0.4, 0.7], 'h': [60, 200]}, {}),
+    ('chroma', 'oklab', 'hue', 30, {'chroma': [0.05, 0.12]}, {}),
+    ('inks', 'cmyk', 'k', 0, {'c': [0.2, 0.6], 'm': [0.3, 0.9]}, {})
+]
 SCENES = {
     'dashes': {
         'view': 'reflectance', 'layers': [{'type': 'reflectance', 'colors': ['orange'], 'parts': True, 'casing': True}]
@@ -215,6 +228,35 @@ SCENES = {
         } for suffix, options in (
             ('', {}), ('-borderless', {'border': False}), ('-clear', {'opacity': 0.3, 'border': False})
         )
+    },
+    # What is in an area, and everything else, which together are all of a slice
+    **{
+        f'area-{name}-{part}': {
+            'view': '2d', 'space': space, 'cut': {'channel': channel, 'at': at}, 'plane': plane, 'layers': [
+                {'type': 'area', 'ranges': {} if part == 'whole' else ranges, 'color': color, 'border': False,
+                 'flip': part == 'rest'}
+            ]
+        } for name, space, channel, at, ranges, plane in AREAS
+        for part, color in (('in', 'red'), ('rest', 'blue'), ('whole', 'red'))
+    },
+    **{
+        f'area{suffix}': {
+            'view': '2d', 'space': 'oklch', 'cut': {'channel': 'h', 'at': 30}, 'layers': [
+                {'type': 'area', 'ranges': {'c': [0.05, 0.1], 'l': [0.5, 0.7]}, 'color': 'red', **options},
+                # Areas are on top of this, no matter that it is larger, or comes last
+                {'type': 'gamut', 'gamut': gamut, 'color': 'blue', 'style': 'cloud'}
+            ]
+        } for suffix, gamut, options in (
+            ('', 'srgb', {}), ('-borderless', 'srgb', {'border': False}), ('-larger', 'rec2020', {}),
+            ('-clear', 'srgb', {'opacity': 0})
+        )
+    },
+    # Gray is exactly in the middle of the first one, and next to it in the other one
+    **{
+        f'unrolled-{space}': {
+            'view': '2d', 'space': space, 'cut': {'channel': channel, 'at': at}, 'plane': {'polar': False},
+            'layers': [{'type': 'gamut', 'style': 'cloud', 'color': 'red', 'opacity': 0.3}]
+        } for space, channel, at in (('oklch', 'l', 0.6), ('cam16-jmh', 'j', 50))
     },
     'cut': {'layers': [GAMUT], 'cut': {'channel': 'h', 'at': 30}},
     'cut-wire': {'space': 'oklab', 'layers': [{**GAMUT, 'style': 'wire'}], 'cut': {'channel': 'l', 'at': 0.6}},
@@ -699,6 +741,56 @@ class TestRender(unittest.TestCase):
         self.assertGreater(self.share('volume', bright), self.share('volume-borderless', bright) + 0.002)
         self.assertLess(self.share('volume-clear', red(100)), self.share('volume', red(100)) * 0.1)
         self.assertGreater(self.share('volume-clear', red(20)), self.share('volume', red(100)) * 0.5)
+
+    def test_unrolled(self):
+        """Test that nothing is drawn twice, or missing, where a slice that is unrolled has the least chroma."""
+
+        for space in ('oklch', 'cam16-jmh'):
+            with self.subTest(space=space):
+                image = self.images[f'unrolled-{space}']
+                # Each column goes from the plot, over what is red, to what is below it, with lines of the grid on it
+                levels = [
+                    [r - max(g, b) for r, g, b in image.crop((x, 0, x + 1, image.height)).get_flattened_data()]
+                    for x in range(image.width // 5, image.width * 4 // 5, 7)
+                ]
+                most = max(max(column) for column in levels)
+                usual = statistics.median(v for column in levels for v in column if v > 20)
+                self.assertLess(most, usual * 1.3)
+                for column in levels:
+                    shown = [i for i, v in enumerate(column) if v > 20]
+                    self.assertEqual(len(shown), shown[-1] - shown[0] + 1)
+
+    def test_area_parts(self):
+        """Test that areas have everything that is in their ranges, and that what is left has everything else."""
+
+        def red(r, g, b):
+            return r > 200 and max(g, b) < 60
+
+        def blue(r, g, b):
+            return b > 200 and max(r, g) < 60
+
+        for name, *_ in AREAS:
+            with self.subTest(name=name):
+                parts = [self.share(f'area-{name}-{part}', test) for part, test in (('in', red), ('rest', blue))]
+                self.assertGreater(min(parts), 0.01)
+                self.assertAlmostEqual(sum(parts) / self.share(f'area-{name}-whole', red), 1, delta=0.01)
+        # These are a known part of all that there is
+        box = self.share('area-inks-in', red) / self.share('area-inks-whole', red)
+        self.assertAlmostEqual(box, 0.4 * 0.6, delta=0.005)
+
+    def test_area(self):
+        """Test that an area is on top of gamuts, and can have a border, and be seen through."""
+
+        def red(r, g, b):
+            return r > 200 and max(g, b) < 60
+
+        def bright(*rgb):
+            return min(rgb) > 200
+
+        self.assertGreater(self.share('area', red), 0.01)
+        self.assertGreater(self.share('area-larger', red), 0.001)
+        self.assertEqual(self.share('area-clear', red), 0)
+        self.assertGreater(self.share('area', bright), self.share('area-borderless', bright) * 2)
 
     def test_solid(self):
         """Test that a gamut has all kinds of colors, and that there are none without it."""

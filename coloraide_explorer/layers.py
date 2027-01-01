@@ -16,7 +16,7 @@ from .charts import (
     plot_easing, plot_gamut_sweep, plot_reflectance, plot_tone_curve, plot_tone_sweep, spots
 )
 from .color import Color
-from .fields import CHOICES, LAYERS, SOLID, SPACES, TONES, Layer, SceneError, parse
+from .fields import CHOICES, KINDS, LAYERS, SOLID, SPACES, TONES, Layer, SceneError, parse
 from .geometry import (
     SDR, Surface, alike, describe, flatten, gauge, height, laid, lattice, line, mark, place, point, reach, seen,
     shade, show, spot, spread, surfaces, tell
@@ -128,6 +128,24 @@ def plot_volume(layer, scene):
             'flip': layer['flip']
         }
     }
+
+
+def plot_area(layer, scene):
+    """Areas are what is between some values of the channels that a slice shows, so only check those."""
+
+    check_peak(layer['peak'], scene['space'])
+    lay = SPACES[scene['space']]
+    # A slice through hue shows chroma, which spaces like Oklab don't have as a channel
+    known = [*lay['names'], *(['chroma'] if lay['kind'] == 'lab' else [])]
+    test, expected = KINDS['span']
+    for name, span in layer['ranges'].items():
+        if name not in known:
+            raise SceneError(f"'ranges' cannot have '{name}', only: {', '.join(known)}")
+        if not test(span):
+            raise SceneError(f"The range of {name} should be {expected}, not {span!r}")
+        if span and span[0] > span[1] and not (lay['kind'] == 'polar' and name == lay['names'][0]):
+            raise SceneError(f"The range of {name} should go from the lowest to the highest value, only hues go around")
+    return {'tint': shade(layer, 'color', scene)}
 
 
 def plot_colors(layer, scene):
@@ -828,6 +846,23 @@ LAYERS.update({
             'within': ('choice', '', 'limits'),
             'peak': ('number?', None),
         },
+        solid=True
+    ),
+    'area': Layer(
+        plot_area, ['2d'],
+        {
+            'gamut': ('choice', 'srgb', 'gamuts'),
+            'ranges': ('options', {}),
+            'flip': ('bool', False),
+            'opacity': ('unit', 1),
+            'color': ('shade', ''),
+            'border': ('bool', True),
+            'within': ('choice', '', 'limits'),
+            'peak': ('number?', None),
+            'thickness': ('times', 1),
+        },
+        # Its border is that of a gamut, which has no border of its own in 2D either
+        lines=False,
         solid=True
     ),
     'colors': Layer(
