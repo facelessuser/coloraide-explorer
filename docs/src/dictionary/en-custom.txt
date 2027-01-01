@@ -29,6 +29,7 @@ Pyodide
 RGB
 Reflectance
 SDR
+trackpad
 UCS
 WebGL
 XYZ

@@ -1,6 +1,6 @@
 # Charts
 
-All of the other views are line charts. Point at one to see the values of every curve. Drag, scroll, and double-click as in 2D,
+All of the other views are line charts. Point at one to see the values of every curve. Drag and double-click as in 2D,
 [`plane.x`](2d.md#plane) being the range to show.
 
 Curves have the colors of a palette that depends on the theme. If two of them are the same, they take turns, as only the last

@@ -6,6 +6,7 @@ icon: lucide/scroll-text
 ## 0.1.0b2
 
 -   **NEW**: Slices and volumes can have a `peak`, just like gamuts.
+-   **NEW**: In everything but 3D, scrolling only zooms while holding ++ctrl++ or ++cmd++. Dragging and pinching still do.
 
 ## 0.1.0b1
 

@@ -10,11 +10,14 @@ The scene is on one side, and everything that can be changed is on the other. Ch
 
 ## Looking Around
 
-View            | Drag                       | ++shift++ and drag | Scroll | Double-click
---------------- | -------------------------- | ------------------ | ------ | ------------
-3D              | Rotate                     | Move               | Zoom   | Back to the initial view
-2D, CIE, charts | [Zoom](#zooming-in) to it  | Move               | Zoom   | Back to the initial view
-Color wheels    | [Zoom](#zooming-in) to it  |                    | Zoom   | Back to the initial view
+View            | Drag                       | ++shift++ and drag | Scroll                   | Double-click
+--------------- | -------------------------- | ------------------ | ------------------------ | ------------
+3D              | Rotate                     | Move               | Zoom                     | Back to the initial view
+2D, CIE, charts | [Zoom](#zooming-in) to it  | Move               | Zoom if holding ++ctrl++ | Back to the initial view
+Color wheels    | [Zoom](#zooming-in) to it  |                    | Zoom if holding ++ctrl++ | Back to the initial view
+
+Scrolling is easy to do by accident, so it only zooms on its own in 3D. On a Mac, ++cmd++ works as well. Pinching on a
+trackpad zooms everywhere.
 
 After clicking on the scene, the arrow keys rotate or move it, and ++plus++ and ++minus++ zoom. In 3D, hold ++shift++ for the
 arrow keys to move it.
