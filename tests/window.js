@@ -868,7 +868,7 @@ const TESTS = {
   async 'moves add up'() {
     // Whether each is drawn or not before the next must not make a difference
     for (const [scene, moves] of [
-      [{view: '2d', space: 'oklab', cut: {channel: 'l', at: 0.7}}, ['ArrowLeft', 'ArrowUp', '+', 'scroll', 'ArrowLeft']],
+      [{view: '2d', space: 'oklab', cut: {channel: 'l', at: 0.7}}, ['ArrowLeft', 'ArrowUp', '+', 'pinch', 'ArrowLeft']],
       // A wheel
       [{view: '2d', space: 'oklch', cut: {channel: 'l', at: 0.7}}, ['+', 'pinch', '+']],
       [{view: 'easing', layers: [{type: 'easing'}]}, ['+', 'ArrowLeft', 'ArrowUp']],
