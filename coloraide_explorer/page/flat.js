@@ -14,7 +14,7 @@ const SLACK = 1e-5
 const CLOSE = 1e-5
 // How many hues a straight line can go through, and how far off they can be halfway, before it has to be split
 const WIDE = TAU / 36
-const OFF = TAU / 720
+const OFF = TAU / 1440
 
 // Which wavelengths to name if there isn't room for all of them
 const RANK = [50, 20, 10, 5, 1]

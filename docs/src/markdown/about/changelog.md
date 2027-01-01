@@ -8,6 +8,8 @@ icon: lucide/scroll-text
 -   **NEW**: Add the `area` layer, which shows a part of a gamut in 2D, limited by ranges of the channels that are shown.
 -   **NEW**: Slices and volumes can have a `peak`, just like gamuts.
 -   **NEW**: In everything but 3D, scrolling only zooms while holding ++ctrl++ or ++cmd++. Dragging and pinching still do.
+-   **NEW**: What is cut in 3D, and what slice is shown in 2D, are both called "Cut" in the window.
+-   **FIX**: The name of a gamut that is only filled in says `fill` in 2D and CIE diagrams, the same as its style.
 -   **FIX**: Gamuts that can be seen through no longer have a strip, or holes, next to gray if a slice has hue along the
     bottom.
 

@@ -1029,6 +1029,19 @@ const TESTS = {
     same([state().layers[1].channel, state().layers[1].range], ['l', null], 'volume in another space')
   },
 
+  async 'call things the same'() {
+    const named = () => [
+      $('cut-title').textContent,
+      document.querySelector('#layers .toggle').textContent,
+      control('Style', 'layers').selectedOptions[0].text
+    ]
+    await show({layers: [{type: 'gamut', style: 'cloud'}]})
+    same(named(), ['Cut', 'gamut · srgb · cloud', 'cloud'], 'names in 3D')
+    set(control('View'), '2d')
+    await settle()
+    same(named(), ['Cut', 'gamut · srgb · fill', 'fill'], 'names in 2D')
+  },
+
   async 'limit an area'() {
     const layers = [{type: 'gamut', color: 'gray', opacity: 0.3}, {type: 'area'}]
     await show({view: '2d', space: 'oklch', cut: {channel: 'h', at: 30}, layers})

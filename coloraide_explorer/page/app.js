@@ -849,6 +849,9 @@ function tint(box, several = false) {
   return element('div', {className: several ? 'tint several' : 'tint'}, box, element('div', {className: 'swatches'}))
 }
 
+// What to call a style. There are no points on a slice, it is just filled in.
+const nameStyle = style => style === 'cloud' && state.view !== '3d' ? 'fill' : style
+
 // What to call a cut along a channel
 const crossing = ([name, d]) => new Option(d < 0 ? `Through ${name}` : `Across ${name}`, name)
 
@@ -874,8 +877,7 @@ function widget(name, {kind, choices}, target, apply) {
     // There is no room for more than three channels in 3D
     const fits = c => choices !== 'spaces' || state.view !== '3d' || !info.spaces[c].flat
     const select = element('select', {multiple: several}, ...info.choices[choices].filter(fits).map(c => {
-      // There are no points on a slice, it is just filled in
-      return new Option(choices === 'styles' && c === 'cloud' && state.view !== '3d' ? 'fill' : choices === 'filters' && !c ? 'none' : c, c)
+      return new Option(choices === 'styles' ? nameStyle(c) : choices === 'filters' && !c ? 'none' : c, c)
     }))
     select.dataset.choices = choices
     if (several) {
@@ -1223,7 +1225,7 @@ function summarize(layer) {
   // Tell layers of the same type apart by the first two things that are text, which are what they are about
   return Object.keys(info.layers[layer.type])
     .slice(0, 3)
-    .map(name => [layer[name]].flat())
+    .map(name => [name === 'style' ? nameStyle(layer.style) : layer[name]].flat())
     .filter(values => values.length && values.every(v => v && typeof v === 'string'))
     .slice(0, 2)
     .map(values => values.join(', '))
@@ -1728,7 +1730,7 @@ function buildCut() {
   }
   const {cut, plane} = state
   const flat = state.view === '2d'
-  $('cut-title').textContent = flat ? 'Slice' : 'Cut open'
+  $('cut-title').textContent = 'Cut'
   const {cuts, slices, names, kind: arranged} = info.spaces[state.space]
   const {flat: extra, limits} = info.spaces[state.space]
   const free = extra === 'free' ? names.filter(n => n !== cut.channel) : []
