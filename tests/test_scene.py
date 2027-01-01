@@ -132,10 +132,14 @@ class TestNormalize(util.Case):
         self.fails('Filter: ', {'filter': {'name': 'deutan', 'options': {'method': 'nope'}}})
 
     def test_tube(self):
-        """Test that chroma can only be sliced when it is laid flat."""
+        """Test that chroma can be cut, but only laid flat if it is a channel."""
 
-        self.fails('cannot be cut along', {'cut': {'channel': 'c'}})
-        self.assertEqual(scene.normalize({'view': '2d', 'cut': {'channel': 'c'}})['cut']['channel'], 'c')
+        for view in ('3d', '2d'):
+            self.assertEqual(scene.normalize({'view': view, 'cut': {'channel': 'c'}})['cut']['channel'], 'c')
+        cut = {'space': 'oklab', 'cut': {'channel': 'chroma'}}
+        self.assertEqual(scene.normalize(cut)['cut']['channel'], 'chroma')
+        self.fails('cannot be cut along', {'view': '2d', **cut})
+        self.fails('cannot be cut along', {'space': 'srgb', 'cut': {'channel': 'chroma'}})
 
 
 class TestTrim(util.Case):
@@ -685,7 +689,7 @@ class TestPlot(util.Case):
         for channel in ('l', 'h'):
             with self.subTest(channel=channel):
                 self.assertAlmostEqual(find(channel=channel, at=0, through='orange')['at'], color[channel])
-        self.fails("Layer 1 (slice): oklch cannot be cut along 'c'", {'layers': [{'type': 'slice', 'channel': 'c'}]})
+        self.fails("Layer 1 (slice): oklch cannot be cut along 'x'", {'layers': [{'type': 'slice', 'channel': 'x'}]})
 
     def test_volume(self):
         """Test that volumes know what they are between."""
@@ -705,7 +709,7 @@ class TestPlot(util.Case):
         for wrong in ([0.5, 0.5], [0.5], ['a', 1], 0.5):
             with self.subTest(range=wrong):
                 self.fails("'range' should be null, or a list", {'layers': [{'type': 'volume', 'range': wrong}]})
-        self.fails("Layer 1 (volume): oklch cannot be cut along 'c'", {'layers': [{'type': 'volume', 'channel': 'c'}]})
+        self.fails("Layer 1 (volume): oklch cannot be cut along 'x'", {'layers': [{'type': 'volume', 'channel': 'x'}]})
 
     def test_area(self):
         """Test what areas can be limited by."""

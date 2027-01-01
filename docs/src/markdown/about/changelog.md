@@ -6,6 +6,7 @@ icon: lucide/scroll-text
 ## 0.1.0b2
 
 -   **NEW**: Add the `area` layer, which shows a part of a gamut in 2D, limited by ranges of the channels that are shown.
+-   **NEW**: Solids, slices, and volumes can be cut along chroma in 3D, which leaves the middle, what is around it, or a ring.
 -   **NEW**: Slices and volumes can have a `peak`, just like gamuts.
 -   **NEW**: In everything but 3D, scrolling only zooms while holding ++ctrl++ or ++cmd++. Dragging and pinching still do.
 -   **NEW**: What is cut in 3D, and what slice is shown in 2D, are both called "Cut" in the window.

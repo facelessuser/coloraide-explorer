@@ -97,6 +97,16 @@ Field     | Default  | Description
 
 Hues go around, so `[330, 90]` is everything from 330° to 90°, by way of 0°. All other channels start with the lowest value.
 
+A range of chroma is a ring, which shows how far each hue goes at the same chroma:
+
+![A ring of sRGB inside of all of it](../images/diagrams/ring-3d.png#only-dark)
+![A ring of sRGB inside of all of it](../images/diagrams/ring-3d-light.png#only-light)
+
+```json
+--8<-- "ring-3d.json"
+```
+
+
 ## Area
 
 `area` shows a part of a gamut in 2D, which is what is between some values of the channels that the slice shows. It is always

@@ -149,10 +149,10 @@ def reach(channel, through, space, lay=None):
 
     lay = lay or SPACES[space]
     position = place(parse(through), space, lay)
-    axis = lay['slices'][channel]
+    axis = lay['slices'].get(channel, 3)
     if axis < 0:
         return (math.atan2(position[1], position[0]) % math.tau) / math.tau * lay['turn']
-    return math.hypot(*position[:2]) if lay['kind'] == 'polar' and axis == 1 else position[axis]
+    return math.hypot(*position[:2]) if axis == 3 or (lay['kind'] == 'polar' and axis == 1) else position[axis]
 
 
 # ---- How colors are shown ----

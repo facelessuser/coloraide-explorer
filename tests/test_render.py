@@ -129,7 +129,9 @@ SCENES = {
             ('wedge', 'oklch', {'channel': 'h', 'range': [350, 80]}),
             ('wedge-flip', 'oklch', {'channel': 'h', 'range': [350, 80], 'flip': True}),
             ('axis', 'oklab', {'channel': 'a', 'range': [-0.05, 0.1]}),
-            ('axis-flip', 'oklab', {'channel': 'a', 'range': [-0.05, 0.1], 'flip': True})
+            ('axis-flip', 'oklab', {'channel': 'a', 'range': [-0.05, 0.1], 'flip': True}),
+            ('tube', 'oklch', {'channel': 'c', 'range': [0.05, 0.12]}),
+            ('tube-flip', 'oklab', {'channel': 'chroma', 'at': 0.1, 'flip': True})
         ) for kind, options in (
             ('cut', {'cut': cut, 'layers': [GAMUT]}),
             ('volume', {'layers': [{'type': 'volume', 'border': False, **cut}]})
@@ -150,11 +152,12 @@ SCENES = {
     },
     # Cutting what is already cut is the same the other way around
     **{
-        f'range-all-{flip}-{name}': {'space': 'oklch', 'cut': {**cut, 'all': True}, 'layers': [
+        f'range-all-{channel}-{flip}-{name}': {'space': 'oklch', 'cut': {**cut, 'all': True}, 'layers': [
             {'type': 'volume', 'border': False, **volume}
-        ]} for flip in (False, True) for name, cut, volume in (
-            ('one', {'channel': 'l', 'range': [0.4, 0.8]}, {'channel': 'h', 'range': [330, 90], 'flip': flip}),
-            ('other', {'channel': 'h', 'range': [330, 90], 'flip': flip}, {'channel': 'l', 'range': [0.4, 0.8]})
+        ]} for channel, part in (('h', [330, 90]), ('c', [0.05, 0.12])) for flip in (False, True)
+        for name, cut, volume in (
+            ('one', {'channel': 'l', 'range': [0.4, 0.8]}, {'channel': channel, 'range': part, 'flip': flip}),
+            ('other', {'channel': channel, 'range': part, 'flip': flip}, {'channel': 'l', 'range': [0.4, 0.8]})
         )
     },
     'range-all-left': {'space': 'oklch', 'cut': {'channel': 'h', 'range': [330, 90]}, 'layers': [
@@ -211,7 +214,21 @@ SCENES = {
             ('half', 'oklch', 'h', ([0, 180], [180, 360])),
             ('wedge', 'oklch', 'h', ([350, 80], [80, 350])),
             ('hue', 'oklab', 'hue', ([350, 80], [80, 350])),
-            ('axis', 'oklab', 'a', ([-1, 0.05], [0.05, 1]))
+            ('axis', 'oklab', 'a', ([-1, 0.05], [0.05, 1])),
+            ('tube', 'oklch', 'c', ([-1, 0.15], [0.15, 1])),
+            ('chroma', 'oklab', 'chroma', ([-1, 0.15], [0.15, 1]))
+        )
+    },
+    # Something that is on both sides of a wall that goes around and can be seen through
+    **{
+        f'hollow-{name}': {
+            'space': 'oklch', 'shading': False, 'walls': False, 'cut': {'channel': 'c', **cut}, 'layers': [
+                *([{'type': 'gamut', 'color': 'blue', 'opacity': 0.2}] if cut else []),
+                {'type': 'volume', 'channel': 'h', 'range': [0, 180], 'color': 'red', 'border': False, 'opacity': 0.7}
+            ]
+        } for name, cut in (
+            ('alone', {}), ('core', {'at': 0.1}), ('around', {'at': 0.1, 'flip': True}),
+            ('ring', {'range': [0.07, 0.14]}), ('gap', {'range': [0.07, 0.14], 'flip': True})
         )
     },
     **{
@@ -654,7 +671,8 @@ class TestRender(unittest.TestCase):
 
         for name, other in (
             *((n, f'{n}-volume') for n in (
-                'once', 'once-flip', 'through', 'light', 'light-flip', 'wedge', 'wedge-flip', 'axis', 'axis-flip'
+                'once', 'once-flip', 'through', 'light', 'light-flip', 'wedge', 'wedge-flip', 'axis', 'axis-flip',
+                'tube', 'tube-flip'
             )),
             ('light-flip', 'light-two'), ('wedge-flip', 'wedge-two')
         ):
@@ -692,13 +710,26 @@ class TestRender(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertGreater(self.share(f'behind-{name}', reddish), 0.01)
 
+    def test_hollow(self):
+        """Test that a volume is seen through walls that go around, no matter on which side of them it is."""
+
+        def red(r, g, b):
+            return r > 90 and r > g * 2
+
+        whole = self.share('hollow-alone', red)
+        self.assertGreater(whole, 0.01)
+        for name in ('core', 'around', 'ring', 'gap'):
+            with self.subTest(name=name):
+                self.assertGreater(self.share(f'hollow-{name}', red), whole * 0.95)
+
     def test_cut_all(self):
         """Test that volumes are only cut by the scene if asked to, and that it doesn't matter what is cut first."""
 
-        for flip in (False, True):
-            with self.subTest(flip=flip):
-                one, other = (self.images[f'range-all-{flip}-{name}'].tobytes() for name in ('one', 'other'))
-                self.assertGreater(self.share(f'range-all-{flip}-one', self.vivid), 0.005)
+        for channel, flip in (('h', False), ('h', True), ('c', False), ('c', True)):
+            with self.subTest(channel=channel, flip=flip):
+                same = f'range-all-{channel}-{flip}'
+                one, other = (self.images[f'{same}-{name}'].tobytes() for name in ('one', 'other'))
+                self.assertGreater(self.share(f'{same}-one', self.vivid), 0.005)
                 self.assertLess(sum(abs(a - b) > 24 for a, b in zip(one, other)) / len(one), 0.001)
                 self.assertNotEqual(other, self.images['range-all-left'].tobytes())
 
@@ -719,7 +750,8 @@ class TestRender(unittest.TestCase):
             return b > 200 and max(r, g) < 60
 
         for name, space in (
-            ('light', 'oklch'), ('half', 'oklch'), ('wedge', 'oklch'), ('hue', 'oklab'), ('axis', 'oklab')
+            ('light', 'oklch'), ('half', 'oklch'), ('wedge', 'oklch'), ('hue', 'oklab'), ('axis', 'oklab'),
+            ('tube', 'oklch'), ('chroma', 'oklab')
         ):
             with self.subTest(name=name):
                 parts = [self.share(f'parts-{name}', test) for test in (red, blue)]

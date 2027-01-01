@@ -73,6 +73,10 @@ Field     | Default | Description
 Hues go around, so a `range` of `[330, 90]` leaves everything from 330° to 90°, by way of 0°, and if it is flipped, that is
 what is taken away. All other channels start with the lowest value.
 
+Chroma, or whatever else goes from the middle to the outside, such as saturation, is cut all the way around in 3D. That
+leaves what is inside, or if it is flipped, what is outside, and with a `range`, a ring. Spaces like Oklab, which have no such
+channel, call it `chroma`, as they call hue `hue`.
+
 ## Defaults
 
 `defaults.json`, in the folder that the command is run from, holds what is used when a scene leaves something out, both in

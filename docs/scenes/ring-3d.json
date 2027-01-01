@@ -1,0 +1,9 @@
+{
+  "title": "A Ring of sRGB",
+  "space": "oklch",
+  "camera": {"azimuth": 60, "elevation": 30},
+  "layers": [
+    {"type": "gamut", "gamut": "srgb", "style": "wire"},
+    {"type": "volume", "gamut": "srgb", "channel": "c", "range": [0.06, 0.12]}
+  ]
+}

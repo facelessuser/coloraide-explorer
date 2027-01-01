@@ -207,16 +207,17 @@ def layout(name):
     names = [str(cs.channels[i]) for i in order]
     turn = cs.channels[order[0]].high if kind == 'polar' else 360
 
-    # The ways that it can be cut open. A cut through hue (axis -1) stands upright and includes the opposite hue.
+    # The ways that it can be cut open. A cut through hue (axis -1) stands upright and includes the opposite hue. One
+    # through chroma, which has no axis either (3), is a tube.
     if kind == 'polar':
-        cuts = {names[2]: 2, names[0]: -1}
+        cuts = {names[2]: 2, names[0]: -1, names[1]: 3}
     else:
         cuts = {names[2]: 2, names[0]: 0, names[1]: 1}
         if kind == 'lab':
-            cuts['hue'] = -1
+            cuts.update({'hue': -1, 'chroma': 3})
 
     # All colors that are as colorful form a tube, which can only be shown by unrolling it
-    slices = {**cuts, names[1]: 1} if kind == 'polar' else cuts
+    slices = {**cuts, names[1]: 1} if kind == 'polar' else {k: v for k, v in cuts.items() if v != 3}
 
     return {
         'kind': kind,
