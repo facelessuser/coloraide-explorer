@@ -526,10 +526,10 @@ class TestRender(unittest.TestCase):
         """Test that layers cover what the rings of a color wheel stand for, unless that is on top."""
 
         def dark(name):
-            # All colors of the slice are bright, but what is around text isn't
+            # All colors of the slice are bright, but what is around text, halfway between two hues, isn't
             image = self.images[name]
-            w, h = image.size
-            spots = ((x, y) for x in range(w // 2, w * 7 // 10) for y in range(h // 2, h * 9 // 16))
+            (x, y), size = (v // 2 for v in image.size), image.width // 50
+            spots = ((x + n + i, y + n - i) for n in range(image.width // 7) for i in range(-size, size + 1))
             return sum(max(image.getpixel(spot)[:3]) < 80 for spot in spots)
 
         self.assertEqual(dark('axis-under'), 0)

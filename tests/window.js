@@ -1807,14 +1807,34 @@ const TESTS = {
   },
 
   async 'every ring has a number'() {
-    // The name of what they are for is next to the last one
     for (const [space, name, rings] of [['oklch', 'c', ['0.1', '0.2', '0.3']], ['hsv', 's', ['0.25', '0.5', '0.75', '1']]]) {
-      await show({space})
-      const signs = drawn().stage.signs()
-      const last = signs.findIndex(s => s.beside)
-      same(signs.slice(last + 1 - rings.length, last + 1).map(s => s.text), rings, `rings of ${space}`)
-      same(signs.filter(s => s.beside).map(s => s.beside), [name], `name in ${space}`)
-      check(!signs.some(s => s.text === name), `${space} should only have it once`)
+      for (const azimuth of [0, 100, 200, 290]) {
+        await show({space, camera: {azimuth}})
+        const {stage, view: {project}} = drawn()
+        const signs = stage.signs()
+        // What they are for is after the last one
+        const axis = signs.slice(-rings.length - 1)
+        same(axis.map(s => s.text), [...rings, name], `rings of ${space}`)
+        same(signs.filter(s => s.text === name).length, 1, `names in ${space}`)
+        for (const {text, point: at} of axis) {
+          // Halfway between two hues, which are 30 degrees apart
+          const hue = Math.atan2(at[1], at[0]) * 180 / Math.PI
+          near((hue + 360) % 30, 15, `hue of ${text} at ${azimuth}`, 0.01)
+          // In front of the middle, and to the right of it
+          const [x, y] = project(at)
+          const [middle, level] = project([0, 0, at[2]])
+          check(x > middle && y > level, `${text} should be at the front right at ${azimuth}`)
+        }
+      }
+      // They are in the same place in 2D
+      await show({view: '2d', space})
+      const {stage} = drawn()
+      const [ox, oy] = stage.place([0, 0])
+      check(stage.rings.length > 1, `${space} should have rings in 2D`)
+      for (const [text, x, y] of stage.rings) {
+        near(Math.atan2(y - oy, x - ox) * 180 / Math.PI, 45, `direction of ${text} in 2D`, 0.01)
+        near(Math.hypot(x - ox, y - oy), stage.place([Number(text), 0])[0] - ox, `distance of ${text} in 2D`, 0.5)
+      }
     }
   },
 

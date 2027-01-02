@@ -395,7 +395,7 @@ export class Spatial {
     const along = (v, d) => this.renderer.along(v, d)
     const z = this.ground()
     const list = []
-    const write = (text, point, strong = false, beside = '') => list.push({text, point, strong, beside})
+    const write = (text, point, strong = false) => list.push({text, point, strong})
     if (fit.kind === 'polar') {
       const [, reach] = this.edges()[0]
       const ring = (a, r) => [Math.cos(a) * r, Math.sin(a) * r, z]
@@ -405,10 +405,11 @@ export class Spatial {
       // Name the channels on the side that faces the camera
       const a = Math.atan2(back[1], back[0])
       write(names[0], ring(a, reach * 1.27), true)
-      const spoke = Math.round((a + 0.75) / (TAU / 12)) * TAU / 12
-      // The name of the channel is next to the last number
+      // Halfway between two lines, so that the name is never in line with the number of a hue
+      const between = (Math.floor((a + 0.75) / (TAU / 12)) + 0.5) * TAU / 12
       this.ticks(0).filter(v => v > 0)
-        .forEach((t, i, all) => write(tidy(t), ring(spoke, along(t, 0)), false, i === all.length - 1 ? names[1] : ''))
+        .forEach(t => write(tidy(t), ring(between, along(t, 0))))
+      write(names[1], ring(between, reach * 1.13), true)
     } else {
       const [x, y] = this.edges()
       const near = [x, y].map((side, d) => side[back[d] > 0 ? 1 : 0])
@@ -429,7 +430,7 @@ export class Spatial {
     this.drawGrid(pen)
     pen.textAlign = 'center'
     const taken = []
-    for (const {text, point, strong, beside} of this.signs()) {
+    for (const {text, point, strong} of this.signs()) {
       const [x, y, w] = project(point)
       if (w > 0.1) {
         pen.font = strong ? `700 15px ${MONO}` : `12px ${MONO}`
@@ -437,14 +438,6 @@ export class Spatial {
         pen.fillText(text, x, y)
         const half = pen.measureText(text).width / 2
         taken.push([x - half, x + half, y])
-        if (beside) {
-          pen.font = `700 15px ${MONO}`
-          pen.fillStyle = gray(theme.text)
-          pen.textAlign = 'left'
-          pen.fillText(beside, x + half + 7, y)
-          taken.push([x + half + 7, x + half + 7 + pen.measureText(beside).width, y])
-          pen.textAlign = 'center'
-        }
       }
     }
 

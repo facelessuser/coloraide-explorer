@@ -3,6 +3,11 @@ icon: lucide/scroll-text
 ---
 # Changelog
 
+## 0.1.0b3
+
+-   **NEW**: The numbers of a wheel's rings are between two hues in 2D and 3D, instead of on the line of one. In 3D, the
+    name of the channel follows them, just outside of the wheel.
+
 ## 0.1.0b2
 
 -   **NEW**: Add the `area` layer, which shows a part of a gamut in 2D, limited by ranges of the channels that are shown.
