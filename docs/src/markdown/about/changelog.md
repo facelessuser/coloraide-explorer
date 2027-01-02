@@ -7,6 +7,7 @@ icon: lucide/scroll-text
 
 -   **NEW**: The numbers of a wheel's rings are between two hues in 2D and 3D, instead of on the line of one. In 3D, the
     name of the channel follows them, just outside of the wheel.
+-   **NEW**: When rotating in 3D, the numbers of a wheel's rings fade from one place to the next instead of jumping there.
 
 ## 0.1.0b2
 

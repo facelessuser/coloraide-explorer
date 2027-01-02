@@ -1838,6 +1838,35 @@ const TESTS = {
     }
   },
 
+  async 'numbers of rings fade to the next place'() {
+    const names = () => {
+      const signs = drawn().stage.signs()
+      return signs.filter(s => s.text === 'c').map(s => s.level)
+    }
+    // They go somewhere else right before 17 degrees
+    await show({space: 'oklch', camera: {azimuth: 18}})
+    same(names(), [1], 'at first')
+    const box = control('Azimuth')
+    set(box, 19)
+    await frames()
+    same(names(), [1], 'in the same place')
+    const seen = []
+    set(box, 16)
+    await until(() => {
+      const levels = names()
+      seen.push(levels)
+      return seen.some(s => s.length > 1) && levels.length === 1
+    }, 'only the next place is left')
+    for (const levels of seen.filter(s => s.length > 1)) {
+      near(levels[0] + levels[1], 1, 'both of them together')
+    }
+    same(names(), [1], 'in the end')
+    check(!drawn().fading, 'It should be done')
+    // Something new is not on its way from anywhere
+    await show({space: 'oklch', camera: {azimuth: 50}})
+    same(names(), [1], 'in another scene')
+  },
+
   async 'edges go with their color'() {
     // What ColorAide gets for an Oklab color with the lightness of a gray that is 20 lighter or darker in CIELab
     for (const [rgb, display, expected] of [
